@@ -54,6 +54,21 @@ public sealed class InboxListTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task OQ12_the_inbox_publishes_no_hospital_reference_by_the_reason_nor_by_the_summary()
+    {
+        // docs/agent-trail.md OQ-12: the same response must not carry the GUID by another field the web receives.
+        var reference = Guid.NewGuid(); var reason = $"Cita registrada con un solapamiento. Recepción debe verificar la disponibilidad. Referencia Hospital: {reference}.";
+        h.Conversation.Status = "human"; h.Conversation.Summary = reason;
+        h.Db.Activities.Add(new Activity { TenantId = h.Scope.Id, ConversationId = h.Conversation.Id, ContactId = h.Contact.Id, Kind = "handoff", Actor = "Agente", ActorRole = "agent_ai", Body = reason });
+        await h.Db.SaveChangesAsync();
+
+        var row = Assert.Single(await List());
+        Assert.Equal("Cita registrada con un solapamiento. Recepción debe verificar la disponibilidad.", row.Handoff?.Reason);
+        Assert.DoesNotContain(reference.ToString(), System.Text.Json.JsonSerializer.Serialize(row, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)));
+        await using var fresh = h.NewContext(); Assert.Equal(reason, (await fresh.Conversations.SingleAsync(c => c.Id == h.Conversation.Id)).Summary); // stored as it was
+    }
+
+    [Fact]
     public async Task MR47_a_person_taking_the_conversation_ends_the_handoff()
     {
         h.Conversation.Status = "human";

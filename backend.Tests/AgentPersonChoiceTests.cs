@@ -42,7 +42,7 @@ public sealed class AgentPersonChoiceTests : IAsyncLifetime
 
         var conversation = await h.Fresh();
         Assert.Equal("human", conversation.Status);
-        Assert.Equal("Pregunta por un cambio de dosis", (await Trail()).Last(a => a.Kind == "handoff").Body); // why the agent offered it
+        Assert.Equal("Motivo del agente: Pregunta por un cambio de dosis", (await Trail()).Last(a => a.Kind == "handoff").Body); // why the agent offered it, named as the agent's (OQ-12)
         Assert.StartsWith("Le pasé tu consulta al equipo del hospital", h.Sent[^1]);
         Assert.Equal("normal", conversation.Priority); // MR-47: only an urgent handoff raises it
     }

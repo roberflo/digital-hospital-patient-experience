@@ -77,7 +77,7 @@ public static class WhatsAppEndpoints
             if(q?.Length>100)throw new ArgumentException("Búsqueda demasiado larga");
             // MR-46: with the hospital's agent off nobody answers an «agent» conversation; it waits for the team (F-1: shown, never rewritten).
             var agentOn=await db.Tenants.Where(x=>x.Id==t.Id).Select(x=>x.AgentEnabled).SingleAsync();
-            var query=db.Conversations.AsQueryable();
+            var query=db.Conversations.AsNoTracking(); // the rows' Summary is rewritten for display below, never saved
             if(status=="human"&&!agentOn)query=query.Where(x=>x.Status=="human"||x.Status=="agent");
             else if(status=="agent"&&!agentOn)query=query.Where(x=>false);
             else if(status!=null)query=query.Where(x=>x.Status==status);
@@ -104,10 +104,11 @@ public static class WhatsAppEndpoints
             var handoffs=(await db.Activities.AsNoTracking().Where(a=>a.ConversationId!=null&&ids.Contains(a.ConversationId.Value)&&a.Kind=="handoff").ToListAsync())
                 .GroupBy(a=>a.ConversationId!.Value).ToDictionary(g=>g.Key,g=>g.MaxBy(a=>a.CreatedAt)!);
             var replied=await db.Messages.Where(m=>ids.Contains(m.ConversationId)&&m.Sender=="human").GroupBy(m=>m.ConversationId).Select(g=>new{g.Key,At=g.Max(m=>m.CreatedAt)}).ToDictionaryAsync(x=>x.Key,x=>x.At);
-            InboxHandoff? Handoff(Conversation c)=>c.Status=="human"&&handoffs.GetValueOrDefault(c.Id) is {ActorRole:"agent_ai"} h&&!(replied.TryGetValue(c.Id,out var at)&&at>h.CreatedAt)?new(h.Body,h.CreatedAt):null;
+            InboxHandoff? Handoff(Conversation c)=>c.Status=="human"&&handoffs.GetValueOrDefault(c.Id) is {ActorRole:"agent_ai"} h&&!(replied.TryGetValue(c.Id,out var at)&&at>h.CreatedAt)?new(ActivityFeed.DisplayBody(h),h.CreatedAt):null;
             SendBlock? Block(Conversation c,bool manual)=>channels.GetValueOrDefault(c.ChannelId) is {} ch?svc.SendBlock(c,ch,manual):null;
             // F-2: a closed window does not stop the agent: the patient's next message reopens it.
             SendBlock? AgentBlock(Conversation c)=>Block(c,false) is {Code:not "window"} b?b:null;
+            foreach(var c in conv)c.Summary=ActivityFeed.Shown(c.Summary); // OQ-12: the handoff reason also travels as Summary
             return conv.Select(x => new InboxRow(x, contacts.GetValueOrDefault(x.ContactId), channels.GetValueOrDefault(x.ChannelId), unread.GetValueOrDefault(x.Id), Block(x,true), AgentBlock(x), Handoff(x))).ToList();
     }
     /// <summary>Every conversation label in use in this hospital, for the inbox filter.</summary>
