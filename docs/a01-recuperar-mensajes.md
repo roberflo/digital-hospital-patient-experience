@@ -1,7 +1,7 @@
 # A01 — Recuperar los mensajes que el webhook no entregó
 
 **Estado (2026-11-14):** en main, apagado (`KAPSO_RECOVERY_ENABLED`); encender espera G0, la
-revisión de seguridad (OQ-A01-6) y la firma de OQ-A01-2/M-11. Dos revisiones adversarias cerradas (ver
+revisión de seguridad (OQ-A01-6); M-11 asumida y arreglada el 2026-11-17. Dos revisiones adversarias cerradas (ver
 «Revisión adversaria»); criterios 1–15 en verde en `backend.Tests/MessageRecoveryTests.cs`,
 `InboxListTests.A01_7_*` y `AgentWaitingTests.A01_*` (criterios 62–64 de `reception-agent.md` tras una
 recuperación). Sin migración.
@@ -229,12 +229,18 @@ pausado en Kapso»; A03; persistir el cursor.
   `human`, y el agente no las retoma aunque el paciente vuelva a escribir, hasta que alguien pulse
   «Activar agente». Lo que hay que decidir para S2: hasta qué antigüedad puede contestar el agente, y
   qué hace con un mensaje tardío que nombra una urgencia.
-- **M-11 — bloqueante para encender — lo firman el dueño y el médico responsable** (2026-11-14, bajo
-  OQ-A01-2). En una conversación que estaba en `agent` o `closed`, tras un mensaje recuperado queda en
-  `human` con un `handoff` de «Sistema», que no abre la espera de los criterios 62–64: un mensaje
-  posterior **en vivo** que nombre una emergencia no recibe el teléfono de emergencias automático hasta
-  que alguien pulse «Activar agente». En una que ya esperaba tras un traspaso del agente sí lo recibe
-  (I-1). Sin cambio de código en S1.
+- **M-11 — asumida (2026-11-17, instrucción del dueño de decidir con base open source y mejor UX).** Base:
+  decisión del dueño OQ-1 del 2026-10-17, «el número de emergencia sale siempre» (`mejoras-revision-2026-10.md`).
+  El hueco: en una conversación que estaba en `agent` o `closed`, tras un mensaje recuperado quedaba en `human`
+  con un `handoff` de «Sistema» que no abría la espera de los criterios 62–64, y un mensaje posterior **en
+  vivo** que nombrara una emergencia no recibía el teléfono hasta «Activar agente». Arreglado en la raíz:
+  `HandedOverUnanswered` (`AgentRuntime.Pending.cs`, la única lógica de la espera; la llaman `Run` y
+  `Confirm`) trata el `handoff` de «Sistema» con `MessageRecovery.Note` como un traspaso del agente, así que
+  abre la misma espera (toques servidos, aviso a los 10 min, urgencia con teléfono). El traspaso por trabajo
+  abandonado (`AgentWorker.AbandonedNote`) sigue sin abrirla: es la decisión abierta de
+  `agent-jobs-health.plan.md` §0, no se toca aquí. Prueba: `AgentWaitingTests.M11_*` (`agent/open` y
+  `agent/closed`), roja antes del arreglo (`Assert.Single() Failure: The collection was empty`). La
+  recuperación sigue apagada; G0 y OQ-A01-6 siguen abiertos.
 - **OQ-A01-3 — bloqueante para ese aviso; no bloquea S1 (clínica: dueño + médico responsable).** ¿Debe
   el paciente recibir algo automático cuando su mensaje se recupera tarde? Statu quo congelado: no se
   envía nada.

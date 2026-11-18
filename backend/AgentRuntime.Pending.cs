@@ -85,12 +85,13 @@ public sealed partial class AgentRuntime
         AgentGuard.AppointmentChoice(body) is { Verb: "MOVER" or "CANCELAR", StartsAt: null } change
         && await db.AppointmentReminders.AsNoTracking().SingleOrDefaultAsync(r => r.Id == change.Appointment && r.ContactId == conv.ContactId, ct) is { } row
             ? (change.Verb, row) : null;
-    /// <summary>When the agent handed this conversation to the team, if no person has answered or acted on it since. A conversation
+    /// <summary>When the agent (or the recovery of a late message) handed this conversation to the team, if no person has answered or acted on it since. A conversation
     /// the team took by itself, or one that stopped on an error, is theirs alone.</summary>
     async Task<DateTimeOffset?> HandedOverUnanswered(CancellationToken ct)
     {
         var last = await db.Activities.Where(x => x.ConversationId == conv.Id && (x.Kind == "handoff" || x.Kind == "error" || x.Kind == "delivery" || x.ActorSubject != null)).OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync(ct);
-        if (last is not { Kind: "handoff", ActorRole: "agent_ai" }) return null;
+        // A recovered message hands over like the agent does, so it opens the same wait: an emergency still gets the phone (A01 M-11).
+        if (last is not ({ Kind: "handoff", ActorRole: "agent_ai" } or { Kind: "handoff", ActorRole: "system", Body: MessageRecovery.Note })) return null;
         return await db.Messages.AnyAsync(x => x.ConversationId == conv.Id && x.Sender == "human" && x.CreatedAt > last.CreatedAt, ct) ? null : last.CreatedAt;
     }
     /// <summary>The patient wrote again and nobody has answered yet. Said after ten minutes and at most every two hours; the team sees the conversation rise.</summary>
