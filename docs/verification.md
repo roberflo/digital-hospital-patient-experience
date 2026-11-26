@@ -7,6 +7,8 @@ Fecha de desarrollo: 2026-10-02 (America/El_Salvador); las filas con otra fecha 
 | Build API | pasó | `docker compose build recepcion-api`, publicación Release .NET 10 |
 | Build frontend | pasó | `docker compose build web`, Next standalone + TypeScript |
 | Backend (2026-10-25) | 1459/1459 pasaron: `Passed!  - Failed:     0, Passed:  1459, Skipped:     0, Total:  1459` | `scripts/test-backend.sh` completo sobre `origin/main` `455da3f`, PostgreSQL temporal |
+| Frontend (2026-11-26, ola 37) | typecheck y lint limpios; `test:server` 50/50; `test:ui` 37/37 | rama `ux/ola37` (`docs/ux-ola37.md`) |
+| Navegador (2026-11-26, ola 37) | `npm test` completo, Chromium `desktop` (1440) + `mobile` (iPhone 13): **163 passed, 1 skipped, 0 failed** (`163 passed (6.3m)`); la omitida es AT-10b en `mobile` (sólo existe con columna de contexto). Corrida previa: 155 pasan / 7 fallan, causas en `docs/ux-ola37.md` | rama `ux/ola37` contra el stack `recepcion` en contenedores (web reconstruida) y Keycloak; datos sintéticos de demo |
 | Frontend (2026-11-14, rastro S1) | typecheck y lint limpios; `test:server` 48/48; `test:ui` 10/10 | rama `feat/rastro-agente-s1`; Playwright: ver la fila siguiente |
 | Navegador (2026-11-14, rastro S1) | `AT-1`, `AT-5`, `AT-7`, `AT-8`, `AT-9`, `AT-10`: 12 pasaron (`desktop` y `mobile`); `activity.spec.ts` 8/8 | `5dbb68f` con API en contenedor desechable, web `next start` y Keycloak local de Hospital; rastro simulado con `page.route`; `/?view=activity` carga con el tipo `recovered` |
 | Frontend (2026-10-25) | typecheck y lint limpios; `test:server` 34/34 | `455da3f`; Playwright no corrido (pide el stack) |

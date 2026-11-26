@@ -3,15 +3,13 @@
 Origen: auditoría de usabilidad en vivo (API simulada, capturas a 1280, 1440 y 360 px). Sólo
 `frontend/`; ningún contrato de API cambia.
 
-**Estado: RETENIDA en `ux/ola37` — dos revisiones adversarias con Important; e2e (`npm test`,
-Keycloak) NO CORRIDO; decide el dueño.** Commits: `03fc9e4` (ola), `8e19c0e` (1.ª revisión) y el de
-la 2.ª revisión. Lo que falta para publicar:
-
-1. Correr `npm test` (Playwright, `desktop` y `mobile`) con el stack y Keycloak: todas las pruebas de
-   §«e2e: NO CORRIDO», en especial AT-7, AT-10, MR-56, R37-2, R37-4 y R37-7, reescritas o nuevas.
-2. Decisión del dueño sobre el borrador conservado ante `uncertain` (§Pendientes).
-3. Una tercera revisión sin Important sobre el commit final.
-4. Ver en navegador la sesión del dueño de plataforma (R37-14, claves visibles).
+**Estado: verde, lista para publicar** (2026-11-26; el dueño autorizó publicar a `main` cuando
+quedara verde). Commits en `ux/ola37`: `03fc9e4` (ola), `8e19c0e`, `9bd3f2a` (revisiones 1 y 2) y el
+de la 3.ª revisión con la corrida e2e. `npm test` contra el stack (Docker, Keycloak): **163 pasan,
+1 omitida (AT-10b en `mobile`, por diseño), 0 fallan** (`docs/verification.md`). Siguen abiertas
+como decisiones del dueño o backend las de §Pendientes (borrador ante `uncertain`, rastro y
+redactor a la vez sólo desde 1280 px, repetición por clave en el backend); la sesión del dueño de
+plataforma con claves (R37-14) sólo tiene prueba unitaria.
 
 ## Criterios
 
@@ -152,9 +150,33 @@ está cerrada» y el enlace `tel:`.
 | M-g | e2e MR-56 al contrato nuevo + enmienda en `mejoras-revision-2026-10.md`. | — | e2e no corrida |
 | Nit | Fila R37-2 y anti-criterio reescritos; la preselección de `ContactPicker` avisa al padre (`onChange`); un canal sin `enabled` no lleva insignia. | — (efecto y campo ausente: sin prueba de nodo) | tsc/lint |
 
-## e2e: NO CORRIDO
+## Tercera revisión de `9bd3f2a` y primera corrida e2e
 
-Docker apagado y el e2e exige el login real de Keycloak. Pruebas tocadas o añadidas, sin ejecutar:
+Primera corrida contra el stack (Docker, Keycloak): **155 pasan, 7 fallan**
+(`e2e-recepcion-1.log`). Tras los arreglos, `npm test` completo: **163 pasan, 1 omitida, 0 fallan**.
+Causa y decisión por rojo:
+
+| Rojo | Causa | Decisión |
+|---|---|---|
+| MR-47 (`desktop`, `mobile`) | El motivo de la transferencia, dentro del botón desplegable (M-6), compartía nodo de texto con « · hora»: `getByText(reason, { exact: true })` no encontraba un elemento cuyo texto fuera sólo el motivo. | **Producto:** el motivo va en su propio `<span>` (se lee y se encuentra entero). La prueba no cambia. |
+| MR-56 (`desktop`, `mobile`) | (a) `toHaveClass(/sr-only/)` miraba el `<h1>`, pero `sr-only` está en el contenedor; (b) `globals.css` ponía `[data-page-heading]` en `display:none` bajo 64rem con chat abierto: en el teléfono el `h1` salía del árbol de accesibilidad, contra R37-1. | **Producto:** la regla excluye el encabezado `sr-only` (`:not(.sr-only)`). **Prueba** reescrita al contrato y renombrada: `h1` presente por rol (que excluye lo oculto) antes y después de abrir el chat, en los dos anchos; miga de pan visible. |
+| `reminders.spec.ts:6` (`desktop`, `mobile`) | Tres acciones seguidas (Activar, Pausar, Usar plantillas) dicen «Recordatorios actualizados» dentro de los 4 s del aviso; `getByText` en modo estricto ve 2–3. **No es de la ola:** se reconstruyó la web con el `Toaster` de `main` (`bottom-right`) y el mismo spec falló igual («resolved to 2 elements», `desktop` y `mobile`); `appointment-reminders.tsx` no cambia en la ola. | **Prueba:** `.first()` (sonner pone el más nuevo primero) con el porqué escrito en el spec. |
+| `crm.spec.ts:122` (`mobile`) | **Regresión de R37-10:** en el teléfono el aviso arriba ocupa todo el ancho sobre la cabecera; el puntero sobre «Abrir menú» lo expande y sonner pausa su temporizador al pasar el puntero: el aviso no se va y tapa el botón. | **Producto:** `mobileOffset={{ top: 64 }}`: en el teléfono el aviso queda bajo la cabecera de 56 px. En escritorio sigue arriba al centro (no tapa «Enviar»). |
+
+Tercera revisión:
+
+| # | Qué cambió | Rojo | Verde |
+|---|---|---|---|
+| M-1 | Backend, no tocado: en §Pendientes. | — | — |
+| M-2 | §Pendientes: leer el rastro y escribir a la vez sólo desde 1280 px, decisión del dueño. | — | — |
+| M-3 | e2e AT-10b a 1440: Enter → `aria-expanded="true"` con el foco en el disparador; Escape desde «Mensaje al paciente» lo deja ahí con el texto. | — | e2e ✔ |
+| M-4 | `useEffect` sobre `modal` cierra el rastro al cruzar 1280 px. | — (efecto: sin prueba de nodo) | tsc/lint |
+| M-5 | `trailAnnouncement` (función pura) y la prueba renombrada a lo que comprueba: el texto anunciado y que la región existe vacía antes de abrir. | `actual: 'x' expected: 'Rastro del agente abierto.'` | ✔ ui |
+| Nits | e2e R37-2 afirma `sent[1] === 'retry:f'`; dependencias del efecto de `ContactPicker`; `Channel.enabled` obligatorio y mock de `whatsapp-connect.spec.ts` con la forma completa. | — | e2e ✔ |
+
+## e2e
+
+Pruebas tocadas o añadidas por la ola (corridas: ver §Tercera revisión y `docs/verification.md`):
 
 - `tests/team.spec.ts` «team assigns multiple conversations…»: el enlace se llama «Números» (sin ↗).
 - `tests/team.spec.ts` (mismo archivo, final del primer test): sin cambio; vuelve a pasar porque el
@@ -177,7 +199,10 @@ Docker apagado y el e2e exige el login real de Keycloak. Pruebas tocadas o añad
 - Nuevas en `tests/inbox-ux.spec.ts`: «R37-2 a send that comes back failed keeps the text…» (espera
   el aviso «El mensaje no se envió…» antes de mirar el textarea, M-f), «R37-4 «Nueva cita» in the
   conversation…», «R37-7 «Esperando a tu equipo»…».
-- MR-47 sin cambios.
+- MR-47 sin cambios en la prueba (arreglo de producto).
+- `tests/reminders.spec.ts`: `.first()` en el último aviso (fallo previo a la ola, demostrado).
+- `tests/whatsapp-connect.spec.ts:100`: el canal simulado lleva su forma completa (`enabled`).
+- Nueva: AT-10b (sólo `desktop`).
 
 La vista del dueño de plataforma con claves (R37-14) sigue sin verse en navegador: sólo prueba unitaria.
 
@@ -194,3 +219,10 @@ La vista del dueño de plataforma con claves (R37-14) sigue sin verse en navegad
   veces (clave nueva por envío desde el redactor). Alternativa: vaciarlo ante `uncertain` y dejar el
   aviso «No sabemos si el mensaje llegó. Revisa el chat antes de reenviar.» como única guía. No se
   cambió: lo decide el dueño.
+- **Decisión del dueño (3.ª revisión M-2): rastro y redactor a la vez sólo desde 1280 px.** La
+  enmienda de AT-7 (`docs/agent-trail.md`) deja en portátiles de 1024–1279 px la hoja modal: para
+  escribir hay que cerrarla. Alternativa: hoja no modal más estrecha o el rastro dentro del hilo.
+- **Backend (3.ª revisión M-1, no tocado):** el camino de repetición por clave de
+  `backend/WhatsAppEndpoints.cs:15-16` reasigna la conversación y audita «message.sent» a quien
+  repite; con la clave `retry:<id>` de R37-2 eso ocurre en cada reintento repetido. Debe devolver el
+  mensaje existente sin tocar la conversación ni auditar.

@@ -21,7 +21,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           </TooltipProvider>
           <Toaster
             richColors
+            // R37-10: on top, never over «Enviar»; on a phone (full width) below the 56 px header, so its
+            // «Abrir menú» stays reachable while a notice is shown.
             position="top-center"
+            mobileOffset={{ top: 64 }}
             containerAriaLabel="Notificaciones"
             toastOptions={{ closeButtonAriaLabel: 'Cerrar notificación' }}
           />

@@ -130,7 +130,8 @@
 
 /* MR-56: below lg an open chat replaces the list; the page title and search would only push it down. */
 @media (width < 64rem) {
-  body:has([data-chat-open]) [data-page-heading],
+  /* An `sr-only` heading (the inbox's, R37-1) stays: it is the page title for screen readers. */
+  body:has([data-chat-open]) [data-page-heading]:not(.sr-only),
   /* The list it jumps to is hidden behind the open chat. */
   body:has([data-chat-open]) [data-skip-link] {
     display: none;

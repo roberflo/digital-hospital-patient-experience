@@ -326,28 +326,30 @@ test('MR-55 MR-58 nothing covers «Agente»; the context button only exists with
   ]();
 });
 
-test('MR-56 an open chat shows who attends; on a phone it takes the page title’s place', async ({
+test('MR-56 an open chat shows who attends; the inbox keeps an accessible page title and a visible breadcrumb on every width', async ({
   page,
   isMobile,
 }) => {
   await serveInbox(page, () => [chat('Ana Sintética')]);
   await openInbox(page);
-  // MR-56 enmendado por la ola 37 (R37-1): the inbox's h1 is for screen readers on every width; the
-  // breadcrumb shows where the person is, and the search lives in the list column.
+  // MR-56 enmendado por la ola 37 (R37-1): the inbox's h1 is in the accessibility tree on every width
+  // (getByRole skips what is display:none or aria-hidden), shown only to screen readers; the breadcrumb
+  // shows where the person is, and the search lives in the list column.
   const title = page.getByRole('heading', { name: 'Bandeja de entrada', level: 1 });
   const crumb = page
     .getByRole('navigation', { name: 'Ruta de navegación' })
     .getByText('Bandeja de entrada');
   await expect(title).toHaveCount(1);
-  await expect(title).toHaveClass(/sr-only/);
   await expect(crumb).toBeVisible();
   await card(page, 'Ana Sintética').click();
   await expect(header(page).getByText('Atención humana', { exact: true })).toBeVisible();
+  // With a chat open, a phone too: the title is still there for screen readers.
+  await expect(title).toHaveCount(1);
+  await expect(crumb).toBeVisible();
   // A phone gives the chat the whole page (the list and its search go); a desktop keeps both beside it.
   await expect(page.getByLabel('Buscar', { exact: true }))[
     isMobile ? 'toBeHidden' : 'toBeVisible'
   ]();
-  await expect(crumb).toBeVisible();
   if (isMobile) {
     await page.getByRole('button', { name: 'Volver a conversaciones' }).click();
     await expect(page.getByLabel('Buscar', { exact: true })).toBeVisible();
@@ -493,6 +495,28 @@ test('AT-10 the trail opens by keyboard, announces its state and fits 360 px', a
   // Reduced motion: ui-tests/chat-panel.test.ts AT_10 (spinner motion-reduce:animate-none).
 });
 
+test('AT-10b at 1440 px the trail is not modal: focus stays on its trigger, and Escape from the composer leaves it there', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'the non-modal trail exists only with the context column (≥1280 px)');
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await serveTrail(page, () => feedPage([trailStep(1)]));
+  await openConversation(page, chat('Ana Sintética', { status: 'agent' }));
+  await trailButton(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(trailButton(page)).toHaveAttribute('aria-expanded', 'true');
+  await expect(trailButton(page)).toBeFocused();
+  await expect(page.getByText('Consulta de disponibilidad: completado. (1)')).toBeVisible();
+  const draft = page.getByLabel('Mensaje al paciente');
+  await draft.click();
+  await draft.pressSequentially('Hola');
+  await page.keyboard.press('Escape');
+  await expect(trailButton(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(draft).toBeFocused();
+  await expect(draft).toHaveValue('Hola');
+});
+
 test('AT-5 a conversation of the agent whose number is off can be taken', async ({ page }) => {
   await agentSwitch(page, true); // MR-49: else «apagado» wins as the reason
   await serveTrail(page, () => feedPage([]));
@@ -566,6 +590,8 @@ test('R37-2 a send that comes back failed keeps the text in the box, and its ret
   await page.getByRole('button', { name: 'Reintentar', exact: true }).click();
   await expect.poll(() => sent.length).toBe(2);
   expect(new Set(sent).size).toBe(2);
+  // The retry's key is the failed message's own (segunda revisión M-a).
+  expect(sent[1]).toBe('retry:f');
   await expect(draft).toHaveValue('');
   // Used once, it is not offered again for that message.
   await expect(page.getByRole('button', { name: 'Reintentar', exact: true })).toHaveCount(0);

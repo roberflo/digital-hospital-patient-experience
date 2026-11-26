@@ -102,7 +102,17 @@ test('a number history link opens the inbox filtered to that number in every sta
 }) => {
   await login(page);
   await page.route('**/api/crm/channels', (route) =>
-    route.fulfill({ json: [{ id: 'channel', name: 'WhatsApp · +503 7000 0000' }] }),
+    route.fulfill({
+      json: [
+        {
+          id: 'channel',
+          name: 'WhatsApp · +503 7000 0000',
+          phoneNumberId: '1234567890',
+          coexistence: false,
+          enabled: true,
+        },
+      ],
+    }),
   );
   const asked: URLSearchParams[] = [];
   await page.route('**/api/crm/conversations?*', (route) => {

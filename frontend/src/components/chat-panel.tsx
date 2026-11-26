@@ -95,6 +95,8 @@ function useMediaQuery(query: string) {
 /** The SWR key of the trail: null while closed, so a closed trail reads nothing. */
 export const trailKey = (open: boolean, conversationId: string, page: number) =>
   open ? `/activity-feed?${new URLSearchParams({ conversationId, page: String(page) })}` : null;
+/** M-d: what the trail's live region says. */
+export const trailAnnouncement = (open: boolean) => (open ? 'Rastro del agente abierto.' : '');
 export function AgentTrail({
   conversationId,
   zone,
@@ -106,6 +108,9 @@ export function AgentTrail({
   modal?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  // Tercera revisión M-4: crossing 1280 px with the trail open closes it, so a sheet that turns modal
+  // never takes the focus from the composer mid-word.
+  useEffect(() => setOpen(false), [modal]);
   // Revisión M-d: opening is announced; focus stays where the person was when it is not modal.
   const keepFocus = (e: globalThis.Event) => {
     if (!modal) e.preventDefault();
@@ -115,7 +120,7 @@ export function AgentTrail({
     // context column (320 px) and leaves the thread and «Enviar» usable. Below, it is modal, as before.
     <Sheet modal={modal} open={open} onOpenChange={setOpen}>
       <span role="status" aria-live="polite" className="sr-only">
-        {open ? 'Rastro del agente abierto.' : ''}
+        {trailAnnouncement(open)}
       </span>
       <SheetTrigger asChild>
         <Button variant="ghost" size="icon-sm" title="Qué hizo el agente aquí">
@@ -601,7 +606,8 @@ export function ChatPanel({
                 title={whyOpen ? undefined : 'Ver el motivo completo'}
                 onClick={() => setWhyOpen(!whyOpen)}
               >
-                {chat.handoff.reason} ·{' '}
+                {/* Its own element: the reason reads (and is found) whole, apart from the hour. */}
+                <span>{chat.handoff.reason}</span> ·{' '}
                 <time dateTime={chat.handoff.at}>
                   {inZone(chat.handoff.at, me.tenant.timeZone, {
                     day: 'numeric',

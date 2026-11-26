@@ -264,7 +264,7 @@ export function ContactPicker({
   // The preselection is a choice too: the parent hears it (e.g. the visit kind asks about that contact).
   useEffect(() => {
     if (!picked && value) onChange?.(value);
-  }, [value]);
+  }, [value, picked, onChange]);
   return (
     <div className="flex flex-col gap-2">
       {!patientId && (

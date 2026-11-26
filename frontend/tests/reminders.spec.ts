@@ -119,7 +119,10 @@ test('admin configures reminder channel, pauses dispatch and sees template and q
       hourTemplate: 'recepcion_cita_una_hora_v2',
       enabled: false,
     });
-  await expect(page.getByText('Recordatorios actualizados')).toBeVisible();
+  // Activar, Pausar and this save each say «Recordatorios actualizados» within the toast's 4 s: more
+  // than one is on screen. Not from ola 37 — with main's Toaster (bottom-right) the same strict-mode
+  // failure happens (docs/ux-ola37.md §e2e). The newest one is what this step checks.
+  await expect(page.getByText('Recordatorios actualizados').first()).toBeVisible();
 });
 test('staff cannot administer reminders and other tenant contact authorization is hidden', async ({
   page,

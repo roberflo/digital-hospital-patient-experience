@@ -29,7 +29,7 @@ type Channel = {
   name: string;
   phoneNumberId: string;
   coexistence: boolean;
-  enabled?: boolean;
+  enabled: boolean;
   doctorId?: string;
 };
 export default function WhatsAppConnect() {
@@ -167,11 +167,9 @@ export default function WhatsAppConnect() {
                     <ItemTitle>
                       {c.name}
                       {/* R37-12: whether this number receives and answers right now. */}
-                      {typeof c.enabled === 'boolean' && (
-                        <Badge variant={c.enabled ? 'secondary' : 'outline'}>
-                          {c.enabled ? 'Activo' : 'En pausa'}
-                        </Badge>
-                      )}
+                      <Badge variant={c.enabled ? 'secondary' : 'outline'}>
+                        {c.enabled ? 'Activo' : 'En pausa'}
+                      </Badge>
                     </ItemTitle>
                     <ItemDescription>
                       {c.coexistence ? 'Coexistencia · teléfono y Recepción' : 'Conexión dedicada'}{' '}
