@@ -1,0 +1,106 @@
+# Backend de la ola 37 — repetición, «Necesitan respuesta» y rastro con mensaje
+
+Pendientes de backend de [ux-ola37.md](ux-ola37.md) (§Pendientes, revisión M-1). Plan:
+[backend-ola37.plan.md](backend-ola37.plan.md). Estado: **aceptada** (criterios, cómo se prueba,
+anti-criterios y preguntas marcadas).
+
+## Lenguaje
+
+- **Repetición**: un `POST /api/conversations/{id}/messages` con una `Idempotency-Key` que ya tiene
+  un mensaje (`Message.RequestKey`). No es un envío: es pedir otra vez la respuesta del primero.
+- **Responder**: un mensaje del equipo (`Sender = "human"`) que no volvió `failed`. En una
+  conversación que atiende el agente (`Status = "agent"` con el agente del hospital encendido),
+  también cuenta un mensaje del agente que no volvió `failed`.
+- **La atienden personas**: `Status = "human"`, o `Status = "agent"` con el agente del hospital
+  apagado (MR-46: nadie más responde).
+- **Mensaje sin responder**: un mensaje del paciente (`Sender = "patient"`, `!IsHistory`) sin una
+  respuesta posterior (`CreatedAt` mayor).
+- **Necesita respuesta** (para quien consulta): la conversación no está resuelta ni pospuesta ni
+  cerrada, y tiene un mensaje sin responder que (a) la atienden personas, o (b) quien consulta no ha
+  leído (`ConversationRead.LastReadAt < Message.ReceivedAt`, el mismo criterio del contador de no
+  leídos, `WhatsAppEndpoints.cs:100`).
+- **Espera desde**: el `CreatedAt` del primer mensaje sin responder.
+
+## Invariantes
+
+- INV-1: una repetición no cambia la conversación (`Status`, `AssignedTo`, `State`, `Revision`),
+  no escribe `Audit` ni `Activity`, y no llama a WhatsApp.
+- INV-2: una repetición con otro texto o de otra conversación se rechaza (400 «Clave de envío
+  reutilizada») sin cambiar nada (INV-5 de la bandeja: un envío rechazado no reasigna).
+- INV-3: `needsReply` filtra en el servidor antes de `Skip/Take`: una conversación que espera
+  aparece en la página 1 aunque haya cien más recientes que no esperan.
+- INV-4: el filtro sólo restringe; nunca muestra una conversación de otro inquilino (filtro global
+  `TenantRow`, `Models.cs:303`) ni a alguien que no la leería sin él.
+- INV-5: `messageId` del feed es el `Activity.MessageId` ya guardado; leer el feed sigue sin
+  escribir nada (INV-3 de `agent-trail.md`).
+
+## Por ítem: migración, PHI, permisos, contrato
+
+| Ítem | ¿Migración? | ¿PHI nueva expuesta? | ¿Cambio de permisos? | ¿Contrato con el frontend? |
+|---|---|---|---|---|
+| RB-1 | No: sólo cambia el orden en `WhatsAppEndpoints.SendMessage` (`WhatsAppEndpoints.cs:10-17`); usa `Message.RequestKey` y su índice único (`Models.cs:272`). | No: devuelve el mismo `Message` que el primer envío ya devolvió. | No: `TeamEndpoints.RequireEditable` (`TeamEndpoints.cs:27`) se sigue aplicando a la repetición, como hoy. | Igual forma (200 + `Message`); cambia el efecto: la repetición ya no reasigna ni audita. |
+| RB-2 | No: lee `Messages` (índice `TenantId, ConversationId, CreatedAt`, `Models.cs:258`) y `ConversationReads` (`Models.cs:139`, índice `:252`). | No: filtra y ordena filas que la lista ya devuelve; no añade campos a `InboxRow`. | No: mismos lectores que `GET /conversations` (`WhatsAppEndpoints.cs:134`) y `/overview` (`CrmEndpoints.cs:46`). | Sí, aditivo: parámetro opcional `needsReply` en `GET /api/conversations` y campo `needsReply` en `/overview` (`OverviewCounts`, `CrmEndpoints.cs:173`). |
+| RB-3 | No: `Activity.MessageId` ya existe (`Models.cs:83`). | No nueva: es el id opaco de un mensaje que el mismo lector ya lee en `GET /conversations/{id}/messages` (`WhatsAppEndpoints.cs:136`, sin más comprobación); no se pinta en pantalla. | No: mismo `RequireAuthorization` del feed (`ActivityFeed.cs:45`). | Sí, aditivo: `messageId` en `ActivityFeedItem` (`ActivityFeed.cs:6-8`). |
+
+Ninguno necesita migración, expone PHI nueva ni cambia permisos: los tres se implementan.
+
+## Criterios
+
+| # | Criterio | Cómo se prueba |
+|---|---|---|
+| RB-1 | Repetir la clave de un envío devuelve el mensaje existente y deja la conversación, la auditoría y WhatsApp como estaban, aunque quien repite sea otra persona y la conversación haya cambiado de estado entre medias (INV-1). | `backend.Tests/InboxSendTests.cs` `RB1_a_replayed_key_returns_the_message_without_reassigning_or_auditing`, a través de `WhatsAppEndpoints.SendMessage` (el handler que registra `MapWhatsApp`): `staff-1` envía; se resuelve la conversación; un administrador repite la clave → mismo `Id`; `Status/AssignedTo/State/Revision` sin cambio; un solo `Audit` `message.sent` y es de `staff-1`; una sola llamada al doble de Kapso. |
+| RB-1b | Repetir la clave con otro texto responde 400 y no reasigna (INV-2). | Mismo archivo, `RB1_a_key_reused_with_another_text_changes_nothing`: `ArgumentException` «Clave de envío reutilizada» y la conversación sin cambio. |
+| RB-2 | `GET /api/conversations?needsReply=true` devuelve exactamente las conversaciones que necesitan respuesta para quien consulta, según la regla de §Lenguaje. | `backend.Tests/InboxListTests.cs` `RB2_needs_reply_follows_the_rule`, por `WhatsAppEndpoints.List`: una conversación por caso — personas sin respuesta (sí, aunque leída), personas con respuesta posterior (no), respuesta y luego paciente (sí), respuesta humana `failed` (sí), agente sin leer y sin responder (sí), agente leída (no), agente sin leer pero respondida por el agente (no), agente apagado y respondida por el agente (sí), resuelta / pospuesta (no), sólo historial (no). |
+| RB-2b | Con el filtro, el orden es «quien más espera primero» (espera desde, ascendente) y se aplica antes de paginar (INV-3). | `RB2_longest_waiting_first_and_filtered_before_paging`: 100 conversaciones recientes que no esperan + dos que esperan desde hace 30 y 10 min → página 1 = las dos, la de 30 primero. |
+| RB-2c | `/overview` publica `needsReply`: el mismo número que la lista filtrada para esa persona. | `RB2_overview_counts_what_the_filter_lists`, por `CrmEndpoints.Overview`. |
+| RB-2d | En la bandeja, «Necesitan respuesta» es un conmutador (`aria-pressed`) que manda `needsReply=true`; la dirección `?view=inbox&needsReply=true` lo abre encendido y apagarlo lo quita de la dirección. | `server-tests/inbox-filters.test.ts` (`needsReplyFromUrl`); `ui-tests/ola37.test.ts` `RB_2_the_inbox_opened_with_needs_reply_starts_filtered`; e2e `tests/inbox-ux.spec.ts` RB-2 (**no corrida**). |
+| RB-2e | La tarjeta «Esperando a tu equipo» muestra `overview.needsReply` y abre `/?view=inbox&needsReply=true` (enmienda R37-7, que abría `status=human`). La insignia de la barra lateral sigue con `human`. | `ui-tests/ola37.test.ts` `RB_2_waiting_for_the_team_opens_needs_reply` (sustituye a `R37_7_…`); e2e RB-2. |
+| RB-3 | Cada paso del feed lleva `messageId` cuando su `Activity` lo tiene, y nada más del mensaje. | `backend.Tests/AgentTraceTests.cs` `RB3_a_step_publishes_the_message_it_belongs_to`, por `ActivityFeed.Read`: el paso `response` que deja `ConversationService.Send` publica el id de ese mensaje; una nota sin mensaje publica `null`. |
+| RB-3b | En el rastro, un paso con `messageId` ofrece «Ver mensaje»: lleva el hilo a esa burbuja (`scrollIntoView`, `block: 'center'`; `behavior: 'auto'` con `prefers-reduced-motion: reduce`, `'smooth'` si no), le da el foco (`tabIndex=-1`) y la resalta 2 s. Bajo 1280 px (hoja modal) cierra la hoja primero. Si la burbuja no está entre los mensajes cargados o visibles, lo dice en un aviso. | `ui-tests/chat-panel.test.ts`: `RB_3_a_step_with_a_message_offers_ver_mensaje`, `RB_3_each_bubble_is_an_anchor`, `RB_3_reduced_motion_jumps_without_animation` (función pura `jumpBehavior`); e2e `tests/inbox-ux.spec.ts` RB-3 (**no corrida**). |
+
+### Rojos (TDD)
+
+Se pegan aquí antes de cada arreglo; ver §Rojo y verde por criterio.
+
+## Anti-criterios
+
+- Que una repetición reasigne, cambie `State`/`Revision`, audite un `message.sent` o pause al agente.
+- Quitar `RequireEditable` a la repetición (sería cambiar permisos).
+- Filtrar «Necesitan respuesta» en el cliente o después de paginar.
+- Contar como respuesta un envío `failed`.
+- Una migración, un índice nuevo o una tabla de «esperas».
+- Publicar en el feed algo del mensaje además de su id (texto, estado distinto de `deliveryStatus`).
+- Escribir `MessageId` en los pasos `agent_tool` (tocar `AgentRuntime*.cs`: anti-criterio de
+  `agent-trail.md`; además `deliveryStatus` leería «received» del mensaje del paciente).
+- Mostrar el GUID en pantalla.
+- Guardar `needsReply` en las vistas guardadas (cambiaría `ViewFilters`, `ProductivityEndpoints.cs:4`).
+
+## Preguntas
+
+- **OQ-B1 — asumida.** En una conversación que atiende el agente, una respuesta del agente cuenta
+  como respuesta; con el agente apagado, no (nadie la lee). Asunción: «necesita respuesta» es «el
+  paciente espera a quien atiende». Si el dueño quiere sólo respuestas humanas en todos los casos,
+  se cambia una condición en `WhatsAppEndpoints.NeedsReply` y el caso de la prueba.
+- **OQ-B2 — asumida.** Pospuestas y resueltas (`State`) y cerradas (`Status = "closed"`) no
+  necesitan respuesta; «Pendiente» sí. Asunción: posponer es «ahora no» decidido por el equipo.
+- **OQ-B3 — asumida.** La tarjeta del Inicio cambia de número (`human` → `needsReply`, por persona
+  porque incluye «sin leer por mí»); la barra lateral conserva `human`. Asunción: la tarjeta dice
+  «esperando», no «asignadas a personas».
+- **OQ-B4 — asumida.** Dos repeticiones exactamente simultáneas: la conversación se bloquea
+  (`ConversationService.Lock`, reentrante) desde la comprobación de la clave hasta que el mensaje
+  existe, así que la segunda ve la primera. Sin prueba concurrente determinista (un solo
+  `DbContext` por prueba); lo cubre la estructura del lock.
+- **OQ-B5 — asumida.** Los pasos `agent_tool` no tienen mensaje (no se toca `AgentRuntime`); «Ver
+  mensaje» aparece en respuestas, entregas y recordatorios. Enlazar la herramienta con el mensaje
+  del paciente que la provocó es S2 del rastro.
+
+### Fuera de alcance — bloqueantes del dueño
+
+- **`reminderOptOutAt`** en el contacto: necesita migración y es política de mensajería.
+- **Plantilla de reapertura tras 24 h**: depende del proveedor (Kapso/Meta) y de una plantilla
+  aprobada.
+- **Borrador ante `uncertain`**: decisión de producto (M-b de `ux-ola37.md`).
+
+## Rojo y verde por criterio
+
+(Se completa durante la implementación.)
