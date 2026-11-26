@@ -11,9 +11,24 @@ public static class WhatsAppEndpoints
     {
         var body = Rules.Required(b.Body, 4000); var key = ctx.Request.Headers["Idempotency-Key"].ToString(); ConversationService.RequireKey(key);
         var conv = await db.Conversations.SingleOrDefaultAsync(x => x.Id == id); if (conv is null) return Results.NotFound();
-        // A refused send must not pause the agent or reassign the conversation (INV-5); a replayed key returns the original as before.
-        using (var teamLease = await svc.Lock(t.Id)) using (var l = await svc.Lock(id)) { await db.Entry(conv).ReloadAsync(); TeamEndpoints.RequireEditable(conv,u); if (!await db.Messages.AnyAsync(x => x.RequestKey == key)) await svc.RequireSendable(conv, manual: true); InboxWorkflow.SetState(conv,"open"); conv.Status = "human"; conv.AssignedTo = u.Subject; conv.Revision++; await db.SaveChangesAsync(); }
-        var msg = await svc.Send(id, body, "human", key, actingSubject: u.Subject, actor: u); CrmEndpoints.Audit(db, t, u, "message.sent", msg.Id); await db.SaveChangesAsync(); return Results.Ok(msg);
+        // A refused send must not pause the agent or reassign the conversation (INV-5). RB-1: a replayed key is not a send: it answers the
+        // original and changes nothing, whoever repeats it. The conversation stays locked (re-entrant) until Send has stored the message, so a
+        // replay in flight sees the first; the team lock is released before WhatsApp is called.
+        var team = await svc.Lock(t.Id); IDisposable lease; // team, then conversation: the order SetAttention takes
+        try { lease = await svc.Lock(id); } catch { team.Dispose(); throw; }
+        using (lease)
+        {
+            Message? done;
+            try
+            {
+                await db.Entry(conv).ReloadAsync(); TeamEndpoints.RequireEditable(conv,u);
+                done = await db.Messages.AsNoTracking().SingleOrDefaultAsync(x => x.RequestKey == key);
+                if (done is null) { await svc.RequireSendable(conv, manual: true); InboxWorkflow.SetState(conv,"open"); conv.Status = "human"; conv.AssignedTo = u.Subject; conv.Revision++; await db.SaveChangesAsync(); }
+            }
+            finally { team.Dispose(); }
+            if (done is not null) return done.ConversationId == id && done.Body == body && done.Type == "text" && done.MediaId is null ? Results.Ok(done) : throw new ArgumentException("Clave de envío reutilizada");
+            var msg = await svc.Send(id, body, "human", key, actingSubject: u.Subject, actor: u); CrmEndpoints.Audit(db, t, u, "message.sent", msg.Id); await db.SaveChangesAsync(); return Results.Ok(msg);
+        }
     }
     /// <summary>RXE-C: a clinician files a file the patient sent into Hospital's record. The bytes go Kapso → this server → Hospital in memory,
     /// with the person's token (Hospital decides); Recepción keeps only the returned id, and a second save answers it (RXE-C4).</summary>

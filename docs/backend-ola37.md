@@ -103,4 +103,28 @@ Se pegan aquí antes de cada arreglo; ver §Rojo y verde por criterio.
 
 ## Rojo y verde por criterio
 
-(Se completa durante la implementación.)
+Logs en el scratchpad de la sesión con prefijo `backend-be37-*` (backend) y salida de `npm run
+test:ui` (web).
+
+### RB-1
+
+Rojo (`scripts/test-backend.sh` con filtro `InboxSendTests`, antes del arreglo) — falla porque la
+repetición reasigna a quien repite y reabre, la razón del criterio:
+
+```
+RB1_a_replayed_key_returns_the_message_without_reassigning_or_auditing
+   Assert.Equal() Failure: Values differ
+Expected: Tuple ("human", "staff-1", "resolved", 3)
+Actual:   Tuple ("human", "admin-2", "open", 5)
+RB1_a_key_reused_with_another_text_changes_nothing
+   Assert.Equal() Failure: Values differ
+Expected: Tuple ("human", "staff-1", "resolved", 3)
+Actual:   Tuple ("human", "admin-2", "open", 5)
+Failed!  - Failed:     2, Passed:     8, Skipped:     0, Total:    10
+```
+
+Verde (`InboxSendTests|InboxWorkflowTests|MessageRecoveryTests`):
+
+```
+Passed!  - Failed:     0, Passed:    45, Skipped:     0, Total:    45
+```

@@ -18,10 +18,51 @@ public sealed class InboxSendTests
     });
     static ConversationService Service(AgentHarness h, AgentHarness.Fake sender, bool manual) =>
         new(h.Db, h.Scope, new KapsoClient(new HttpClient(sender), new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["KAPSO_API_KEY"] = "synthetic", ["KAPSO_MANUAL_SEND_ENABLED"] = manual ? "true" : null }).Build()));
-    static Task<IResult> Post(AgentHarness h, ConversationService svc, string key, string body = "Hola, le escribe recepción")
+    static Task<IResult> Post(AgentHarness h, ConversationService svc, string key, string body = "Hola, le escribe recepción", CurrentUser? user = null)
     {
         var ctx = new DefaultHttpContext(); ctx.Request.Headers["Idempotency-Key"] = key;
-        return WhatsAppEndpoints.SendMessage(h.Conversation.Id, new SendInput(body), ctx, h.Db, h.Scope, new CurrentUser { Subject = "staff-1", Role = "reception", Name = "Recepción Sintética" }, svc);
+        return WhatsAppEndpoints.SendMessage(h.Conversation.Id, new SendInput(body), ctx, h.Db, h.Scope, user ?? new CurrentUser { Subject = "staff-1", Role = "reception", Name = "Recepción Sintética" }, svc);
+    }
+    static readonly CurrentUser OtherAdmin = new() { Subject = "admin-2", Role = "admin", Name = "Administración Sintética" };
+
+    /// <summary>RB-1 (docs/backend-ola37.md): «Reintentar» pulsado por otra persona con la clave fija retry:&lt;id&gt; es una repetición, no un envío:
+    /// ni reasigna, ni reabre, ni audita a nombre de quien no escribió.</summary>
+    [Fact]
+    public async Task RB1_a_replayed_key_returns_the_message_without_reassigning_or_auditing()
+    {
+        await using var h = new AgentHarness();
+        await h.Start();
+        var sender = Recipients([]); var svc = Service(h, sender, manual: true);
+        const string key = "retry:44444444-4444-4444-8444-444444444444";
+        var first = Assert.IsAssignableFrom<IValueHttpResult>(await Post(h, svc, key)).Value as Message;
+        h.Conversation.State = "resolved"; await h.Db.SaveChangesAsync();
+        var before = await h.Fresh();
+
+        var again = Assert.IsAssignableFrom<IValueHttpResult>(await Post(h, svc, key, user: OtherAdmin)).Value as Message;
+
+        Assert.Equal(first!.Id, again!.Id);
+        var after = await h.Fresh();
+        Assert.Equal((before.Status, before.AssignedTo, before.State, before.Revision), (after.Status, after.AssignedTo, after.State, after.Revision));
+        Assert.Equal(["staff-1"], await h.Db.Audits.Where(x => x.Action == "message.sent").Select(x => x.Actor).ToListAsync());
+        Assert.Equal(1, sender.Calls);
+    }
+
+    [Fact]
+    public async Task RB1_a_key_reused_with_another_text_changes_nothing()
+    {
+        await using var h = new AgentHarness();
+        await h.Start();
+        var svc = Service(h, Recipients([]), manual: true);
+        const string key = "retry:55555555-5555-4555-8555-555555555555";
+        await Post(h, svc, key);
+        h.Conversation.State = "resolved"; await h.Db.SaveChangesAsync();
+        var before = await h.Fresh();
+
+        var error = await Assert.ThrowsAsync<ArgumentException>(() => Post(h, svc, key, body: "Otro texto", user: OtherAdmin));
+
+        Assert.Equal("Clave de envío reutilizada", error.Message);
+        var after = await h.Fresh();
+        Assert.Equal((before.Status, before.AssignedTo, before.State, before.Revision), (after.Status, after.AssignedTo, after.State, after.Revision));
     }
 
     [Fact]
