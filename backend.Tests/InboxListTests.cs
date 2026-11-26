@@ -143,7 +143,8 @@ public sealed class InboxListTests : IAsyncLifetime
         Assert.Equal((h.Conversation.Id, 2), (first.Conversation.Id, first.UnreadCount)); // the message the harness left and the recovered one
     }
 
-    // RB-2 (docs/backend-ola37.md): «Necesitan respuesta», filtered and ordered by the server for the person asking.
+    // RB-2 (docs/backend-ola37.md): «Necesitan respuesta», filtered and ordered by the server for the person asking, with exactly what the inbox
+    // sends for /?view=inbox&needsReply=true (I-1): assignment=all, no state, no status, no channel.
     Task<List<InboxRow>> NeedsReply(int? page = null) =>
         WhatsAppEndpoints.List(h.Db, h.Scope, Staff, new ConfigurationBuilder().Build(), Service(), null, null, null, null, "all", null, null, null, null, null, null, page, needsReply: true);
     /// <summary>A conversation of its own contact, with messages (sender, minutes ago, status) and, if read, staff-1's read at now.</summary>
@@ -166,6 +167,7 @@ public sealed class InboxListTests : IAsyncLifetime
         await Case("personas respondida", read: true, messages: [("patient", 5, "received"), ("human", 2, "sent")]);
         var again = await Case("respondida y vuelve a escribir", read: true, messages: [("human", 5, "sent"), ("patient", 2, "received")]);
         var failed = await Case("respuesta fallida", read: true, messages: [("patient", 5, "received"), ("human", 2, "failed")]);
+        var pending = await Case("pendiente", state: "pending", read: true, messages: [("patient", 5, "received")]); // OQ-B2, M-5
         var agentRead = await Case("agente leída", status: "agent", read: true, messages: [("patient", 5, "received")]);
         var agentAnswered = await Case("agente respondida", status: "agent", messages: [("patient", 5, "received"), ("agent", 4, "sent")]);
         await Case("resuelta", state: "resolved", messages: [("patient", 5, "received")]);
@@ -173,11 +175,11 @@ public sealed class InboxListTests : IAsyncLifetime
         await Case("cerrada", status: "closed", messages: [("patient", 5, "received")]);
         await Case("sólo historial", history: true, messages: [("patient", 5, "received")]);
 
-        Assert.Equal(new[] { h.Conversation.Id, people.Id, again.Id, failed.Id }.Order(), (await NeedsReply()).Select(r => r.Conversation.Id).Order());
+        Assert.Equal(new[] { h.Conversation.Id, people.Id, again.Id, failed.Id, pending.Id }.Order(), (await NeedsReply()).Select(r => r.Conversation.Id).Order());
 
         // With the hospital's agent off nobody else answers: what it wrote does not count and people attend it (MR-46).
         await AgentEnabled(false);
-        Assert.Equal(new[] { h.Conversation.Id, people.Id, again.Id, failed.Id, agentRead.Id, agentAnswered.Id }.Order(), (await NeedsReply()).Select(r => r.Conversation.Id).Order());
+        Assert.Equal(new[] { h.Conversation.Id, people.Id, again.Id, failed.Id, pending.Id, agentRead.Id, agentAnswered.Id }.Order(), (await NeedsReply()).Select(r => r.Conversation.Id).Order());
     }
     [Fact]
     public async Task RB2_longest_waiting_first_and_filtered_before_paging()
@@ -196,8 +198,11 @@ public sealed class InboxListTests : IAsyncLifetime
     {
         await Case("personas sin respuesta", messages: [("patient", 5, "received")]);
         await Case("personas respondida", read: true, messages: [("patient", 5, "received"), ("human", 2, "sent")]);
+        await Case("pendiente", state: "pending", messages: [("patient", 5, "received")]);
+        await Case("resuelta", state: "resolved", messages: [("patient", 5, "received")]);
 
-        Assert.Equal(2, (await NeedsReply()).Count);
-        Assert.Equal(2, (await CrmEndpoints.Overview(h.Db, h.Scope, Staff)).NeedsReply);
+        // I-1: the card's figure is the list the card opens; the harness conversation, «sin respuesta» and «pendiente».
+        Assert.Equal(3, (await NeedsReply()).Count);
+        Assert.Equal(3, (await CrmEndpoints.Overview(h.Db, h.Scope, Staff)).NeedsReply);
     }
 }

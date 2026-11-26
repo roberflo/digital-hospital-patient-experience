@@ -248,10 +248,11 @@ function inbox({ error, search = '' }: { error?: Error; search?: string } = {}) 
   const g = globalThis as { location?: unknown };
   g.location = { search, href: 'http://x/' + search, pathname: '/' };
   try {
-    const key =
-      '/conversations?assignment=all&page=1&state=open' +
-      (search.includes('status=human') ? '&status=human' : '') +
-      (search.includes('needsReply=true') ? '&needsReply=true' : '');
+    // I-1: «Necesitan respuesta» reads every state, the same set /overview counts; otherwise the inbox opens on open ones.
+    const key = search.includes('needsReply=true')
+      ? '/conversations?assignment=all&page=1&needsReply=true'
+      : '/conversations?assignment=all&page=1&state=open' +
+        (search.includes('status=human') ? '&status=human' : '');
     const cache = new Map<string, unknown>(error ? [[key, { error }]] : []);
     return renderToStaticMarkup(
       h(
@@ -280,6 +281,14 @@ test('RB_2_the_inbox_opened_with_needs_reply_starts_filtered', () => {
     /<button[^>]*aria-pressed="true"[^>]*>Necesitan respuesta</,
   );
   assert.match(inbox(), /<button[^>]*aria-pressed="false"[^>]*>Necesitan respuesta</);
+});
+test('RB_2_I1_needs_reply_reads_what_the_card_counts_every_state', () => {
+  // The cached error answers only that exact read: seeing it proves the key carries no state=open.
+  assert.ok(
+    inbox({ error: new Error('x'), search: '?view=inbox&needsReply=true' }).includes(
+      'No pudimos cargar las conversaciones',
+    ),
+  );
 });
 test('NIT_2_the_offline_live_region_is_always_there', () => {
   assert.match(

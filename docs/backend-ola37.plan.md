@@ -46,6 +46,17 @@ Spec: [backend-ola37.md](backend-ola37.md). Un commit por ítem, regresión prim
   escalar a hospitales con decenas de miles de conversaciones abiertas.
 - **El lock de la conversación durante la llamada a WhatsApp** en RB-1: ya ocurría dentro de
   `Send`; sólo se amplía al tramo de reasignación. El del equipo se suelta antes.
+- **M-2 (ya existía, no se arregla):** `SendMessage` toma el candado de equipo (`t.Id`) antes del de
+  la conversación; un segundo envío a la misma conversación espera el de la conversación con el de
+  equipo en la mano, así que, mientras dura la llamada a Kapso del primero, bloquea también a
+  cualquier otra operación que pida el candado de equipo (asignar, tomar). Arreglo posible: tomar
+  primero el de la conversación sólo para la comprobación de la clave; cambia el orden de candados y
+  pide su propio análisis de interbloqueos.
+- **M-6, techo de la consulta:** `NeedsReply` y `LongestWaiting` cuestan en proporción a los mensajes
+  de las conversaciones no resueltas (subconsulta `NOT EXISTS` por mensaje del paciente), tanto en la
+  lista filtrada como en cada lectura de `/overview` (que el Inicio sondea). Camino de mejora: columna
+  desnormalizada «espera desde» en `Conversation`, mantenida por el webhook y por `Send` (migración).
+  `EXPLAIN ANALYZE` pendiente de una base con volumen real.
 - **Cambio de número en la tarjeta del Inicio** (OQ-B3): quien comparaba con la barra lateral verá
   cifras distintas.
 - e2e no corridos: el stack en ejecución tiene el backend viejo.

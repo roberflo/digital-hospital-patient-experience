@@ -48,7 +48,8 @@ export function DashboardView({
       value: stats?.needsReply,
       detail: 'Pacientes que esperan respuesta',
       view: 'inbox',
-      // RB-2e (amends R37-7): the figure is the server's «Necesitan respuesta» for this person; the inbox opens on exactly those.
+      // RB-2e (amends R37-7): the figure is the server's «Necesitan respuesta» for this person over every state; the inbox
+      // opens on that same read: all states, no own-number filter (I-1, MR-45).
       query: 'needsReply=true',
     },
     {

@@ -27,7 +27,7 @@ public static class WhatsAppEndpoints
             }
             finally { team.Dispose(); }
             if (done is not null) return done.ConversationId == id && done.Body == body && done.Type == "text" && done.MediaId is null ? Results.Ok(done) : throw new ArgumentException("Clave de envío reutilizada");
-            var msg = await svc.Send(id, body, "human", key, actingSubject: u.Subject, actor: u); CrmEndpoints.Audit(db, t, u, "message.sent", msg.Id); await db.SaveChangesAsync(); return Results.Ok(msg);
+            return Results.Ok(await svc.Send(id, body, "human", key, actingSubject: u.Subject, actor: u, audit: "message.sent"));
         }
     }
     /// <summary>RXE-C: a clinician files a file the patient sent into Hospital's record. The bytes go Kapso → this server → Hospital in memory,
@@ -84,7 +84,7 @@ public static class WhatsAppEndpoints
         await using var stream = file.OpenReadStream(); var mid = await kapso.Upload(channel.PhoneNumberId, stream, file.FileName, file.ContentType);
         using (var teamLease = await svc.Lock(t.Id)) using (var l = await svc.Lock(id)) { await db.Entry(conv).ReloadAsync(); TeamEndpoints.RequireEditable(conv,u); InboxWorkflow.SetState(conv,"open"); conv.Status = "human"; conv.AssignedTo = u.Subject; conv.Revision++; await db.SaveChangesAsync(); }
         var type = file.ContentType.Split('/')[0]; if (type == "application") type = "document";
-        var msg = await svc.Send(id, Path.GetFileName(file.FileName), "human", key, mid, type, actingSubject: u.Subject, actor: u); CrmEndpoints.Audit(db, t, u, "media.sent", msg.Id); await db.SaveChangesAsync(); return Results.Ok(msg);
+        return Results.Ok(await svc.Send(id, Path.GetFileName(file.FileName), "human", key, mid, type, actingSubject: u.Subject, actor: u, audit: "media.sent"));
     }
     /// <summary>The inbox page: up to 100 conversations under the filters, with what the list and the open chat need to show.</summary>
     public static async Task<List<InboxRow>> List(CrmDb db, TenantScope t, CurrentUser user, IConfiguration config, ConversationService svc, string? phone, string? phoneNumberId, string? status,string? state,string? assignment,Guid? conversationId,Guid? contactId,Guid? channelId,string? priority,string? label,string? q,int? page,bool? needsReply=null)
@@ -128,19 +128,26 @@ public static class WhatsAppEndpoints
             SendBlock? AgentBlock(Conversation c)=>Block(c,false) is {Code:not "window"} b?b:null;
             return conv.Select(x => new InboxRow(x, contacts.GetValueOrDefault(x.ContactId), channels.GetValueOrDefault(x.ChannelId), unread.GetValueOrDefault(x.Id), Block(x,true), AgentBlock(x), Handoff(x))).ToList();
     }
-    // RB-2 (docs/backend-ola37.md §Lenguaje). A patient message is unanswered while no later reply that did not fail exists: a person's, or the
-    // agent's while the agent attends (OQ-B1). People attend it when it is «human», or «agent» with the hospital's agent off (MR-46).
-    // The predicate is written twice (filter and order) because EF translates expressions, not calls; keep both in step.
+    // RB-2 (docs/backend-ola37.md §Lenguaje). A patient message is unanswered while no later reply that did not fail exists (OQ-B6): a person's,
+    // or the agent's while the agent attends (OQ-B1). People attend it when it is «human», or «agent» with the hospital's agent off (MR-46).
+    // ponytail: cost grows with the messages of every unresolved conversation (a NOT EXISTS per patient message), on each filtered page and on
+    // every /overview read; the way up is a denormalised «waiting since» column on Conversation (migration). EXPLAIN ANALYZE pending real volume.
+    static IQueryable<Message> Unanswered(CrmDb db, bool agentOn) =>
+        db.Messages.Where(m => m.Sender == "patient" && !m.IsHistory && !db.Messages.Any(r => r.ConversationId == m.ConversationId && r.CreatedAt > m.CreatedAt && r.Status != "failed"
+            && (r.Sender == "human" || (r.Sender == "agent" && agentOn && db.Conversations.Any(c => c.Id == m.ConversationId && c.Status == "agent")))));
     /// <summary>Open conversations with an unanswered patient message that people attend or <paramref name="subject"/> has not read.</summary>
-    public static IQueryable<Conversation> NeedsReply(IQueryable<Conversation> query, CrmDb db, string subject, bool agentOn) =>
-        query.Where(x => x.State != "resolved" && x.State != "snoozed" && x.Status != "closed" && db.Messages.Any(m => m.ConversationId == x.Id && m.Sender == "patient" && !m.IsHistory
-            && !db.Messages.Any(r => r.ConversationId == x.Id && r.CreatedAt > m.CreatedAt && r.Status != "failed" && (r.Sender == "human" || (r.Sender == "agent" && agentOn && x.Status == "agent")))
+    public static IQueryable<Conversation> NeedsReply(IQueryable<Conversation> query, CrmDb db, string subject, bool agentOn)
+    {
+        var unanswered = Unanswered(db, agentOn);
+        return query.Where(x => x.State != "resolved" && x.State != "snoozed" && x.Status != "closed" && unanswered.Any(m => m.ConversationId == x.Id
             && (x.Status == "human" || (x.Status == "agent" && !agentOn) || !db.ConversationReads.Any(rd => rd.ConversationId == x.Id && rd.Subject == subject && rd.LastReadAt >= m.ReceivedAt))));
+    }
     /// <summary>Longest waiting first: by the first unanswered patient message.</summary>
-    static IOrderedQueryable<Conversation> LongestWaiting(IQueryable<Conversation> query, CrmDb db, bool agentOn) =>
-        query.OrderBy(x => db.Messages.Where(m => m.ConversationId == x.Id && m.Sender == "patient" && !m.IsHistory
-            && !db.Messages.Any(r => r.ConversationId == x.Id && r.CreatedAt > m.CreatedAt && r.Status != "failed" && (r.Sender == "human" || (r.Sender == "agent" && agentOn && x.Status == "agent"))))
-            .Min(m => (DateTimeOffset?)m.CreatedAt)).ThenBy(x => x.Id);
+    static IOrderedQueryable<Conversation> LongestWaiting(IQueryable<Conversation> query, CrmDb db, bool agentOn)
+    {
+        var unanswered = Unanswered(db, agentOn);
+        return query.OrderBy(x => unanswered.Where(m => m.ConversationId == x.Id).Min(m => (DateTimeOffset?)m.CreatedAt)).ThenBy(x => x.Id);
+    }
     /// <summary>Every conversation label in use in this hospital, for the inbox filter.</summary>
     public static async Task<List<string>> Labels(CrmDb db) =>
         (await db.Conversations.Where(x => x.Labels != "").Select(x => x.Labels).Distinct().ToListAsync())

@@ -251,6 +251,8 @@ export const messageAnchor = (id: string) => 'mensaje-' + id;
 /** RB-3: with reduced motion the thread jumps instead of scrolling smoothly. */
 export const jumpBehavior = (reduced: boolean): ScrollBehavior => (reduced ? 'auto' : 'smooth');
 /** RB-3: brings a bubble into view, gives it the focus and highlights it for 2 s; says so when it is not in the thread. */
+// Nit: a second «Ver mensaje» cancels the first highlight instead of letting its timer cut the new one short.
+let highlighted: { el: HTMLElement; timer: ReturnType<typeof setTimeout> } | undefined;
 export function showMessage(id: string) {
   const el = document.getElementById(messageAnchor(id));
   if (!el) {
@@ -262,8 +264,12 @@ export function showMessage(id: string) {
     behavior: jumpBehavior(matchMedia('(prefers-reduced-motion: reduce)').matches),
   });
   el.focus({ preventScroll: true });
+  if (highlighted) {
+    clearTimeout(highlighted.timer);
+    delete highlighted.el.dataset.highlight;
+  }
   el.dataset.highlight = '';
-  setTimeout(() => delete el.dataset.highlight, 2000);
+  highlighted = { el, timer: setTimeout(() => delete el.dataset.highlight, 2000) };
 }
 /** R37-2: a draft is emptied only once its message went out; anything else keeps it to send again. */
 export const draftAfterSend = (body: string, status: string) => (status === 'sent' ? '' : body);
@@ -755,7 +761,7 @@ export function ChatPanel({
                     id={messageAnchor(m.id)}
                     tabIndex={-1}
                     className={cn(
-                      'bubble flex max-w-4/5 min-w-0 flex-col gap-1 rounded-lg border px-3 py-1.5 text-sm outline-none data-highlight:ring-2 data-highlight:ring-ring motion-safe:transition-shadow',
+                      'bubble flex max-w-4/5 min-w-0 flex-col gap-1 rounded-lg border px-3 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring data-highlight:ring-2 data-highlight:ring-ring motion-safe:transition-shadow',
                       m.sender !== 'patient' && 'bg-muted',
                     )}
                   >

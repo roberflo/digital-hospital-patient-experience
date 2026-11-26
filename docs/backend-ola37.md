@@ -94,6 +94,14 @@ Se pegan aquí antes de cada arreglo; ver §Rojo y verde por criterio.
   mensaje» aparece en respuestas, entregas y recordatorios. Enlazar la herramienta con el mensaje
   del paciente que la provocó es S2 del rastro.
 
+- **OQ-B6 — bloqueante, decide el dueño (M-4 de la revisión).** ¿Una respuesta en `uncertain` o en
+  `sending` cuenta como respuesta? Hoy sí (sólo `failed` no cuenta). Escenario: recepción contesta,
+  Kapso no confirma (`uncertain`, `ConversationService.cs:35`); la conversación sale de «Necesitan
+  respuesta» aunque el paciente quizá no recibió nada, y nadie la vuelve a ver hasta que el paciente
+  escriba otra vez. Si no cuenta, la conversación sigue en la lista hasta que alguien compruebe
+  WhatsApp — pero el equipo podría reenviar un texto que sí llegó. Cambiarlo es una condición
+  (`r.Status != "failed"`) en `WhatsAppEndpoints.Unanswered`.
+
 ### Fuera de alcance — bloqueantes del dueño
 
 - **`reminderOptOutAt`** en el contacto: necesita migración y es política de mensajería.
@@ -200,3 +208,23 @@ Verde: suite completa de backend (abajo); `test:ui` 41/41.
 | `npm run test:server` | 51/51 |
 | `npm run test:ui` | 41/41 |
 | e2e `tests/inbox-ux.spec.ts` RB-2 y RB-3 | **no corridos**: el stack en ejecución tiene el backend anterior |
+
+## Revisión adversaria (2 Important, 7 Minor, nits)
+
+| # | Qué cambió | Rojo | Verde |
+|---|---|---|---|
+| I-1 | La bandeja abierta con `needsReply=true` arranca con todos los estados y sin el filtro de número propio (`needsReply` se suma a los parámetros que mandan sobre MR-45; enmienda en `mejoras-revision-2026-10.md`): lee lo mismo que cuenta `/overview`. El ayudante `inbox()` de `ui-tests/ola37.test.ts` ya no escribe a mano `state=open` con `needsReply`. Caso `pending` en `RB2_needs_reply_follows_the_rule`; `RB2_overview_counts_what_the_filter_lists` compara con la lectura exacta de la UI (con `pending` y `resolved`). Comentario de `dashboard-view.tsx` corregido. | `RB_2_I1_needs_reply_reads_what_the_card_counts_every_state`: `The expression evaluated to a falsy value … .includes('No pudimos cargar las conversaciones')` (la lectura iba con `state=open`). Backend: el caso `pending` y el recuento pasaron a la primera (la regla ya incluía `pending`; el desajuste era de la UI): quedan como regresión. | ✔ ui; ✔ backend |
+| I-2 | e2e R37-7 restaurado con `page.goto('/?view=inbox&status=human')` («Personas», `status=human` al servidor, «Todas» lo quita de la dirección), junto al de RB-2, que ahora afirma que viaja `needsReply=true` sin `state` ni `channelId` y con `assignment=all`. | — | e2e **no corrido** (stack ocupado) |
+| M-1 | `ConversationService.Send` recibe `audit` y guarda el `Audit` en el mismo `SaveChanges` que el mensaje, antes de llamar a WhatsApp; `SendMessage` y `SendMedia` ya no auditan después. | `RB1_the_send_is_audited_before_whatsapp_is_called`: `Expected: [True] Actual: [False]` | ✔ |
+| M-2 | Anotado en Riesgos del plan; no se cambia. | — | — |
+| M-3 | Repetición y clave con otro texto afirman además «sin `Activity`, sin `Audit` nuevos» (recuento en otro contexto) y una sola llamada a Kapso; caso nuevo: clave de otra conversación → 400 sin el mensaje ajeno ni cambios; prueba concurrente con dos `CrmDb` (`h.NewContext()`) contra el mismo Postgres desechable y `Task.WhenAll`. | Las tres pasaron a la primera sobre `c491df3`: el arreglo de RB-1 ya las cubría (la concurrente confirma OQ-B4). Quedan como regresión. | ✔ |
+| M-4 | OQ-B6 abierta como bloqueante del dueño, sin cambio. | — | — |
+| M-5 | Caso `pending` (ver I-1). | — | ✔ |
+| M-6 | Comentario `ponytail:` sobre `Unanswered` y párrafo en Riesgos del plan. | — | — |
+| M-7 | Burbuja con `focus-visible:ring-2 focus-visible:ring-ring`. | `RB_3_M7_the_focused_bubble_shows_its_focus`: `The input did not match the regular expression /focus-visible:ring-2/` | ✔ ui |
+| Nit | Un segundo «Ver mensaje» cancela el temporizador y el resaltado anteriores. | — (temporizador del DOM: sin prueba de nodo) | tsc/lint |
+| Nit | Predicado de filtro y orden compartido: `Unanswered(db, agentOn)` es un `IQueryable<Message>` que EF inserta en las dos consultas (más corto que dos copias; el «lo atiende el agente» pasa a una subconsulta sobre `Conversations`). | — | ✔ backend (mismas pruebas RB-2) |
+
+Gates tras la revisión: backend completo
+`Passed!  - Failed:     0, Passed:  1651, Skipped:     0, Total:  1651` (+3: las pruebas nuevas de
+M-1 y M-3); typecheck y lint limpios; `test:server` 51/51; `test:ui` 43/43; e2e no corridos.

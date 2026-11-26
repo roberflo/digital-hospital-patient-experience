@@ -7,7 +7,7 @@ namespace Recepcion;
 public record SendBlock(string Code, string Reason);
 public sealed class ConversationService(CrmDb db, TenantScope scope, KapsoClient kapso)
 {
-    public async Task<Message> Send(Guid id, string body, string sender, string requestKey, string? mediaId = null, string type = "text", CancellationToken ct = default, string? actingSubject = null, CurrentUser? actor = null, Choices? choices = null)
+    public async Task<Message> Send(Guid id, string body, string sender, string requestKey, string? mediaId = null, string type = "text", CancellationToken ct = default, string? actingSubject = null, CurrentUser? actor = null, Choices? choices = null, string? audit = null)
     {
         RequireKey(requestKey);
         using var lease = await Lock(id, ct);
@@ -21,6 +21,8 @@ public sealed class ConversationService(CrmDb db, TenantScope scope, KapsoClient
             MessageId = message.Id, Kind = "response", Actor = sender == "agent" ? "Agente" : actor?.Name ?? "Equipo",
             ActorRole = sender == "agent" ? "agent_ai" : actor?.Role ?? "unknown", ActorSubject = sender == "agent" ? null : actor?.Subject,
             Body = type == "text" ? "Respuesta al paciente por WhatsApp." : "Archivo enviado al paciente por WhatsApp." });
+        // M-1: the person's audit is saved with the message, before WhatsApp is called: a send that went out is audited exactly once.
+        if (audit is not null && actor is not null) db.Audits.Add(new Audit { TenantId = scope.Id, Actor = actor.Subject, Action = audit, Resource = message.Id.ToString() });
         await db.SaveChangesAsync(ct);
         try
         {

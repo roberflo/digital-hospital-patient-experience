@@ -619,6 +619,21 @@ test('R37-4 «Nueva cita» in the conversation opens the Agenda form with that c
 });
 
 // RB-2e (docs/backend-ola37.md) amends R37-7: the card opens «Necesitan respuesta», which the server filters.
+// R37-7, kept (I-2 of the review): an address with status=human still opens on people; the card moved to RB-2.
+test('R37-7 an inbox address with status=human opens on people, and a manual change drops status=', async ({
+  page,
+}) => {
+  const seen = await serveInbox(page, () => [chat('Ana Sintética')]);
+  await login(page);
+  await page.goto('/?view=inbox&status=human');
+  await expect(page.getByRole('button', { name: 'Personas', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect.poll(() => new URL(seen.at(-1)!.url()).searchParams.get('status')).toBe('human');
+  await page.getByRole('button', { name: 'Todas', exact: true }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.has('status')).toBe(false);
+});
 test('RB-2 «Esperando a tu equipo» opens «Necesitan respuesta», and turning it off drops needsReply=', async ({
   page,
 }) => {
@@ -629,6 +644,13 @@ test('RB-2 «Esperando a tu equipo» opens «Necesitan respuesta», and turning 
   const toggle = page.getByRole('button', { name: 'Necesitan respuesta', exact: true });
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => new URL(seen.at(-1)!.url()).searchParams.get('needsReply')).toBe('true');
+  // I-1: what travels is what /overview counts: every state, no own-number channel.
+  const sent = new URL(seen.at(-1)!.url()).searchParams;
+  expect([sent.has('state'), sent.has('channelId'), sent.get('assignment')]).toEqual([
+    false,
+    false,
+    'all',
+  ]);
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(() => new URL(page.url()).searchParams.has('needsReply')).toBe(false);

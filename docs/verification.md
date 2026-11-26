@@ -7,6 +7,7 @@ Fecha de desarrollo: 2026-10-02 (America/El_Salvador); las filas con otra fecha 
 | Build API | pasó | `docker compose build recepcion-api`, publicación Release .NET 10 |
 | Build frontend | pasó | `docker compose build web`, Next standalone + TypeScript |
 | Backend (2026-10-25) | 1459/1459 pasaron: `Passed!  - Failed:     0, Passed:  1459, Skipped:     0, Total:  1459` | `scripts/test-backend.sh` completo sobre `origin/main` `455da3f`, PostgreSQL temporal |
+| Backend (2026-11-26, ola 37 backend tras revisión) | 1651/1651 pasaron: `Passed!  - Failed:     0, Passed:  1651, Skipped:     0, Total:  1651`; frontend: `test:server` 51/51, `test:ui` 43/43, e2e no corridos | `scripts/test-backend.sh` completo en `be/ola37-recepcion` tras la revisión adversaria, PostgreSQL temporal |
 | Backend (2026-11-26, ola 37 backend) | 1648/1648 pasaron: `Passed!  - Failed:     0, Passed:  1648, Skipped:     0, Total:  1648` | `scripts/test-backend.sh` completo en `be/ola37-recepcion` (RB-1…RB-3, `docs/backend-ola37.md`), PostgreSQL temporal |
 | Frontend (2026-11-26, ola 37 backend) | typecheck y lint limpios; `test:server` 51/51; `test:ui` 41/41; e2e RB-2/RB-3 no corridos | rama `be/ola37-recepcion` |
 | Frontend (2026-11-26, ola 37) | typecheck y lint limpios; `test:server` 50/50; `test:ui` 37/37 | rama `ux/ola37` (`docs/ux-ola37.md`) |

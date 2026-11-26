@@ -237,6 +237,10 @@ test('RB_3_each_bubble_is_an_anchor', () => {
   assert.equal(messageAnchor('m-1'), 'mensaje-m-1');
   assert.match(html, /id="mensaje-m-1"[^>]*tabindex="-1"|tabindex="-1"[^>]*id="mensaje-m-1"/);
 });
+test('RB_3_M7_the_focused_bubble_shows_its_focus', () => {
+  const bubble = /<div[^>]*id="mensaje-m-1"[^>]*>/.exec(render({ type: 'text' }))?.[0] ?? '';
+  assert.match(bubble, /focus-visible:ring-2/);
+});
 test('RB_3_reduced_motion_jumps_without_animation', () => {
   assert.equal(jumpBehavior(true), 'auto');
   assert.equal(jumpBehavior(false), 'smooth');

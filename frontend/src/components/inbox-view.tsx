@@ -85,7 +85,12 @@ export function InboxView({
   onSearch: (search: string) => void;
   initialAssignment: string | null;
 }) {
-  const [state, setState] = useState(initialAssignment ? '' : 'open');
+  // I-1: «Necesitan respuesta» from the address (the Inicio card) reads every state, the set /overview counts.
+  const [state, setState] = useState(() =>
+    initialAssignment || (typeof location !== 'undefined' && needsReplyFromUrl(location.search))
+      ? ''
+      : 'open',
+  );
   const [assignment, setAssignment] = useState(initialAssignment ?? 'all');
   const { data: workload } = useSWR<Workload>('/members/workload', fetcher, {
     refreshInterval: 10000,
@@ -110,7 +115,7 @@ export function InboxView({
   }
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    if (['conversationId', 'phone', 'channelId', 'status'].some((k) => params.get(k)))
+    if (['conversationId', 'phone', 'channelId', 'status', 'needsReply'].some((k) => params.get(k)))
       ownNumberPending.current = false;
     if (params.get('conversationId')) {
       setLinkedConversation(params.get('conversationId')!);
