@@ -116,9 +116,6 @@ export function InboxView({
       setLinkedNumber(params.get('phoneNumberId') ?? '');
       setState('');
     }
-    // R37-7: «Esperando a tu equipo» on Inicio opens the inbox on who attends.
-    const mode = modeFromUrl(location.search);
-    if (mode) setFilter(mode);
     // A number's history (WhatsApp settings): every conversation on that channel, in any state.
     if (params.get('channelId')) {
       setChannelId(params.get('channelId')!);
@@ -127,7 +124,17 @@ export function InboxView({
   }, []);
   const [priority, setPriority] = useState('');
   const [label, setLabel] = useState('');
-  const [filter, setFilter] = useState('all');
+  // R37-7: the inbox opens on who attends when its address says so (the view renders only in the browser).
+  const [filter, setFilter] = useState(
+    () => (typeof location === 'undefined' ? null : modeFromUrl(location.search)) ?? 'all',
+  );
+  // Revisión M-5: once the person picks another, `status=` leaves the address so a reload does not undo it.
+  useEffect(() => {
+    const url = new URL(location.href);
+    if (!url.searchParams.has('status') || url.searchParams.get('status') === filter) return;
+    url.searchParams.delete('status');
+    history.replaceState(null, '', url.pathname + url.search);
+  }, [filter]);
   const [moreFilters, setMoreFilters] = useState(false);
   const [page, setPage] = useState(1);
   const { data: channels } = useSWR<Channel[]>('/channels', fetcher);
@@ -237,12 +244,17 @@ export function InboxView({
   const status = listStatus(chats, error);
   return (
     <>
-      {!online && (
-        <Alert role="status">
-          <WifiOff />
-          <AlertDescription>Sin conexión; lo que ves puede estar desactualizado.</AlertDescription>
-        </Alert>
-      )}
+      {/* Always mounted, so the change is announced when the connection drops (revisión, nit 2). */}
+      <div role="status" aria-live="polite" className="empty:hidden">
+        {!online && (
+          <Alert role="none">
+            <WifiOff />
+            <AlertDescription>
+              Sin conexión; lo que ves puede estar desactualizado.
+            </AlertDescription>
+          </Alert>
+        )}
+      </div>
       {/* With nothing loaded the list itself says it failed; with stale rows the error goes above them. */}
       <ErrorBox error={status === 'ready' ? error : undefined} />
       <Card className="inbox-layout min-h-0 flex-1 flex-row gap-0 overflow-hidden py-0">

@@ -226,6 +226,7 @@ export function ContactPicker({
   name = 'contactId',
   label,
   patientId,
+  contactId,
   linkedOnly = false,
   empty = 'Selecciona un contacto',
   required = false,
@@ -235,6 +236,8 @@ export function ContactPicker({
   name?: string;
   label: string;
   patientId?: string;
+  /** With `patientId`: the contact to choose among the patient's (the conversation's), not just the first. */
+  contactId?: string;
   linkedOnly?: boolean;
   empty?: string;
   required?: boolean;
@@ -256,7 +259,8 @@ export function ContactPicker({
   const found = data ?? [];
   // The chosen contact stays choosable while the search moves on.
   const options = picked && !found.some((c) => c.id === picked.id) ? [picked, ...found] : found;
-  const value = picked?.id ?? (patientId ? (found[0]?.id ?? '') : '');
+  const preferred = found.find((c) => c.id === contactId) ?? found[0];
+  const value = picked?.id ?? (patientId ? (preferred?.id ?? '') : '');
   return (
     <div className="flex flex-col gap-2">
       {!patientId && (

@@ -46,7 +46,7 @@ simulada; `pnpm e2e`/stack vivo **no** corridos (Docker apagado).
   Medido con la conversación de Ana (`despues/after1.log`): **1280×800 → 3** burbujas completas,
   **1440×900 → 5**, 1920×1080 → 7, con «Enviar» visible en todas (antes, 1280×800: ninguna).
   Umbral de la tercera columna sin tocar (1280).
-- **R37-2** `draftAfterSend`; «Reintentar» en la burbuja propia de texto `failed` reenvía ese cuerpo
+- **R37-2** `draftAfterSend`; «Reintentar» en el último mensaje propio de texto `failed` (revisión I-2) reenvía ese cuerpo
   (clave nueva: `api()` genera una por llamada; verificado en navegador: dos POST, claves distintas).
 - **R37-3** Aviso «La ventana de WhatsApp está cerrada» con «Llamar» (`tel:+503…`), «Nota interna» y
   «Posponer 1 día» (`PATCH /workflow` `state=snoozed`).
@@ -65,8 +65,8 @@ simulada; `pnpm e2e`/stack vivo **no** corridos (Docker apagado).
   línea. `SkipLink` en `Workspace`, primer Tab; Enter lleva el foco a la lista (`#conversaciones`).
 - **R37-10** `Toaster` en `top-center` (medido: el aviso queda en y=24, «Enviar» en y=839).
 - **R37-11** `app/not-found.tsx`. En `/llamar` se usa `callNumber`, que aplica `whatsAppPhone` sólo a
-  números de 8+ dígitos sin «+»: aplicarlo tal cual convertía **911 en +911** (el agente ofrece el
-  teléfono de emergencias por este enlace).
+  números de exactamente 8 dígitos (revisión M-1): aplicarlo tal cual convertía **911 en +911** (el
+  agente ofrece el teléfono de emergencias por este enlace).
 - **R37-12** Insignia Activo/En pausa por número; «Números ↗» → «Números». También salieron «Ver
   equipo ↗» (la barra lateral ya tiene Equipo) y el ↗ del botón «Tomar conversación».
 - **R37-13** A 360: «Buscar», «Mostrar archivos» y «Resolver» en «…»; el avatar de la cabecera se
@@ -105,14 +105,48 @@ AT-3/4/6/10 renderizan `TrailSteps` (el contenido de la hoja) en vez de `AgentTr
 `tests/inbox-ux.spec.ts` (e2e, **no corrido**) MR-48 espera el título nuevo «La ventana de WhatsApp
 está cerrada» y el enlace `tel:`.
 
-## Pendiente de verificar
+## Revisión adversaria de `03fc9e4` (3 Important, 6 Minor, 5 nits)
 
-- e2e Playwright contra el stack (Docker apagado). Puntos a mirar: MR-56 (`inbox-ux`) espera el `h1`
-  visible en escritorio — ahora es `sr-only` (Playwright lo considera visible: caja 1×1) y la
-  búsqueda vive en la columna de la lista; MR-47 espera el texto «Transferida por el agente» (ahora
-  «Transferida» + `sr-only` « por el agente»).
-- La vista del dueño de plataforma con claves (R37-14) sólo tiene la prueba unitaria; no se levantó
-  una sesión de plataforma en el navegador.
+| # | Qué cambió | Rojo (mensaje) | Verde |
+|---|---|---|---|
+| I-1 | e2e rotas por la ola, puestas al contrato nuevo con la misma fuerza (ver lista abajo); «El responsable o un administrador puede transferirla.» vuelve a pintarse como texto (`team-workspace.tsx`). | — (e2e no corridas) | navegador: texto visible (`despues/revision-I1-responsable-1440.png`) |
+| I-2 | `retryTarget`: «Reintentar» sólo en el **último** mensaje propio, si falló, es texto y no se reintentó ya; `draftAfterRetry` vacía el borrador si el reintento salió y su texto es el mismo. | `I_2_only_the_last…`: `AssertionError: una fallida vieja no — actual: 'a' expected: null`; `I_2_two_failed…`: `actual: 2 expected: 1`; `I_2_a_retry…`: `actual: 'Le confirmo ' expected: ''` | ✔ ui; navegador: 1 POST, borrador vacío, sin botón después |
+| I-3 | El rastro es una hoja **no modal** (`modal={false}`, sin robar el foco, no se cierra al escribir fuera), de 320 px sobre la columna de contexto. | sin prueba de nodo posible (portal); e2e AT-7 ahora escribe en el redactor con la hoja abierta | navegador a 1280/1440/1920: se escribe con la hoja abierta, «Enviar» no queda tapado, Espacio en el disparador la cierra (AT-10) |
+| M-1 | `callNumber` completa sólo exactamente 8 dígitos; lo demás va tal cual. Aserción de `format.test.ts` cambiada **a propósito** al contrato de la revisión (`50370001111` ya no gana «+»). | `actual: '+50370001111' expected: '50370001111'` | ✔ server |
+| M-2 | `useAppointmentRequest` vive en `CalendarView` y `PatientAppointments` y se pasa por prop: cerrar y reabrir el diálogo conserva la clave. `nextRequest` es la regla. | `M_2…`: dos claves distintas para el mismo cuerpo | ✔ ui |
+| M-3 | `ContactPicker` acepta `contactId` y elige ese contacto entre los del paciente. | `M_3…`: `did not match /<option[^>]*value="k-1"[^>]*selected=""/` | ✔ ui |
+| M-4 | Cableado: `InboxView` con lectura fallida (caché de SWR con error) pinta el vacío con «Reintentar»; `InboxView` con `?status=human` arranca en «Personas»; `AppointmentForm` (el formulario, separado del diálogo para poder leerlo) llega con el contacto elegido. Lo que exige clic va a e2e nuevas: R37-2 (texto conservado en el textarea real y vaciado tras reintento), R37-4, R37-7. | R37-6: verde desde el inicio (el cableado existía; queda como regresión); R37-7: `did not match /aria-pressed="true"…>Personas/`; R37-4: `actual: ''` | ✔ ui |
+| M-5 | `mejoras-revision-2026-10.md` MR-45 nombra `status`; al cambiar el filtro a mano, `status=` sale de la URL. | e2e R37-7 (no corrida) | navegador previo + e2e |
+| M-6 | El motivo de la transferencia es un botón con `aria-expanded` que lo despliega completo. | `M_6…`: `did not match /<button[^>]*aria-expanded="false"…ibuprofeno/` | ✔ ui; navegador (`revision-M6-motivo-abierto-1440.png`) |
+| Nit 1 | Las acciones del aviso de ventana cerrada se llaman «Nota interna: ventana de WhatsApp cerrada» y «Posponer 1 día: ventana de WhatsApp cerrada». | `NIT_1…`: `did not match /aria-label="Nota interna: ventana…"/` | ✔ ui |
+| Nit 2 | La región viva del banner sin conexión está siempre montada. | `NIT_2…`: sin `role="status" aria-live="polite"` | ✔ ui |
+| Nit 3 | Con el chat abierto bajo 1024 px el skip link no se ofrece (`globals.css`). | — | navegador: `display: none` a 360 |
+| Nit 4 | La pista «⌘/Ctrl+Enter envía» vuelve al texto de ayuda visible (fuera del placeholder). | cubierto por `R37_9…` | ✔ |
+| Nit 5 | No hecho: los nombres `KAPSO_*` son constantes de `lib/first-steps.ts` y ya no se pintan para la clínica; quitarlos del bundle no es trivial. | — | — |
+| 1280 | «Resolver» es icono (nombre accesible y `title`) por debajo de 1440 px. | — | navegador: nombre sin cortar a 1280/1440/1920; mensajes visibles 3/5/7 |
+
+## e2e: NO CORRIDO
+
+Docker apagado y el e2e exige el login real de Keycloak. Pruebas tocadas o añadidas, sin ejecutar:
+
+- `tests/team.spec.ts` «team assigns multiple conversations…»: el enlace se llama «Números» (sin ↗).
+- `tests/team.spec.ts` (mismo archivo, final del primer test): sin cambio; vuelve a pasar porque el
+  texto «El responsable o un administrador puede transferirla.» se pinta otra vez.
+- `tests/crm.spec.ts` «personal views persist and conversation search filters messages»: en `mobile`
+  «Buscar mensajes» y «Mostrar archivos» se abren desde «Más opciones» (`menuitemcheckbox`).
+- `tests/crm.spec.ts` (test de confirmaciones, l. ~590): abre «Respuestas guardadas» antes de
+  «Administrar respuestas guardadas».
+- `tests/crm.spec.ts:51` «Nota interna» exact: sin cambio; con la ventana cerrada ya no hay dos
+  botones con ese nombre (nit 1).
+- `tests/inbox-ux.spec.ts` MR-48: título «La ventana de WhatsApp está cerrada» y enlace `tel:`.
+- `tests/inbox-ux.spec.ts` AT-7: escribe en el redactor con el rastro abierto (I-3).
+- `tests/inbox-ux.spec.ts` AT-10: sin cambio; con la hoja no modal el disparador no queda
+  `aria-hidden` y Espacio la cierra (verificado en navegador).
+- Nuevas en `tests/inbox-ux.spec.ts`: «R37-2 a send that comes back failed keeps the text…»,
+  «R37-4 «Nueva cita» in the conversation…», «R37-7 «Esperando a tu equipo»…».
+- MR-47 y MR-56 pasan sin cambios (según la revisión).
+
+La vista del dueño de plataforma con claves (R37-14) sigue sin verse en navegador: sólo prueba unitaria.
 
 ## Pendientes (fuera de alcance de esta ola)
 

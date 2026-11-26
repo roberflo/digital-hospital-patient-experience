@@ -29,7 +29,8 @@ test('team assigns multiple conversations, filters workload and transfers one wi
   const admin = await subject(page, 'admin');
   await nav(page, 'Bandeja de entrada');
   await page.getByLabel('Filtrar por estado', { exact: true }).selectOption('');
-  await expect(page.getByRole('link', { name: 'Números ↗', exact: true })).toHaveAttribute(
+  // Ola 37 (R37-12): an internal link carries no ↗.
+  await expect(page.getByRole('link', { name: 'Números', exact: true })).toHaveAttribute(
     'href',
     '/whatsapp',
   );

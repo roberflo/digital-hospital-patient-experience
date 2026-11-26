@@ -97,14 +97,22 @@ export const trailKey = (open: boolean, conversationId: string, page: number) =>
   open ? `/activity-feed?${new URLSearchParams({ conversationId, page: String(page) })}` : null;
 export function AgentTrail({ conversationId, zone }: { conversationId: string; zone: string }) {
   return (
-    <Sheet>
+    // Revisión I-3 (AT-7): not modal, so the team reads the trail and answers the patient at once; it sits
+    // over the context column (320 px) and leaves the thread and «Enviar» usable.
+    <Sheet modal={false}>
       <SheetTrigger asChild>
         <Button variant="ghost" size="icon-sm" title="Qué hizo el agente aquí">
           <History />
           <span className="sr-only">Qué hizo el agente aquí</span>
         </Button>
       </SheetTrigger>
-      <SheetContent aria-describedby={undefined} className="gap-0 sm:max-w-md">
+      <SheetContent
+        aria-describedby={undefined}
+        className="gap-0 shadow-xl sm:max-w-xs"
+        // Focus stays where the person was (the trigger toggles it); writing elsewhere does not close it.
+        onOpenAutoFocus={(e) => e.preventDefault()}
+        onInteractOutside={(e) => e.preventDefault()}
+      >
         <SheetHeader>
           <SheetTitle>Qué hizo el agente aquí</SheetTitle>
         </SheetHeader>
@@ -192,6 +200,19 @@ export function TrailSteps({ conversationId, zone }: { conversationId: string; z
 }
 /** R37-2: a draft is emptied only once its message went out; anything else keeps it to send again. */
 export const draftAfterSend = (body: string, status: string) => (status === 'sent' ? '' : body);
+/**
+ * R37-2 (revisión I-2): a failed text is offered again only while it is the team's last message, and once:
+ * an old failure under newer replies, or one already retried, must not send the patient the same text twice.
+ */
+export function retryTarget(messages: Message[], used: Set<string>) {
+  const last = messages.filter((m) => m.sender === 'human').at(-1);
+  return last && last.status === 'failed' && last.type === 'text' && last.body && !used.has(last.id)
+    ? last.id
+    : null;
+}
+/** A retry that went out empties the draft that still held the same text, so «Enviar» cannot send it again. */
+export const draftAfterRetry = (draft: string, body: string, status: string) =>
+  status === 'sent' && draft.trim() === body.trim() ? '' : draft;
 /** R37-9: ⌘+Enter or Ctrl+Enter sends; Enter alone is a new line. */
 export const sendsOnKey = (e: { key: string; metaKey: boolean; ctrlKey: boolean }) =>
   e.key === 'Enter' && (e.metaKey || e.ctrlKey);
@@ -225,6 +246,10 @@ export function ChatPanel({
   const [details, setDetails] = useState(false);
   // R37-1: saved replies wait behind a toggle of the composer.
   const [replies, setReplies] = useState(false);
+  // Revisión I-2: the failed messages already retried from their bubble.
+  const [retried, setRetried] = useState<Set<string>>(new Set());
+  // Revisión M-6: the handoff reason, clamped to a line, unfolds by keyboard or touch.
+  const [whyOpen, setWhyOpen] = useState(false);
   // RXE-C: the patient's file a clinician is filing in the Hospital record.
   const [record, setRecord] = useState<Message | null>(null);
   // A chosen file waits for the person to confirm whom it goes to.
@@ -338,6 +363,12 @@ export function ChatPanel({
     }
   }
   const cannotSend = busy || !canReply || !!blocked;
+  const retryId = messages ? retryTarget(messages, retried) : null;
+  async function retry(m: Message) {
+    setRetried((previous) => new Set(previous).add(m.id));
+    const status = await post(m.body);
+    if (status) setBody((current) => draftAfterRetry(current, m.body, status));
+  }
   async function send(e: FormEvent) {
     e.preventDefault();
     if (!body.trim() || cannotSend) return;
@@ -439,14 +470,16 @@ export function ChatPanel({
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-1">
             {!resolved && (
+              // Revisión: icon below 1440 px so the contact's name is read whole beside it.
               <Button
                 variant="outline"
                 size="sm"
                 className="hidden sm:inline-flex"
+                title="Resolver"
                 onClick={resolve}
               >
                 <CircleCheck />
-                Resolver
+                <span className="sr-only min-[1440px]:not-sr-only">Resolver</span>
               </Button>
             )}
             <Button
@@ -514,14 +547,20 @@ export function ChatPanel({
           onScroll={follow}
         >
           {chat.handoff && (
-            <p className="flex shrink-0 items-start gap-2 border-b px-3 py-2 text-xs">
+            <div className="flex shrink-0 items-start gap-2 border-b px-3 py-2 text-xs">
               <Badge variant="warning" className="shrink-0">
                 <Forward />
                 Transferida<span className="sr-only"> por el agente</span>
               </Badge>
-              <span
-                className="line-clamp-2 text-muted-foreground lg:line-clamp-1"
-                title={chat.handoff.reason}
+              <button
+                type="button"
+                aria-expanded={whyOpen}
+                className={cn(
+                  'min-w-0 cursor-pointer rounded-sm text-left text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                  !whyOpen && 'line-clamp-2 lg:line-clamp-1',
+                )}
+                title={whyOpen ? undefined : 'Ver el motivo completo'}
+                onClick={() => setWhyOpen(!whyOpen)}
               >
                 {chat.handoff.reason} ·{' '}
                 <time dateTime={chat.handoff.at}>
@@ -532,8 +571,8 @@ export function ChatPanel({
                     minute: '2-digit',
                   })}
                 </time>
-              </span>
-            </p>
+              </button>
+            </div>
           )}
           {/* R37-1: who answers, who attends and what to do, in one bar above the thread. */}
           <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-2">
@@ -699,20 +738,17 @@ export function ChatPanel({
                       )
                     )}
                     {/* R37-2: a text that did not go out is sent again from where it is read. */}
-                    {m.sender === 'human' &&
-                      m.status === 'failed' &&
-                      m.type === 'text' &&
-                      m.body && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="self-start"
-                          disabled={cannotSend}
-                          onClick={() => post(m.body)}
-                        >
-                          <RotateCcw /> Reintentar
-                        </Button>
-                      )}
+                    {m.id === retryId && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="self-start"
+                        disabled={cannotSend}
+                        onClick={() => retry(m)}
+                      >
+                        <RotateCcw /> Reintentar
+                      </Button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -739,7 +775,13 @@ export function ChatPanel({
                         <Phone /> Llamar
                       </a>
                     </Button>
-                    <Button type="button" variant="outline" size="sm" onClick={() => setNote(true)}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-label="Nota interna: ventana de WhatsApp cerrada"
+                      onClick={() => setNote(true)}
+                    >
                       <NotebookPen /> Nota interna
                     </Button>
                     {!resolved && (
@@ -747,6 +789,7 @@ export function ChatPanel({
                         type="button"
                         variant="outline"
                         size="sm"
+                        aria-label="Posponer 1 día: ventana de WhatsApp cerrada"
                         onClick={() =>
                           workflow(
                             {
@@ -800,7 +843,7 @@ export function ChatPanel({
             aria-keyshortcuts="Control+Enter Meta+Enter"
             rows={2}
             className="min-h-14"
-            placeholder="Escribe un mensaje para el paciente… (⌘/Ctrl+Enter envía)"
+            placeholder="Escribe un mensaje para el paciente…"
             value={body}
             onChange={(e) => setBody(e.target.value)}
             onKeyDown={(e) => {
@@ -861,7 +904,7 @@ export function ChatPanel({
                 ? 'Solicita la transferencia al responsable para responder.'
                 : blocked
                   ? 'Enviar no está disponible por ahora.'
-                  : 'Al responder, tomarás la conversación.'}
+                  : 'Al responder, tomarás la conversación · ⌘/Ctrl+Enter envía'}
             </small>
             <Button
               type="submit"

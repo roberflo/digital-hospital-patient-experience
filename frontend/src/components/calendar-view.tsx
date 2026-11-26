@@ -59,39 +59,73 @@ const VISIT_KINDS = [
 const doctorName = (name: string) => name.trim() || 'Profesional sin nombre';
 const freeSlots = (p: Availability['professionals'][number]) =>
   p.days.flatMap((d) => d.slots).filter((s) => s.offered && s.takenBy === 0);
+type LastRequest = { body: string; key: string } | null;
 /** The idempotency key of an appointment request: the same body retried keeps it, a new one gets another. */
-function useAppointmentRequest() {
-  const last = useRef<{ body: string; key: string } | null>(null);
+export const nextRequest = (last: LastRequest, input: unknown) => {
+  const body = JSON.stringify(input);
+  return last?.body === body ? last : { body, key: crypto.randomUUID() };
+};
+export type AppointmentRequest = {
+  save: (input: unknown) => Promise<{ overlaps?: boolean }>;
+  done: () => void;
+};
+/**
+ * Owned by the view that opens the dialog (revisión M-2): closing and reopening it to retry the same
+ * appointment keeps the key, as it did before the dialog was shared.
+ */
+export function useAppointmentRequest(): AppointmentRequest {
+  const last = useRef<LastRequest>(null);
   return {
-    save(input: unknown) {
-      const body = JSON.stringify(input);
-      if (last.current?.body !== body) last.current = { body, key: crypto.randomUUID() };
-      return api<{ overlaps?: boolean }>('/hospital/appointments', 'POST', input, last.current.key);
+    save(input) {
+      last.current = nextRequest(last.current, input);
+      return api('/hospital/appointments', 'POST', input, last.current.key);
     },
     done() {
       last.current = null;
     },
   };
 }
-/**
- * «Nueva cita» / «Reprogramar cita», the one form for both, in the Agenda and in a conversation (R37-4).
- * Mounted only while open, so each opening starts clean. `patient` preselects the conversation's contact.
- */
-export function AppointmentDialog({
-  me,
-  day,
-  modify,
-  patient,
-  onClose,
-  onSaved,
-}: {
+type AppointmentProps = {
   me: Me;
   day: string;
   modify?: { appointmentId: string; patientId: string } | null;
   patient?: { contactId: string; patientId: string };
+  request: AppointmentRequest;
   onClose: () => void;
   onSaved?: () => void;
-}) {
+};
+/**
+ * «Nueva cita» / «Reprogramar cita», the one form for both, in the Agenda and in a conversation (R37-4).
+ * Mounted only while open, so each opening starts clean. `patient` preselects the conversation's contact.
+ */
+export function AppointmentDialog(props: AppointmentProps) {
+  return (
+    <Dialog
+      open
+      onOpenChange={(v) => {
+        if (!v) props.onClose();
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{props.modify ? 'Reprogramar cita' : 'Nueva cita'}</DialogTitle>
+          <DialogDescription>Se registrará en la agenda del hospital.</DialogDescription>
+        </DialogHeader>
+        <AppointmentForm {...props} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+/** The dialog's form, on its own so its choices can be read without opening a portal. */
+export function AppointmentForm({
+  me,
+  day,
+  modify,
+  patient,
+  request: appointment,
+  onClose,
+  onSaved,
+}: AppointmentProps) {
   // The dialog picks its own day; the agenda behind it stays on the one being viewed (MR-27).
   const [dialogDay, setDialogDay] = useState(day);
   const [doctor, setDoctor] = useState('');
@@ -101,7 +135,6 @@ export function AppointmentDialog({
   const [visitKind, setVisitKind] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
-  const appointment = useAppointmentRequest();
   const {
     data: availability,
     error: availabilityError,
@@ -131,182 +164,168 @@ export function AppointmentDialog({
         .sort()[0]
     : undefined;
   return (
-    <Dialog
-      open
-      onOpenChange={(v) => {
-        if (!v) onClose();
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const f = new FormData(e.currentTarget);
+        const slot = slots.find((s) => s.startsAt === f.get('startsAt'));
+        if (!slot || busy.current) return;
+        busy.current = true;
+        setSaving(true);
+        try {
+          const result = await appointment.save({
+            action: modify ? 'reschedule' : 'create',
+            appointmentId: modify?.appointmentId,
+            contactId: f.get('contactId'),
+            doctorId: doctor,
+            startsAt: slot.startsAt,
+            durationMinutes: slot.durationMinutes,
+            visitKind: modify ? undefined : f.get('visitKind') || undefined,
+          });
+          toast[result.overlaps ? 'warning' : 'success'](
+            result.overlaps
+              ? 'Cita registrada con solapamiento: verifica la agenda.'
+              : 'Agenda actualizada',
+          );
+          appointment.done();
+          onSaved?.();
+          onClose();
+        } catch (err) {
+          toast.error((err as Error).message);
+        } finally {
+          busy.current = false;
+          setSaving(false);
+        }
       }}
     >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{modify ? 'Reprogramar cita' : 'Nueva cita'}</DialogTitle>
-          <DialogDescription>Se registrará en la agenda del hospital.</DialogDescription>
-        </DialogHeader>
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const f = new FormData(e.currentTarget);
-            const slot = slots.find((s) => s.startsAt === f.get('startsAt'));
-            if (!slot || busy.current) return;
-            busy.current = true;
-            setSaving(true);
-            try {
-              const result = await appointment.save({
-                action: modify ? 'reschedule' : 'create',
-                appointmentId: modify?.appointmentId,
-                contactId: f.get('contactId'),
-                doctorId: doctor,
-                startsAt: slot.startsAt,
-                durationMinutes: slot.durationMinutes,
-                visitKind: modify ? undefined : f.get('visitKind') || undefined,
-              });
-              toast[result.overlaps ? 'warning' : 'success'](
-                result.overlaps
-                  ? 'Cita registrada con solapamiento: verifica la agenda.'
-                  : 'Agenda actualizada',
-              );
-              appointment.done();
-              onSaved?.();
-              onClose();
-            } catch (err) {
-              toast.error((err as Error).message);
-            } finally {
-              busy.current = false;
-              setSaving(false);
-            }
-          }}
-        >
-          <FieldGroup>
-            <UiField>
-              <FieldLabel htmlFor="appointment-contact">Paciente vinculado</FieldLabel>
-              <ContactPicker
-                id="appointment-contact"
-                label="Paciente vinculado"
-                patientId={modify?.patientId ?? patient?.patientId}
-                linkedOnly
-                empty="Selecciona un paciente"
-                required
-                onChange={setContactId}
-              />
-              <FieldDescription>
-                Si no aparece, vincúlalo desde{' '}
-                <a className="underline underline-offset-4" href="/?view=contacts">
-                  Contactos
-                </a>{' '}
-                → Vincular paciente.
-              </FieldDescription>
-            </UiField>
-            <UiField>
-              <FieldLabel htmlFor="appointment-date">Fecha</FieldLabel>
-              <Input
-                id="appointment-date"
-                type="date"
-                value={dialogDay}
-                onChange={(e) => setDialogDay(e.target.value)}
-                required
-              />
-            </UiField>
-            <ErrorBox error={availabilityError} />
-            {availabilityLoading && (
-              <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Spinner /> Consultando horarios del hospital…
-              </p>
-            )}
-            {availability && !availability.professionals.length && (
-              <p className="text-sm text-muted-foreground">
-                No hay doctores con horario ese día. Elige otra fecha o pide al administrador que
-                cargue los horarios en Hospital.
-              </p>
-            )}
-            {closedDay && (
-              <div
-                className="flex flex-col items-start gap-2 text-sm text-muted-foreground"
-                role="status"
+      <FieldGroup>
+        <UiField>
+          <FieldLabel htmlFor="appointment-contact">Paciente vinculado</FieldLabel>
+          <ContactPicker
+            id="appointment-contact"
+            label="Paciente vinculado"
+            patientId={modify?.patientId ?? patient?.patientId}
+            contactId={patient?.contactId}
+            linkedOnly
+            empty="Selecciona un paciente"
+            required
+            onChange={setContactId}
+          />
+          <FieldDescription>
+            Si no aparece, vincúlalo desde{' '}
+            <a className="underline underline-offset-4" href="/?view=contacts">
+              Contactos
+            </a>{' '}
+            → Vincular paciente.
+          </FieldDescription>
+        </UiField>
+        <UiField>
+          <FieldLabel htmlFor="appointment-date">Fecha</FieldLabel>
+          <Input
+            id="appointment-date"
+            type="date"
+            value={dialogDay}
+            onChange={(e) => setDialogDay(e.target.value)}
+            required
+          />
+        </UiField>
+        <ErrorBox error={availabilityError} />
+        {availabilityLoading && (
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Spinner /> Consultando horarios del hospital…
+          </p>
+        )}
+        {availability && !availability.professionals.length && (
+          <p className="text-sm text-muted-foreground">
+            No hay doctores con horario ese día. Elige otra fecha o pide al administrador que cargue
+            los horarios en Hospital.
+          </p>
+        )}
+        {closedDay && (
+          <div
+            className="flex flex-col items-start gap-2 text-sm text-muted-foreground"
+            role="status"
+          >
+            Ningún doctor tiene horario disponible en esta fecha. Elige otro día.{' '}
+            {nextOpenDay && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setDialogDay(nextOpenDay)}
               >
-                Ningún doctor tiene horario disponible en esta fecha. Elige otro día.{' '}
-                {nextOpenDay && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setDialogDay(nextOpenDay)}
-                  >
-                    Ir al próximo día con horario
-                  </Button>
-                )}
-              </div>
-            )}
-            <UiField>
-              <FieldLabel htmlFor="appointment-doctor">Doctor</FieldLabel>
-              <NativeSelect
-                id="appointment-doctor"
-                value={doctor}
-                onChange={(e) => setDoctor(e.target.value)}
-                required
-              >
-                <NativeSelectOption value="">Selecciona un doctor</NativeSelectOption>
-                {availability?.professionals.map((p) => (
-                  <NativeSelectOption value={p.clinicianId} key={p.clinicianId}>
-                    {doctorName(p.clinicianName)}
-                    {freeSlots(p).length ? '' : ' · sin cupo este día'}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            </UiField>
-            <UiField>
-              <FieldLabel htmlFor="appointment-slot">Horario disponible</FieldLabel>
-              <NativeSelect
-                id="appointment-slot"
-                name="startsAt"
-                required
-                onChange={(e) => setSlotStart(e.target.value)}
-              >
-                <NativeSelectOption value="">Selecciona un horario</NativeSelectOption>
-                {slots.map((s) => (
-                  <NativeSelectOption key={s.startsAt} value={s.startsAt}>
-                    {time(s.startsAt, me.tenant.timeZone)} · {s.durationMinutes} min
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-              {doctor && availability && !slots.length && (
-                <FieldDescription>
-                  No hay cupos disponibles para este doctor en la fecha seleccionada. Cambia el día
-                  o el doctor.
-                </FieldDescription>
-              )}
-            </UiField>
-            {!modify && (
-              <UiField>
-                <FieldLabel htmlFor="appointment-visit-kind">Tipo de visita</FieldLabel>
-                <NativeSelect
-                  id="appointment-visit-kind"
-                  name="visitKind"
-                  value={visitKind ?? suggested?.visitKind ?? ''}
-                  onChange={(e) => setVisitKind(e.target.value)}
-                >
-                  <NativeSelectOption value="">
-                    Según su historial en el hospital
-                  </NativeSelectOption>
-                  {VISIT_KINDS.map(([value, label]) => (
-                    <NativeSelectOption key={value} value={value}>
-                      {label}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-                <FieldDescription>
-                  Primera vez si el paciente no ha llegado a ninguna cita anterior en el hospital.
-                </FieldDescription>
-              </UiField>
-            )}
-            <DialogFooter>
-              <Button type="submit" disabled={!slots.length || saving}>
-                Confirmar cita
+                Ir al próximo día con horario
               </Button>
-            </DialogFooter>
-          </FieldGroup>
-        </form>
-      </DialogContent>
-    </Dialog>
+            )}
+          </div>
+        )}
+        <UiField>
+          <FieldLabel htmlFor="appointment-doctor">Doctor</FieldLabel>
+          <NativeSelect
+            id="appointment-doctor"
+            value={doctor}
+            onChange={(e) => setDoctor(e.target.value)}
+            required
+          >
+            <NativeSelectOption value="">Selecciona un doctor</NativeSelectOption>
+            {availability?.professionals.map((p) => (
+              <NativeSelectOption value={p.clinicianId} key={p.clinicianId}>
+                {doctorName(p.clinicianName)}
+                {freeSlots(p).length ? '' : ' · sin cupo este día'}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </UiField>
+        <UiField>
+          <FieldLabel htmlFor="appointment-slot">Horario disponible</FieldLabel>
+          <NativeSelect
+            id="appointment-slot"
+            name="startsAt"
+            required
+            onChange={(e) => setSlotStart(e.target.value)}
+          >
+            <NativeSelectOption value="">Selecciona un horario</NativeSelectOption>
+            {slots.map((s) => (
+              <NativeSelectOption key={s.startsAt} value={s.startsAt}>
+                {time(s.startsAt, me.tenant.timeZone)} · {s.durationMinutes} min
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+          {doctor && availability && !slots.length && (
+            <FieldDescription>
+              No hay cupos disponibles para este doctor en la fecha seleccionada. Cambia el día o el
+              doctor.
+            </FieldDescription>
+          )}
+        </UiField>
+        {!modify && (
+          <UiField>
+            <FieldLabel htmlFor="appointment-visit-kind">Tipo de visita</FieldLabel>
+            <NativeSelect
+              id="appointment-visit-kind"
+              name="visitKind"
+              value={visitKind ?? suggested?.visitKind ?? ''}
+              onChange={(e) => setVisitKind(e.target.value)}
+            >
+              <NativeSelectOption value="">Según su historial en el hospital</NativeSelectOption>
+              {VISIT_KINDS.map(([value, label]) => (
+                <NativeSelectOption key={value} value={value}>
+                  {label}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+            <FieldDescription>
+              Primera vez si el paciente no ha llegado a ninguna cita anterior en el hospital.
+            </FieldDescription>
+          </UiField>
+        )}
+        <DialogFooter>
+          <Button type="submit" disabled={!slots.length || saving}>
+            Confirmar cita
+          </Button>
+        </DialogFooter>
+      </FieldGroup>
+    </form>
   );
 }
 export function CalendarView({ search, me }: { search: string; me: Me }) {
@@ -475,6 +494,7 @@ export function CalendarView({ search, me }: { search: string; me: Me }) {
           me={me}
           day={day}
           modify={modify}
+          request={appointment}
           onClose={() => {
             setCreate(false);
             setModify(null);

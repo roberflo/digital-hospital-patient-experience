@@ -70,7 +70,7 @@ export function AssignmentControl({
   }
   return (
     // R37-1: one compact group of the conversation bar; «Equipo» stays in the sidebar.
-    <div className="assignment-bar flex min-w-0 items-center gap-2">
+    <div className="assignment-bar flex min-w-0 flex-wrap items-center gap-2">
       <Label htmlFor={id} className="shrink-0" title="Responsable">
         <Users className="size-4 text-muted-foreground" />
         <span className="sr-only">Responsable</span>
@@ -80,7 +80,6 @@ export function AssignmentControl({
           id={id}
           size="sm"
           aria-label="Asignar conversación"
-          title={canEdit ? undefined : 'El responsable o un administrador puede transferirla.'}
           value={conversation.assignedTo ?? ''}
           disabled={busy || !canEdit || !data || !!error}
           onChange={(e) => assign(e.target.value)}
@@ -110,6 +109,11 @@ export function AssignmentControl({
         >
           Asignarme
         </Button>
+      )}
+      {!canEdit && (
+        <span className="text-xs text-muted-foreground">
+          El responsable o un administrador puede transferirla.
+        </span>
       )}
       {error && (
         <span role="alert" className="text-xs text-destructive">

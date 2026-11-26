@@ -35,6 +35,7 @@ import { SettingsView } from './settings-view';
 export function SkipLink({ view }: { view: string }) {
   return view === 'inbox' ? (
     <a
+      data-skip-link
       href="#conversaciones"
       // Focus moves into the list itself; the workspace's own link handling never sees it.
       onClick={(e) => {

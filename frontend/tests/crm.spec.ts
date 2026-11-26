@@ -161,7 +161,16 @@ test('inbox updates conversation workflow and shared CRM profile', async ({ page
   ]();
 });
 
-test('personal views persist and conversation search filters messages', async ({ page }, info) => {
+test('personal views persist and conversation search filters messages', async ({
+  page,
+  isMobile,
+}, info) => {
+  // Ola 37 (R37-13): on a phone search and files live in «Más opciones»; on a desktop, in the header.
+  const toggle = async (name: string) => {
+    if (!isMobile) return page.getByRole('button', { name, exact: true }).click();
+    await page.getByRole('button', { name: 'Más opciones', exact: true }).click();
+    await page.getByRole('menuitemcheckbox', { name, exact: true }).click();
+  };
   await login(page);
   await nav(page, 'Bandeja de entrada');
   await page.getByLabel('Filtrar por estado').selectOption('pending');
@@ -187,17 +196,17 @@ test('personal views persist and conversation search filters messages', async ({
     .getByRole('button')
     .filter({ has: page.getByText('Ana Martínez', { exact: true }) })
     .click();
-  await page.getByRole('button', { name: 'Buscar mensajes', exact: true }).click();
+  await toggle('Buscar mensajes');
   await page.getByLabel('Buscar en esta conversación').fill('inexistente-e2e');
   await expect(page.getByText('No hay mensajes que coincidan.', { exact: true })).toBeVisible();
   await page.getByLabel('Buscar en esta conversación').fill('próxima consulta');
   await expect(page.locator('.bubble')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Mostrar archivos', exact: true }).click();
+  await toggle('Mostrar archivos');
   await expect(
     page.getByText('No hay archivos en los mensajes cargados.', { exact: true }),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Mostrar archivos', exact: true }).click();
-  await page.getByRole('button', { name: 'Buscar mensajes', exact: true }).click();
+  await toggle('Mostrar archivos');
+  await toggle('Buscar mensajes');
 });
 
 test('admin creates and applies an internal macro', async ({ page }, info) => {
@@ -574,6 +583,8 @@ test('MR-20 activating the agent and deleting a view, a macro or a saved reply a
     macros,
   );
   await page.keyboard.press('Escape');
+  // Ola 37 (R37-1): saved replies wait behind the composer's toggle.
+  await page.getByRole('button', { name: 'Respuestas guardadas', exact: true }).click();
   await page.getByRole('button', { name: 'Administrar respuestas guardadas' }).click();
   await confirmOnce(
     () => page.getByRole('button', { name: 'Eliminar respuesta Horario', exact: true }).click(),

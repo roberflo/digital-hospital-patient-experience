@@ -407,7 +407,12 @@ test('AT-7 a failing trail shows «Reintentar» and the patient can still be ans
   await trailButton(page).click();
   const retry = page.getByRole('button', { name: 'Reintentar' });
   await expect(retry).toBeVisible();
-  await expect(page.getByLabel('Mensaje al paciente')).toBeEnabled();
+  // Revisión I-3: the trail is not modal; the team writes to the patient with it open.
+  const draft = page.getByLabel('Mensaje al paciente');
+  await draft.click();
+  await draft.pressSequentially('Le escribo con el rastro abierto');
+  await expect(draft).toHaveValue('Le escribo con el rastro abierto');
+  await expect(retry).toBeVisible();
   failing = false;
   await retry.click();
   await expect(page.getByText('Consulta de disponibilidad: completado. (1)')).toBeVisible();
@@ -481,4 +486,98 @@ test('AT-5 a conversation of the agent whose number is off can be taken', async 
   await expect(page.getByText('El agente está atendiendo')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Tomar conversación' })).toBeEnabled();
   await expect(header(page).getByText('Sin atender', { exact: true })).toBeVisible();
+});
+
+// Ola 37, revisión M-4: the wiring the node tests cannot click (docs/ux-ola37.md).
+test('R37-2 a send that comes back failed keeps the text in the box, and its retry empties it once sent', async ({
+  page,
+}) => {
+  const ana = chat('Ana Sintética');
+  await serveInbox(page, () => [ana]);
+  let status = 'failed';
+  const sent: string[] = [];
+  await page.route(`**/api/crm/conversations/${ana.conversation.id}/messages`, (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    sent.push(route.request().headers()['idempotency-key']);
+    const at = new Date().toISOString();
+    return route.fulfill({
+      json: {
+        id: crypto.randomUUID(),
+        sender: 'human',
+        body: 'Le confirmo',
+        type: 'text',
+        status,
+        createdAt: at,
+        receivedAt: at,
+      },
+    });
+  });
+  await openInbox(page);
+  await card(page, 'Ana Sintética').click();
+  const draft = page.getByLabel('Mensaje al paciente');
+  await draft.fill('Le confirmo');
+  await draft.press('ControlOrMeta+Enter');
+  await expect.poll(() => sent.length).toBe(1);
+  await expect(draft).toHaveValue('Le confirmo');
+  status = 'sent';
+  await page.route(`**/api/crm/conversations/${ana.conversation.id}/messages`, (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({
+          json: [
+            {
+              id: 'f',
+              sender: 'human',
+              body: 'Le confirmo',
+              type: 'text',
+              status: 'failed',
+              createdAt: new Date().toISOString(),
+              receivedAt: new Date().toISOString(),
+            },
+          ],
+        })
+      : route.fallback(),
+  );
+  await page.getByRole('button', { name: 'Reintentar', exact: true }).click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(new Set(sent).size).toBe(2);
+  await expect(draft).toHaveValue('');
+  // Used once, it is not offered again for that message.
+  await expect(page.getByRole('button', { name: 'Reintentar', exact: true })).toHaveCount(0);
+});
+
+test('R37-4 «Nueva cita» in the conversation opens the Agenda form with that contact chosen', async ({
+  page,
+}) => {
+  const ana = chat('Ana Sintética');
+  ana.contact = { ...ana.contact, patientId: 'p-ana' } as typeof ana.contact;
+  await serveInbox(page, () => [ana]);
+  await page.route('**/api/crm/contacts?patientId=*', (route) =>
+    route.fulfill({
+      json: [{ ...ana.contact, id: crypto.randomUUID(), name: 'Otro contacto' }, ana.contact],
+    }),
+  );
+  await openInbox(page);
+  await card(page, 'Ana Sintética').click();
+  const book = page.getByRole('button', { name: 'Nueva cita', exact: true });
+  await context(page, book);
+  await book.click();
+  await expect(page.getByRole('dialog', { name: 'Nueva cita' })).toBeVisible();
+  await expect(page.locator('#appointment-contact')).toHaveValue(ana.contact.id);
+  expect(new URL(page.url()).searchParams.get('view')).toBe('inbox');
+});
+
+test('R37-7 «Esperando a tu equipo» opens the inbox on people, and a manual change drops status=', async ({
+  page,
+}) => {
+  const seen = await serveInbox(page, () => [chat('Ana Sintética')]);
+  await login(page);
+  await page.goto('/');
+  await page.getByRole('link', { name: /Esperando a tu equipo/ }).click();
+  await expect(page.getByRole('button', { name: 'Personas', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect.poll(() => new URL(seen.at(-1)!.url()).searchParams.get('status')).toBe('human');
+  await page.getByRole('button', { name: 'Todas', exact: true }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.has('status')).toBe(false);
 });

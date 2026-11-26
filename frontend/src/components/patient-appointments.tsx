@@ -9,7 +9,7 @@ import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Item, ItemActions, ItemContent, ItemTitle } from './ui/item';
 import { Spinner } from './ui/spinner';
-import { AppointmentDialog } from './calendar-view';
+import { AppointmentDialog, useAppointmentRequest } from './calendar-view';
 
 type Appointment = {
   appointmentId: string;
@@ -22,6 +22,8 @@ export function PatientAppointments({ contact, me }: { contact: Contact; me: Me 
   const [expanded, setExpanded] = useState(false);
   // R37-4: «Nueva cita» (no row) or «Reprogramar» (its row), in the Agenda's own dialog, without leaving the inbox.
   const [booking, setBooking] = useState<{ modify: Appointment | null } | null>(null);
+  // Revisión M-2: the key outlives the dialog, so reopening it to retry the same booking reuses it.
+  const appointment = useAppointmentRequest();
   const today = dayInZone(new Date(), me.tenant.timeZone);
   const end = new Date(today + 'T12:00:00Z');
   end.setUTCDate(end.getUTCDate() + 30);
@@ -150,6 +152,7 @@ export function PatientAppointments({ contact, me }: { contact: Contact; me: Me 
               patientId: contact.patientId,
             }
           }
+          request={appointment}
           onClose={() => setBooking(null)}
           onSaved={() => (expanded ? mutate() : setExpanded(true))}
         />
