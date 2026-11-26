@@ -1,15 +1,24 @@
 # Ola 37 — usabilidad de la bandeja (Recepción)
 
 Origen: auditoría de usabilidad en vivo (API simulada, capturas a 1280, 1440 y 360 px). Sólo
-`frontend/`; ningún contrato de API cambia. Estado: **hecha** (2026-11-26), verificada con API
-simulada; `pnpm e2e`/stack vivo **no** corridos (Docker apagado).
+`frontend/`; ningún contrato de API cambia.
+
+**Estado: RETENIDA en `ux/ola37` — dos revisiones adversarias con Important; e2e (`npm test`,
+Keycloak) NO CORRIDO; decide el dueño.** Commits: `03fc9e4` (ola), `8e19c0e` (1.ª revisión) y el de
+la 2.ª revisión. Lo que falta para publicar:
+
+1. Correr `npm test` (Playwright, `desktop` y `mobile`) con el stack y Keycloak: todas las pruebas de
+   §«e2e: NO CORRIDO», en especial AT-7, AT-10, MR-56, R37-2, R37-4 y R37-7, reescritas o nuevas.
+2. Decisión del dueño sobre el borrador conservado ante `uncertain` (§Pendientes).
+3. Una tercera revisión sin Important sobre el commit final.
+4. Ver en navegador la sesión del dueño de plataforma (R37-14, claves visibles).
 
 ## Criterios
 
 | # | Criterio | Cómo se prueba |
 |---|---|---|
 | R37-1 | Encima del hilo hay **una barra** con responsable, estado del agente, «Tomar conversación»/«Activar agente», el rastro y las acciones; el rastro «Qué hizo el agente aquí» abre una hoja lateral (Sheet); respuestas guardadas y nota interna quedan tras controles compactos del redactor. Con la conversación de Ana (auditoría) se ven ≥ 3 mensajes a 1280×800 y ≥ 5 a 1440×900, con el redactor visible. El umbral de la tercera columna sigue en 1280 (MR-58). | Capturas antes/después a 1280×800, 1440×900 y 360; conteo de burbujas visibles en el navegador. Pruebas existentes del rastro (AT-3/4/6/10) reescritas al contrato nuevo (contenido de la hoja). |
-| R37-2 | Si el envío vuelve `failed` (o cualquier estado distinto de `sent`) el borrador se conserva; sólo se vacía si se envió. Una burbuja propia de texto con estado `failed` ofrece «Reintentar», que reenvía ese cuerpo con una clave de idempotencia nueva. | `ui-tests`: `R37_2_*` (borrador y botón en la burbuja). |
+| R37-2 | Si el envío vuelve `failed` (o cualquier estado distinto de `sent`) el borrador se conserva; sólo se vacía si se envió. «Reintentar» se ofrece en **la última** burbuja propia, si es texto y falló, **una vez**, con **clave de idempotencia determinista por mensaje** (`retry:<id>`): dos pestañas o un reintento en vuelo envían una sola vez. Un error (401/409/red) devuelve el botón; un envío que sale con el mismo texto lo retira al momento y vacía ese mismo borrador. | `ui-tests`: `R37_2_*`, `I_2_*`, `M_a_*`, `M_e_*`; e2e R37-2 (no corrida); navegador. |
 | R37-3 | Con la ventana de 24 h cerrada el aviso ofrece pasos que existen: «Llamar» (`tel:` con el número en formato WhatsApp), «Nota interna» y «Posponer 1 día» (el mismo `PATCH /workflow` que la gestión). Sin envío de plantillas. | `ui-tests`: `R37_3_*`. |
 | R37-4 | Desde «Citas en Hospital» de la conversación: «Nueva cita» abre el diálogo de la Agenda con el contacto preseleccionado, sin salir de la bandeja; cada cita programada ofrece «Reprogramar» con el mismo diálogo. El formulario existe una sola vez (`AppointmentDialog`). | `ui-tests`: `R37_4_*` (diálogo con paciente preseleccionado; botones en la lista). |
 | R37-5 | La burbuja de un archivo muestra su `mediaName`; el diálogo «Guardar en el expediente» nombra el archivo (y muestra la miniatura si es imagen); al guardar, aviso propio «Guardado en el expediente de {paciente}». | `ui-tests`: `R37_5_*`. |
@@ -18,14 +27,16 @@ simulada; `pnpm e2e`/stack vivo **no** corridos (Docker apagado).
 | R37-8 | La cabecera del chat tiene «Resolver», con el mismo `PATCH /conversations/{id}/workflow` que la gestión; no aparece si ya está resuelta. | `ui-tests`: `R37_8_*`. |
 | R37-9 | ⌘/Ctrl+Enter envía (la pista lo dice); el primer elemento enfocable de la bandeja es el enlace «Ir a conversaciones» (skip link, antes de la barra lateral). | `ui-tests`: `R37_9_*`; Tab en el navegador. |
 | R37-10 | Los avisos (toasts) salen arriba al centro y no tapan «Enviar». | Captura. |
-| R37-11 | `app/not-found.tsx` en español y con la marca; `/llamar/[numero]` muestra el número con `whatsAppPhone`. | Captura de una ruta inexistente y de `/llamar/70001111`. |
+| R37-11 | `app/not-found.tsx` en español y con la marca; `/llamar/[numero]` completa con `whatsAppPhone` sólo un número salvadoreño (8 dígitos, o 503 y 8); 911, 132, `+1…`, `00…` van tal cual. | Captura de una ruta inexistente y de `/llamar/70001111`. |
 | R37-12 | En «Números de este hospital» cada número lleva insignia Activo/En pausa (`Channel.enabled`); el enlace interno «Números» de la bandeja ya no lleva ↗. | Captura de `/whatsapp`; revisión del código. |
 | R37-13 | A 360 px «Buscar» y «Archivos» van a un menú «…» y el nombre del contacto no se corta. | Captura a 360. |
 | R37-14 | Al administrador de la clínica no se le muestran nombres de variables de entorno: «Falta que el operador de la plataforma termine la instalación de WhatsApp» (o «del agente»); las claves sólo para la sesión del dueño de plataforma (`platform.sub` en la sesión). | `ui-tests`: `R37_14_*`. |
 
 ## Anti-criterios (sería un defecto)
 
-- Perder el borrador de un mensaje que no salió, o reenviar con la misma clave de idempotencia.
+- Perder el borrador de un mensaje que no salió.
+- Reenviar al paciente un texto ya enviado: reintento ofrecido en una burbuja que no es la última, dos
+  veces, o con una clave distinta en cada intento del mismo mensaje.
 - Presentar una lectura fallida de la bandeja como «Todo al día» o como carga infinita.
 - Duplicar el formulario de cita o sacar a la persona de la bandeja para agendar.
 - Ofrecer «enviar plantilla» con la ventana cerrada (no existe endpoint).
@@ -46,8 +57,9 @@ simulada; `pnpm e2e`/stack vivo **no** corridos (Docker apagado).
   Medido con la conversación de Ana (`despues/after1.log`): **1280×800 → 3** burbujas completas,
   **1440×900 → 5**, 1920×1080 → 7, con «Enviar» visible en todas (antes, 1280×800: ninguna).
   Umbral de la tercera columna sin tocar (1280).
-- **R37-2** `draftAfterSend`; «Reintentar» en el último mensaje propio de texto `failed` (revisión I-2) reenvía ese cuerpo
-  (clave nueva: `api()` genera una por llamada; verificado en navegador: dos POST, claves distintas).
+- **R37-2** `draftAfterSend`; «Reintentar» en el último mensaje propio de texto `failed`, una vez,
+  con clave `retry:<id>` (revisiones I-2 y M-a; el servidor devuelve el mensaje existente si la clave
+  se repite, `backend/ConversationService.cs:14`).
 - **R37-3** Aviso «La ventana de WhatsApp está cerrada» con «Llamar» (`tel:+503…`), «Nota interna» y
   «Posponer 1 día» (`PATCH /workflow` `state=snoozed`).
 - **R37-4** El formulario de cita se extrajo a `AppointmentDialog` (`calendar-view.tsx`), usado por la
@@ -65,8 +77,8 @@ simulada; `pnpm e2e`/stack vivo **no** corridos (Docker apagado).
   línea. `SkipLink` en `Workspace`, primer Tab; Enter lleva el foco a la lista (`#conversaciones`).
 - **R37-10** `Toaster` en `top-center` (medido: el aviso queda en y=24, «Enviar» en y=839).
 - **R37-11** `app/not-found.tsx`. En `/llamar` se usa `callNumber`, que aplica `whatsAppPhone` sólo a
-  números de exactamente 8 dígitos (revisión M-1): aplicarlo tal cual convertía **911 en +911** (el
-  agente ofrece el teléfono de emergencias por este enlace).
+  números salvadoreños (8 dígitos, o 503 y 8; 2.ª revisión I-B): aplicarlo tal cual convertía **911
+  en +911** (el agente ofrece el teléfono de emergencias por este enlace).
 - **R37-12** Insignia Activo/En pausa por número; «Números ↗» → «Números». También salieron «Ver
   equipo ↗» (la barra lateral ya tiene Equipo) y el ↗ del botón «Tomar conversación».
 - **R37-13** A 360: «Buscar», «Mostrar archivos» y «Resolver» en «…»; el avatar de la cabecera se
@@ -125,6 +137,21 @@ está cerrada» y el enlace `tel:`.
 | Nit 5 | No hecho: los nombres `KAPSO_*` son constantes de `lib/first-steps.ts` y ya no se pintan para la clínica; quitarlos del bundle no es trivial. | — | — |
 | 1280 | «Resolver» es icono (nombre accesible y `title`) por debajo de 1440 px. | — | navegador: nombre sin cortar a 1280/1440/1920; mensajes visibles 3/5/7 |
 
+## Segunda revisión de `8e19c0e` (2 Important, 7 Minor, nits)
+
+| # | Qué cambió | Rojo (mensaje) | Verde |
+|---|---|---|---|
+| I-A | Hoja del rastro no modal **sólo** con columna de contexto (`wide`, ≥1280); por debajo, modal como antes. AT-7 enmendado en `docs/agent-trail.md`. | sin prueba de nodo (portal); e2e AT-7/AT-10 reescritas | navegador: 1440 sin overlay y foco quieto; 1024 y 390 con overlay, foco en la hoja, Escape devuelve el foco al disparador (`despues/revision2-rastro-{1440,1024,390}.png`) |
+| I-B | `callNumber`: `^\d{8}$` → `+503…`; `^503\d{8}$` → `+…`; lo demás tal cual. Aserción devuelta a `'+50370001111'`; casos `50322220000` y `0050322000000`. | `actual: '50370001111'` (esperado `'+50370001111'`) | ✔ server |
+| M-a | Reintento con clave `retry:<id>` (leído: `ConversationService.Send` devuelve el existente si `RequestKey` se repite); un error no marca el botón como usado. | `M_a…`: `actual: '383955c1-…' expected: 'retry:m-1'` | ✔ ui; navegador: 409 → el botón vuelve; segundo intento con la misma clave `retry:m7` |
+| M-b | **No cambiado** (borrador conservado ante `uncertain`): decisión del dueño, en §Pendientes. | — | — |
+| M-c | `onCloseAutoFocus` no devuelve el foco al disparador si la hoja no modal se cierra mientras se escribe. | — | navegador: Escape escribiendo a 1440 deja el foco en «Mensaje al paciente» |
+| M-d | Región viva `role="status"` que dice «Rastro del agente abierto.»; en modal el foco entra a la hoja y se anuncia su título. | `M_d…`: sin `role="status" aria-live="polite"` | ✔ ui; navegador |
+| M-e | Un envío que sale retira al momento el reintento de las burbujas fallidas con el mismo texto (`settledBy`). | `M_e…`: `actual: [] expected: ['a']` | ✔ ui |
+| M-f | e2e R37-2 espera el aviso antes de mirar el textarea. | — | e2e no corrida |
+| M-g | e2e MR-56 al contrato nuevo + enmienda en `mejoras-revision-2026-10.md`. | — | e2e no corrida |
+| Nit | Fila R37-2 y anti-criterio reescritos; la preselección de `ContactPicker` avisa al padre (`onChange`); un canal sin `enabled` no lleva insignia. | — (efecto y campo ausente: sin prueba de nodo) | tsc/lint |
+
 ## e2e: NO CORRIDO
 
 Docker apagado y el e2e exige el login real de Keycloak. Pruebas tocadas o añadidas, sin ejecutar:
@@ -139,12 +166,18 @@ Docker apagado y el e2e exige el login real de Keycloak. Pruebas tocadas o añad
 - `tests/crm.spec.ts:51` «Nota interna» exact: sin cambio; con la ventana cerrada ya no hay dos
   botones con ese nombre (nit 1).
 - `tests/inbox-ux.spec.ts` MR-48: título «La ventana de WhatsApp está cerrada» y enlace `tel:`.
-- `tests/inbox-ux.spec.ts` AT-7: escribe en el redactor con el rastro abierto (I-3).
-- `tests/inbox-ux.spec.ts` AT-10: sin cambio; con la hoja no modal el disparador no queda
-  `aria-hidden` y Espacio la cierra (verificado en navegador).
-- Nuevas en `tests/inbox-ux.spec.ts`: «R37-2 a send that comes back failed keeps the text…»,
-  «R37-4 «Nueva cita» in the conversation…», «R37-7 «Esperando a tu equipo»…».
-- MR-47 y MR-56 pasan sin cambios (según la revisión).
+- `tests/inbox-ux.spec.ts` AT-7: en `desktop` (1440) escribe en el redactor con el rastro abierto;
+  en `mobile` (390, hoja modal) cierra la hoja con Escape y luego escribe (2.ª revisión I-A).
+- `tests/inbox-ux.spec.ts` AT-10 (360, hoja modal): reescrita al contrato modal — se anuncia como
+  `dialog` «Qué hizo el agente aquí» con el foco dentro; Escape la cierra y el foco vuelve al
+  disparador con `aria-expanded="false"` (antes: Espacio sobre el disparador, que la hoja modal oculta).
+- `tests/inbox-ux.spec.ts` MR-56: reescrita al contrato nuevo — `h1` presente y `sr-only`, miga de
+  pan visible, búsqueda oculta en móvil con chat abierto (enmienda en
+  `docs/mejoras-revision-2026-10.md`).
+- Nuevas en `tests/inbox-ux.spec.ts`: «R37-2 a send that comes back failed keeps the text…» (espera
+  el aviso «El mensaje no se envió…» antes de mirar el textarea, M-f), «R37-4 «Nueva cita» in the
+  conversation…», «R37-7 «Esperando a tu equipo»…».
+- MR-47 sin cambios.
 
 La vista del dueño de plataforma con claves (R37-14) sigue sin verse en navegador: sólo prueba unitaria.
 
@@ -155,3 +188,9 @@ La vista del dueño de plataforma con claves (R37-14) sigue sin verse en navegad
 - `reminderOptOutAt` en la conversación: backend.
 - Filtro `needsReply` en servidor: backend.
 - `messageId` en el rastro del agente (enlazar el paso con su mensaje): backend.
+- **Decisión del dueño (2.ª revisión M-b): borrador ante `uncertain`.** Hoy, si el envío vuelve
+  `uncertain` (no sabemos si llegó), el borrador se conserva, como con `failed`. Escenario: Kapso agota
+  el tiempo pero sí entregó; la persona pulsa ⌘+Enter otra vez y el paciente recibe el texto dos
+  veces (clave nueva por envío desde el redactor). Alternativa: vaciarlo ante `uncertain` y dejar el
+  aviso «No sabemos si el mensaje llegó. Revisa el chat antes de reenviar.» como única guía. No se
+  cambió: lo decide el dueño.

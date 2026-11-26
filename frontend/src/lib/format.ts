@@ -38,6 +38,6 @@ export const noShowLine = ({
 
 /** The contact phone as WhatsApp receives it (Rules.WhatsAppTo, criterio 27): stored digits, 8 of them read as a Salvadoran number. */
 export const whatsAppPhone = (phone: string) => '+' + (phone.length === 8 ? '503' + phone : phone);
-/** R37-11: /llamar completes only a Salvadoran 8-digit number; anything else (911, +1…, 00…) is dialled as it came. */
+/** R37-11: /llamar completes a Salvadoran number (8 digits, or 503 and 8); anything else (911, +1…, 00…) goes as it came. */
 export const callNumber = (numero: string) =>
-  /^\d{8}$/.test(numero) ? whatsAppPhone(numero) : numero;
+  /^\d{8}$/.test(numero) || /^503\d{8}$/.test(numero) ? whatsAppPhone(numero) : numero;

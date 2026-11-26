@@ -95,11 +95,28 @@ function useMediaQuery(query: string) {
 /** The SWR key of the trail: null while closed, so a closed trail reads nothing. */
 export const trailKey = (open: boolean, conversationId: string, page: number) =>
   open ? `/activity-feed?${new URLSearchParams({ conversationId, page: String(page) })}` : null;
-export function AgentTrail({ conversationId, zone }: { conversationId: string; zone: string }) {
+export function AgentTrail({
+  conversationId,
+  zone,
+  modal = true,
+}: {
+  conversationId: string;
+  zone: string;
+  /** Revisión I-A: not modal only where it sits over the context column (≥1280 px), never over the composer. */
+  modal?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  // Revisión M-d: opening is announced; focus stays where the person was when it is not modal.
+  const keepFocus = (e: globalThis.Event) => {
+    if (!modal) e.preventDefault();
+  };
   return (
-    // Revisión I-3 (AT-7): not modal, so the team reads the trail and answers the patient at once; it sits
-    // over the context column (320 px) and leaves the thread and «Enviar» usable.
-    <Sheet modal={false}>
+    // AT-7: from 1280 px the team reads the trail and answers the patient at once; it sits over the
+    // context column (320 px) and leaves the thread and «Enviar» usable. Below, it is modal, as before.
+    <Sheet modal={modal} open={open} onOpenChange={setOpen}>
+      <span role="status" aria-live="polite" className="sr-only">
+        {open ? 'Rastro del agente abierto.' : ''}
+      </span>
       <SheetTrigger asChild>
         <Button variant="ghost" size="icon-sm" title="Qué hizo el agente aquí">
           <History />
@@ -109,9 +126,14 @@ export function AgentTrail({ conversationId, zone }: { conversationId: string; z
       <SheetContent
         aria-describedby={undefined}
         className="gap-0 shadow-xl sm:max-w-xs"
-        // Focus stays where the person was (the trigger toggles it); writing elsewhere does not close it.
-        onOpenAutoFocus={(e) => e.preventDefault()}
-        onInteractOutside={(e) => e.preventDefault()}
+        // Not modal: focus stays where the person was and writing elsewhere does not close it.
+        onOpenAutoFocus={keepFocus}
+        onInteractOutside={keepFocus}
+        // Revisión M-c: closing (Escape) while writing in the composer leaves the focus there.
+        onCloseAutoFocus={(e) => {
+          if (!modal && document.activeElement && document.activeElement !== document.body)
+            e.preventDefault();
+        }}
       >
         <SheetHeader>
           <SheetTitle>Qué hizo el agente aquí</SheetTitle>
@@ -210,6 +232,13 @@ export function retryTarget(messages: Message[], used: Set<string>) {
     ? last.id
     : null;
 }
+/** Segunda revisión M-a: one key per failed message, so two tabs or a retry in flight send it once. */
+export const retryKey = (id: string) => 'retry:' + id;
+/** M-e: the team's failed texts a message that just went out with the same text settles. */
+export const settledBy = (messages: Message[], body: string) =>
+  messages
+    .filter((m) => m.sender === 'human' && m.status === 'failed' && m.body.trim() === body.trim())
+    .map((m) => m.id);
 /** A retry that went out empties the draft that still held the same text, so «Enviar» cannot send it again. */
 export const draftAfterRetry = (draft: string, body: string, status: string) =>
   status === 'sent' && draft.trim() === body.trim() ? '' : draft;
@@ -348,10 +377,18 @@ export function ChatPanel({
   const resolve = () =>
     workflow({ state: 'resolved', snoozedUntil: null }, 'Conversación resuelta');
   /** Sends a text; a new idempotency key each time, so a retry is a new attempt. Returns the outcome. */
-  async function post(text: string) {
+  async function post(text: string, key?: string) {
     setBusy(true);
     try {
-      const sent = await api<Message>(`/conversations/${c.id}/messages`, 'POST', { body: text });
+      const sent = await api<Message>(
+        `/conversations/${c.id}/messages`,
+        'POST',
+        { body: text },
+        key,
+      );
+      // M-e: what went out stops offering a retry now, not at the next refresh.
+      if (sent.status === 'sent' && messages)
+        setRetried((previous) => new Set([...previous, ...settledBy(messages, text)]));
       mutate();
       refresh();
       if (sent.status !== 'sent') toast.error(notSent(sent.status));
@@ -365,9 +402,11 @@ export function ChatPanel({
   const cannotSend = busy || !canReply || !!blocked;
   const retryId = messages ? retryTarget(messages, retried) : null;
   async function retry(m: Message) {
+    // A thrown error (401, 409, network) leaves the button: only an answer marks it used.
+    const status = await post(m.body, retryKey(m.id));
+    if (!status) return;
     setRetried((previous) => new Set(previous).add(m.id));
-    const status = await post(m.body);
-    if (status) setBody((current) => draftAfterRetry(current, m.body, status));
+    setBody((current) => draftAfterRetry(current, m.body, status));
   }
   async function send(e: FormEvent) {
     e.preventDefault();
@@ -605,7 +644,7 @@ export function ChatPanel({
                   {c.status === 'agent' ? 'Tomar conversación' : 'Activar agente'}
                 </Button>
               </ConfirmAction>
-              <AgentTrail conversationId={c.id} zone={me.tenant.timeZone} />
+              <AgentTrail conversationId={c.id} zone={me.tenant.timeZone} modal={!wide} />
               <PatientClinical
                 key={`${c.id}:${c.assignedTo}:${c.status}:${chat.contact.patientId}`}
                 chat={chat}

@@ -54,8 +54,9 @@ test('shows a contact phone as WhatsApp receives it', () => {
 test('callNumber writes a contact number as WhatsApp does and leaves emergency and written numbers alone', async () => {
   const { callNumber } = await import('../src/lib/format.ts');
   assert.equal(callNumber('70001111'), '+50370001111');
-  // Revisión M-1: only exactly 8 digits are completed; anything else is dialled as it came.
-  assert.equal(callNumber('50370001111'), '50370001111');
+  // Segunda revisión I-B: 8 digits gain +503, 503 and 8 digits gain «+»; anything else is dialled as it came.
+  assert.equal(callNumber('50370001111'), '+50370001111');
+  assert.equal(callNumber('50322220000'), '+50322220000');
   assert.equal(callNumber('0050322000000'), '0050322000000');
   assert.equal(callNumber('+12345678'), '+12345678');
   assert.equal(callNumber('911'), '911');

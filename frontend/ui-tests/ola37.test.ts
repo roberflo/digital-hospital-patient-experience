@@ -302,3 +302,29 @@ test('M_6_a_long_handoff_reason_unfolds_by_keyboard', () => {
     /<button[^>]*aria-expanded="false"[^>]*>(?:(?!<\/button>).)*Pregunta si puede tomar ibuprofeno/,
   );
 });
+
+// ---- Segunda revisión de 8e19c0e (docs/ux-ola37.md §Segunda revisión) ----
+import {
+  AgentTrail as AgentTrailForAnnounce,
+  retryKey,
+  settledBy,
+} from '../src/components/chat-panel.tsx';
+test('M_a_a_retry_has_one_key_per_message_so_tabs_and_retries_in_flight_collapse', () => {
+  assert.equal(retryKey('m-1'), 'retry:m-1');
+  assert.equal(retryKey('m-1'), retryKey('m-1'));
+  assert.notEqual(retryKey('m-1'), retryKey('m-2'));
+});
+test('M_e_a_text_that_went_out_settles_the_failed_bubbles_with_the_same_text', () => {
+  const messages = [
+    own('a', 'failed', 'Le confirmo', '2026-10-25T10:01'),
+    own('b', 'failed', 'Otra', '2026-10-25T10:02'),
+    message({ id: 'p', body: 'Le confirmo' }),
+  ];
+  assert.deepEqual(settledBy(messages as never, 'Le confirmo '), ['a']);
+});
+test('M_d_opening_the_trail_is_announced', () => {
+  const html = wrap(
+    h(AgentTrailForAnnounce, { conversationId: 'c-1', zone: 'America/El_Salvador' }),
+  );
+  assert.match(html, /role="status"[^>]*aria-live="polite"|aria-live="polite"[^>]*role="status"/);
+});

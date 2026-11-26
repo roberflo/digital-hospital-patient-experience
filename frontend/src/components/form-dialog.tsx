@@ -261,6 +261,10 @@ export function ContactPicker({
   const options = picked && !found.some((c) => c.id === picked.id) ? [picked, ...found] : found;
   const preferred = found.find((c) => c.id === contactId) ?? found[0];
   const value = picked?.id ?? (patientId ? (preferred?.id ?? '') : '');
+  // The preselection is a choice too: the parent hears it (e.g. the visit kind asks about that contact).
+  useEffect(() => {
+    if (!picked && value) onChange?.(value);
+  }, [value]);
   return (
     <div className="flex flex-col gap-2">
       {!patientId && (

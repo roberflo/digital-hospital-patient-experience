@@ -332,18 +332,25 @@ test('MR-56 an open chat shows who attends; on a phone it takes the page title�
 }) => {
   await serveInbox(page, () => [chat('Ana Sintética')]);
   await openInbox(page);
+  // MR-56 enmendado por la ola 37 (R37-1): the inbox's h1 is for screen readers on every width; the
+  // breadcrumb shows where the person is, and the search lives in the list column.
   const title = page.getByRole('heading', { name: 'Bandeja de entrada', level: 1 });
-  await expect(title).toBeVisible();
+  const crumb = page
+    .getByRole('navigation', { name: 'Ruta de navegación' })
+    .getByText('Bandeja de entrada');
+  await expect(title).toHaveCount(1);
+  await expect(title).toHaveClass(/sr-only/);
+  await expect(crumb).toBeVisible();
   await card(page, 'Ana Sintética').click();
   await expect(header(page).getByText('Atención humana', { exact: true })).toBeVisible();
-  // A phone gives the chat the whole page; a desktop keeps title and search above it.
-  await expect(title)[isMobile ? 'toBeHidden' : 'toBeVisible']();
+  // A phone gives the chat the whole page (the list and its search go); a desktop keeps both beside it.
   await expect(page.getByLabel('Buscar', { exact: true }))[
     isMobile ? 'toBeHidden' : 'toBeVisible'
   ]();
+  await expect(crumb).toBeVisible();
   if (isMobile) {
     await page.getByRole('button', { name: 'Volver a conversaciones' }).click();
-    await expect(title).toBeVisible();
+    await expect(page.getByLabel('Buscar', { exact: true })).toBeVisible();
   }
 });
 
@@ -398,6 +405,7 @@ test('AT-1 the trail asks for this conversation, never the contact, and only onc
 
 test('AT-7 a failing trail shows «Reintentar» and the patient can still be answered', async ({
   page,
+  isMobile,
 }) => {
   let failing = true;
   await serveTrail(page, () =>
@@ -407,15 +415,25 @@ test('AT-7 a failing trail shows «Reintentar» and the patient can still be ans
   await trailButton(page).click();
   const retry = page.getByRole('button', { name: 'Reintentar' });
   await expect(retry).toBeVisible();
-  // Revisión I-3: the trail is not modal; the team writes to the patient with it open.
   const draft = page.getByLabel('Mensaje al paciente');
-  await draft.click();
-  await draft.pressSequentially('Le escribo con el rastro abierto');
-  await expect(draft).toHaveValue('Le escribo con el rastro abierto');
-  await expect(retry).toBeVisible();
+  if (!isMobile) {
+    // From 1280 px the trail is not modal: the team writes to the patient with it open.
+    await draft.click();
+    await draft.pressSequentially('Le escribo con el rastro abierto');
+    await expect(draft).toHaveValue('Le escribo con el rastro abierto');
+    await expect(retry).toBeVisible();
+  }
   failing = false;
   await retry.click();
   await expect(page.getByText('Consulta de disponibilidad: completado. (1)')).toBeVisible();
+  if (isMobile) {
+    // Below 1280 px the trail is modal (it would cover the composer): close it, then write.
+    await page.keyboard.press('Escape');
+    await expect(trailButton(page)).toHaveAttribute('aria-expanded', 'false');
+    await draft.click();
+    await draft.pressSequentially('Le escribo tras cerrar el rastro');
+    await expect(draft).toHaveValue('Le escribo tras cerrar el rastro');
+  }
 });
 
 test('AT-8 with more than 30 steps the previous ones are one click away', async ({ page }) => {
@@ -461,11 +479,17 @@ test('AT-10 the trail opens by keyboard, announces its state and fits 360 px', a
   await openConversation(page, chat('Ana Sintética', { status: 'agent' }));
   await trailButton(page).focus();
   await page.keyboard.press('Enter');
-  await expect(trailButton(page)).toHaveAttribute('aria-expanded', 'true');
+  // Ola 37 (segunda revisión I-A): below 1280 px the trail is a modal sheet. It announces itself as a
+  // dialog with its name and takes the focus; the page behind (its trigger too) is hidden from AT.
+  const sheet = page.getByRole('dialog', { name: 'Qué hizo el agente aquí' });
+  await expect(sheet).toBeVisible();
+  await expect.poll(() => sheet.evaluate((d) => d.contains(document.activeElement))).toBe(true);
   await expect(page.getByText('Consulta de disponibilidad: completado. (1)')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.keyboard.press('Space');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
   await expect(trailButton(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(trailButton(page)).toBeFocused();
   // Reduced motion: ui-tests/chat-panel.test.ts AT_10 (spinner motion-reduce:animate-none).
 });
 
@@ -518,6 +542,8 @@ test('R37-2 a send that comes back failed keeps the text in the box, and its ret
   await draft.fill('Le confirmo');
   await draft.press('ControlOrMeta+Enter');
   await expect.poll(() => sent.length).toBe(1);
+  // The answer arrived (its notice is on screen) and the text is still there.
+  await expect(page.getByText('El mensaje no se envió. Inténtalo de nuevo.')).toBeVisible();
   await expect(draft).toHaveValue('Le confirmo');
   status = 'sent';
   await page.route(`**/api/crm/conversations/${ana.conversation.id}/messages`, (route) =>
