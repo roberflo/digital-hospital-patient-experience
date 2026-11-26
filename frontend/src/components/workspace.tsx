@@ -31,6 +31,22 @@ import { OpportunitiesView } from './opportunities-view';
 import { CalendarView } from './calendar-view';
 import { AgentView } from './agent-view';
 import { SettingsView } from './settings-view';
+/** R37-9: in the inbox, the page's first focusable element jumps past the sidebar to the conversations. */
+export function SkipLink({ view }: { view: string }) {
+  return view === 'inbox' ? (
+    <a
+      href="#conversaciones"
+      // Focus moves into the list itself; the workspace's own link handling never sees it.
+      onClick={(e) => {
+        e.preventDefault();
+        document.getElementById('conversaciones')?.focus();
+      }}
+      className="sr-only rounded-md bg-background px-3 py-2 text-sm font-medium shadow focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50"
+    >
+      Ir a conversaciones
+    </a>
+  ) : null;
+}
 export default function Workspace() {
   const [view, setView] = useState('dashboard');
   const [search, setSearch] = useState('');
@@ -51,11 +67,14 @@ export default function Workspace() {
       );
   }, [me?.tenant.timeZone]);
   // Each view is a history entry: «Atrás» returns to the previous one (MR-24).
-  const navigate = (v: string) => {
+  const navigate = (v: string, query?: string) => {
     setView(v);
     setSearch('');
-    if (new URLSearchParams(location.search).get('view') !== v)
-      history.pushState(null, '', '/?view=' + v);
+    const url = '/?view=' + v + (query ? '&' + query : '');
+    const here = query
+      ? location.pathname + location.search === url
+      : new URLSearchParams(location.search).get('view') === v;
+    if (!here) history.pushState(null, '', url);
   };
   useEffect(() => {
     const fromUrl = () => {
@@ -84,9 +103,13 @@ export default function Workspace() {
   }, []);
   const title =
     view === 'settings' ? 'Configuración' : (nav.find((n) => n[0] === view)?.[1] ?? 'Recepción');
-  const searchable = !['hospital', 'settings', 'agent', 'dashboard', 'activity'].includes(view);
+  // The inbox searches from its own list column (R37-1), so its thread gets the page's height.
+  const searchable = !['hospital', 'settings', 'agent', 'dashboard', 'activity', 'inbox'].includes(
+    view,
+  );
   return (
     <SidebarProvider>
+      <SkipLink view={view} />
       <AppSidebar me={me} view={view} waiting={stats?.human} onNavigate={navigate} />
       <SidebarInset className={cn('min-w-0', view === 'inbox' && 'h-svh overflow-hidden')}>
         <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
@@ -118,8 +141,15 @@ export default function Workspace() {
             view === 'inbox' ? 'gap-3 md:py-4' : 'gap-6',
           )}
         >
-          {/* MR-56: on a phone an open chat takes the page; globals.css hides this heading then. */}
-          <div data-page-heading className="flex flex-wrap items-center justify-between gap-3">
+          {/* MR-56: on a phone an open chat takes the page; globals.css hides this heading then.
+              R37-1: the inbox keeps its title for screen readers; the breadcrumb already shows it. */}
+          <div
+            data-page-heading
+            className={cn(
+              'flex flex-wrap items-center justify-between gap-3',
+              view === 'inbox' && 'sr-only',
+            )}
+          >
             <div className="flex flex-col gap-1">
               <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
               {descriptions[view] && <p className="text-muted-foreground">{descriptions[view]}</p>}

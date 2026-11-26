@@ -10,6 +10,7 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from '@/components/ui/empty';
@@ -28,6 +29,7 @@ type Channel = {
   name: string;
   phoneNumberId: string;
   coexistence: boolean;
+  enabled: boolean;
   doctorId?: string;
 };
 export default function WhatsAppConnect() {
@@ -162,7 +164,13 @@ export default function WhatsAppConnect() {
               .map((c) => (
                 <Item key={c.id} variant="muted">
                   <ItemContent className="min-w-48">
-                    <ItemTitle>{c.name}</ItemTitle>
+                    <ItemTitle>
+                      {c.name}
+                      {/* R37-12: whether this number receives and answers right now. */}
+                      <Badge variant={c.enabled ? 'secondary' : 'outline'}>
+                        {c.enabled ? 'Activo' : 'En pausa'}
+                      </Badge>
+                    </ItemTitle>
                     <ItemDescription>
                       {c.coexistence ? 'Coexistencia · teléfono y Recepción' : 'Conexión dedicada'}{' '}
                       · {c.doctorId ? 'Doctor' : 'Atención general'}

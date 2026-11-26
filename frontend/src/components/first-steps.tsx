@@ -4,6 +4,7 @@ import useSWR, { useSWRConfig } from 'swr';
 import { AlertTriangle, CheckCircle2, Circle, RefreshCw, Wrench } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, fetcher, type Me } from '@/lib/api';
+import { platformSubject } from '@/lib/session-client';
 import {
   firstSteps,
   receptionProbe,
@@ -121,6 +122,8 @@ export function FirstSteps({ me, onNavigate }: { me: Me; onNavigate: (view: stri
     once,
   );
   const workload = useSWR<Workload>(admin ? '/members/workload' : null, fetcher);
+  // R37-14: setting names are for the platform owner (acting for this hospital); the clinic's admin reads who fixes it.
+  const { data: owner } = useSWR('platform-subject', platformSubject, once);
   const flow = useWhatsAppConnect(admin, () =>
     Promise.all([channels.mutate(), reception.mutate()]),
   );
@@ -297,15 +300,19 @@ export function FirstSteps({ me, onNavigate }: { me: Me; onNavigate: (view: stri
                       </Badge>
                       {state === 'blocked' && (
                         <p className="text-sm text-destructive">
-                          Esto lo resuelve el operador de la plataforma, no tú. Falta en la
-                          instalación:{' '}
-                          {missing?.map((name, n) => (
-                            <span key={name}>
-                              {n > 0 && ', '}
-                              <code>{name}</code>
-                            </span>
-                          ))}
-                          .
+                          {`Falta que el operador de la plataforma termine la instalación ${id === 'whatsapp' ? 'de WhatsApp' : 'del agente'}.`}
+                          {owner && (
+                            <>
+                              {' Falta: '}
+                              {missing?.map((name, n) => (
+                                <span key={name}>
+                                  {n > 0 && ', '}
+                                  <code>{name}</code>
+                                </span>
+                              ))}
+                              .
+                            </>
+                          )}
                         </p>
                       )}
                       {body[id](step)}

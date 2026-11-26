@@ -45,3 +45,11 @@ test('a saved view is current until any filter departs from it', () => {
   assert.equal(fromView({}).state, '');
   assert.equal(sameFilters(fromView({}), defaultInboxFilters), false);
 });
+// R37-7 (docs/ux-ola37.md): the inbox reads who attends from its address, with the name it sends the server.
+test('the inbox reads status= from its address and ignores anything else', async () => {
+  const { modeFromUrl } = await import('../src/lib/inbox-filters.ts');
+  assert.equal(modeFromUrl('?view=inbox&status=human'), 'human');
+  assert.equal(modeFromUrl('?view=inbox&status=agent'), 'agent');
+  assert.equal(modeFromUrl('?view=inbox&status=resolved'), null);
+  assert.equal(modeFromUrl('?view=inbox'), null);
+});

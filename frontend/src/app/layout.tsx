@@ -21,7 +21,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           </TooltipProvider>
           <Toaster
             richColors
-            position="bottom-right"
+            position="top-center"
             containerAriaLabel="Notificaciones"
             toastOptions={{ closeButtonAriaLabel: 'Cerrar notificación' }}
           />

@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, type ReactNode } from 'react';
 import useSWR from 'swr';
 import { Search, Check } from 'lucide-react';
 import { toast } from 'sonner';
@@ -34,13 +34,16 @@ type Field = {
 export function FormDialog({
   title,
   description,
+  success = 'Cambios guardados',
   fields,
   open,
   onClose,
   onSubmit,
 }: {
   title: string;
-  description?: string;
+  description?: ReactNode;
+  /** The notice once saved: says what happened when «Cambios guardados» would not (R37-5). */
+  success?: string;
   fields: Field[];
   open: boolean;
   onClose: () => void;
@@ -70,7 +73,7 @@ export function FormDialog({
                 Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>,
               );
               onClose();
-              toast.success('Cambios guardados');
+              toast.success(success);
             } catch (err) {
               toast.error((err as Error).message);
             } finally {

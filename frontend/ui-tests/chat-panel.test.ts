@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SWRConfig } from 'swr';
-import { AgentTrail, ChatPanel, trailKey } from '../src/components/chat-panel.tsx';
+import { AgentTrail, ChatPanel, TrailSteps, trailKey } from '../src/components/chat-panel.tsx';
 
 // RXE-C1/C2/C4 on the real inbox bubble: the action is where the person reads the message, and only there.
 const LABEL = 'Guardar en el expediente';
@@ -149,7 +149,8 @@ function trail(items: object[], extra: Record<string, unknown> = {}) {
     h(
       SWRConfig,
       { value: { fallback, provider: () => new Map() } },
-      h(AgentTrail, { conversationId: 'c-1', zone: zone.timeZone, defaultOpen: true, ...extra }),
+      // Ola 37: the steps live in the trail's sheet; TrailSteps is what the open sheet shows.
+      h(TrailSteps, { conversationId: 'c-1', zone: zone.timeZone, ...extra }),
     ),
   );
 }
@@ -205,7 +206,7 @@ test('AT_10_the_trail_loading_spinner_does_not_animate_with_reduced_motion', () 
     h(
       SWRConfig,
       { value: { provider: () => new Map(), fetcher: () => new Promise(() => {}) } },
-      h(AgentTrail, { conversationId: 'c-1', zone: 'America/El_Salvador', defaultOpen: true }),
+      h(TrailSteps, { conversationId: 'c-1', zone: 'America/El_Salvador' }),
     ),
   );
   assert.match(html, /aria-label="Cargando"/);

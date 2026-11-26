@@ -39,3 +39,8 @@ export const fromView = (saved: Partial<InboxFilters>): InboxFilters => ({
 /** A saved view is the current one while every filter matches it (MR-57). */
 export const sameFilters = (a: InboxFilters, b: InboxFilters) =>
   (Object.keys(defaultInboxFilters) as (keyof InboxFilters)[]).every((k) => a[k] === b[k]);
+/** R37-7: who attends, read from the inbox address (`/?view=inbox&status=human`), with the name the server takes. */
+export const modeFromUrl = (search: string) => {
+  const mode = new URLSearchParams(search).get('status');
+  return mode === 'human' || mode === 'agent' ? mode : null;
+};

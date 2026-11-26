@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import {
   UserRound,
@@ -7,8 +7,12 @@ import {
   MessageCircle,
   RefreshCw,
   ListFilter,
+  Search,
   Forward,
+  AlertCircle,
+  WifiOff,
 } from 'lucide-react';
+import { Alert, AlertDescription } from './ui/alert';
 import { toast } from 'sonner';
 import { Badge } from './ui/badge';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './ui/collapsible';
@@ -25,11 +29,12 @@ import {
   EmptyTitle,
 } from './ui/empty';
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from './ui/item';
+import { InputGroup, InputGroupAddon, InputGroupInput } from './ui/input-group';
 import { Label } from './ui/label';
 import { NativeSelect, NativeSelectOption } from './ui/native-select';
 import { api, fetcher, type Me, type Chat, type Channel } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { defaultInboxFilters, filtersActive, inboxQuery } from '@/lib/inbox-filters';
+import { defaultInboxFilters, filtersActive, inboxQuery, modeFromUrl } from '@/lib/inbox-filters';
 import { ConfirmAction } from './confirm-action';
 import { SavedInboxViews } from './inbox-productivity';
 import { managesTeam, memberLabel, type Workload } from './team-workspace';
@@ -45,6 +50,24 @@ import {
   Loading,
 } from './workspace-shared';
 import { ChatPanel } from './chat-panel';
+/** R37-6: a read that failed with nothing to show is an error to retry, never an endless spinner. */
+export const listStatus = (chats: unknown, error: unknown) =>
+  chats ? 'ready' : error ? 'error' : 'loading';
+/** R37-6: the browser's own word on the network; the server snapshot assumes a connection. */
+function useOnline() {
+  return useSyncExternalStore(
+    (notify) => {
+      window.addEventListener('online', notify);
+      window.addEventListener('offline', notify);
+      return () => {
+        window.removeEventListener('online', notify);
+        window.removeEventListener('offline', notify);
+      };
+    },
+    () => navigator.onLine,
+    () => true,
+  );
+}
 export function InboxView({
   me,
   search,
@@ -81,7 +104,7 @@ export function InboxView({
   }
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    if (['conversationId', 'phone', 'channelId'].some((k) => params.get(k)))
+    if (['conversationId', 'phone', 'channelId', 'status'].some((k) => params.get(k)))
       ownNumberPending.current = false;
     if (params.get('conversationId')) {
       setLinkedConversation(params.get('conversationId')!);
@@ -93,6 +116,9 @@ export function InboxView({
       setLinkedNumber(params.get('phoneNumberId') ?? '');
       setState('');
     }
+    // R37-7: «Esperando a tu equipo» on Inicio opens the inbox on who attends.
+    const mode = modeFromUrl(location.search);
+    if (mode) setFilter(mode);
     // A number's history (WhatsApp settings): every conversation on that channel, in any state.
     if (params.get('channelId')) {
       setChannelId(params.get('channelId')!);
@@ -207,13 +233,25 @@ export function InboxView({
     }
   }
   const hiddenFilters = [channelId, priority, label].filter(Boolean).length;
+  const online = useOnline();
+  const status = listStatus(chats, error);
   return (
     <>
-      <ErrorBox error={error} />
+      {!online && (
+        <Alert role="status">
+          <WifiOff />
+          <AlertDescription>Sin conexión; lo que ves puede estar desactualizado.</AlertDescription>
+        </Alert>
+      )}
+      {/* With nothing loaded the list itself says it failed; with stale rows the error goes above them. */}
+      <ErrorBox error={status === 'ready' ? error : undefined} />
       <Card className="inbox-layout min-h-0 flex-1 flex-row gap-0 overflow-hidden py-0">
         <section
+          id="conversaciones"
+          tabIndex={-1}
+          aria-label="Conversaciones"
           className={cn(
-            'w-full shrink-0 flex-col overflow-y-auto lg:flex lg:w-80 lg:overflow-hidden lg:border-r 2xl:w-96',
+            'w-full shrink-0 flex-col overflow-y-auto outline-none lg:flex lg:w-80 lg:overflow-hidden lg:border-r 2xl:w-96',
             active ? 'hidden' : 'flex',
           )}
         >
@@ -225,7 +263,7 @@ export function InboxView({
               {me.role === 'admin' && (
                 <Button asChild variant="link" size="sm" className="ml-auto">
                   <a href="/whatsapp" title="Gestionar números de WhatsApp">
-                    Números ↗
+                    Números
                   </a>
                 </Button>
               )}
@@ -239,6 +277,17 @@ export function InboxView({
                 <RefreshCw />
               </Button>
             </div>
+            <InputGroup>
+              <InputGroupInput
+                aria-label="Buscar"
+                placeholder="Buscar por nombre, teléfono o mensaje…"
+                value={search}
+                onChange={(e) => onSearch(e.target.value)}
+              />
+              <InputGroupAddon>
+                <Search />
+              </InputGroupAddon>
+            </InputGroup>
             <SavedInboxViews
               filters={{ state, assignment, channelId, priority, label, mode: filter }}
               onApply={(f) => {
@@ -433,7 +482,23 @@ export function InboxView({
             )}
           </div>
           <div className="flex flex-col lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
-            {!chats ? (
+            {status === 'error' ? (
+              <Empty>
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <AlertCircle />
+                  </EmptyMedia>
+                  <EmptyTitle>No pudimos cargar las conversaciones</EmptyTitle>
+                  <EmptyDescription>{(error as Error).message}</EmptyDescription>
+                </EmptyHeader>
+                <EmptyContent>
+                  <Button variant="outline" size="sm" onClick={() => mutate()}>
+                    <RefreshCw />
+                    Reintentar
+                  </Button>
+                </EmptyContent>
+              </Empty>
+            ) : !chats ? (
               <Loading />
             ) : !filtered?.length && filtersActive(filters, search) ? (
               <Empty>

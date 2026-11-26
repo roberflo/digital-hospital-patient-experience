@@ -25,9 +25,16 @@ export function DashboardView({
   onNavigate,
 }: {
   stats?: Record<string, number>;
-  onNavigate: (view: string) => void;
+  onNavigate: (view: string, query?: string) => void;
 }) {
-  const metrics = [
+  const metrics: {
+    icon: typeof Inbox;
+    label: string;
+    value?: number;
+    detail: string;
+    view: string;
+    query?: string;
+  }[] = [
     {
       icon: MessageCircle,
       label: 'Sin resolver',
@@ -41,6 +48,8 @@ export function DashboardView({
       value: stats?.human,
       detail: 'Atención personal',
       view: 'inbox',
+      // R37-7: the figure counts open conversations a person attends; the inbox opens on exactly those.
+      query: 'status=human',
     },
     {
       icon: Sparkles,
@@ -62,12 +71,17 @@ export function DashboardView({
     <>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {/* Each figure leads where it is acted on. */}
-        {metrics.map(({ icon: Icon, label, value, detail, view }) => (
-          <button
-            type="button"
-            className="min-w-0 text-left"
+        {metrics.map(({ icon: Icon, label, value, detail, view, query }) => (
+          <a
+            href={'/?view=' + view + (query ? '&' + query : '')}
+            className="min-w-0 rounded-xl text-left"
             key={label}
-            onClick={() => onNavigate(view)}
+            onClick={(e) => {
+              // A new tab or window keeps the browser's own way.
+              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              onNavigate(view, query);
+            }}
           >
             <Card className="h-full">
               <CardHeader>
@@ -79,7 +93,7 @@ export function DashboardView({
               </CardHeader>
               <CardFooter className="text-sm text-muted-foreground">{detail}</CardFooter>
             </Card>
-          </button>
+          </a>
         ))}
       </div>
       <Card>

@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import useSWR from 'swr';
-import { AlertCircle, CalendarDays, RefreshCw } from 'lucide-react';
+import { AlertCircle, CalendarPlus, RefreshCw } from 'lucide-react';
 import { fetcher, type Contact, type Me } from '@/lib/api';
 import { dayInZone, inZone, noShowLine, zoneName } from '@/lib/format';
 import { Alert, AlertDescription } from './ui/alert';
@@ -9,6 +9,7 @@ import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Item, ItemActions, ItemContent, ItemTitle } from './ui/item';
 import { Spinner } from './ui/spinner';
+import { AppointmentDialog } from './calendar-view';
 
 type Appointment = {
   appointmentId: string;
@@ -19,6 +20,8 @@ type Appointment = {
 };
 export function PatientAppointments({ contact, me }: { contact: Contact; me: Me }) {
   const [expanded, setExpanded] = useState(false);
+  // R37-4: «Nueva cita» (no row) or «Reprogramar» (its row), in the Agenda's own dialog, without leaving the inbox.
+  const [booking, setBooking] = useState<{ modify: Appointment | null } | null>(null);
   const today = dayInZone(new Date(), me.tenant.timeZone);
   const end = new Date(today + 'T12:00:00Z');
   end.setUTCDate(end.getUTCDate() + 30);
@@ -40,7 +43,12 @@ export function PatientAppointments({ contact, me }: { contact: Contact; me: Me 
     <section className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
         <h4 className="text-sm font-medium">Citas en Hospital</h4>
-        <CalendarDays className="size-4 text-muted-foreground" />
+        {contact.patientId && (
+          <Button variant="ghost" size="sm" onClick={() => setBooking({ modify: null })}>
+            <CalendarPlus />
+            Nueva cita
+          </Button>
+        )}
       </div>
       {!contact.patientId ? (
         <p className="text-xs text-muted-foreground">
@@ -88,6 +96,17 @@ export function PatientAppointments({ contact, me }: { contact: Contact; me: Me 
                       })}{' '}
                       · {a.durationMinutes} min
                     </p>
+                    {(a.status === 'booked' || a.status === 'not-recorded') && (
+                      <Button
+                        variant="link"
+                        size="sm"
+                        className="h-auto self-start p-0"
+                        aria-label={`Reprogramar la cita con ${a.clinicianName}`}
+                        onClick={() => setBooking({ modify: a })}
+                      >
+                        Reprogramar
+                      </Button>
+                    )}
                   </ItemContent>
                   <ItemActions>
                     <Badge variant="secondary">
@@ -119,6 +138,21 @@ export function PatientAppointments({ contact, me }: { contact: Contact; me: Me 
             </>
           )}
         </>
+      )}
+      {booking && contact.patientId && (
+        <AppointmentDialog
+          me={me}
+          day={today}
+          patient={{ contactId: contact.id, patientId: contact.patientId }}
+          modify={
+            booking.modify && {
+              appointmentId: booking.modify.appointmentId,
+              patientId: contact.patientId,
+            }
+          }
+          onClose={() => setBooking(null)}
+          onSaved={() => (expanded ? mutate() : setExpanded(true))}
+        />
       )}
     </section>
   );

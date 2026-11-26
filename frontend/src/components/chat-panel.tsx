@@ -12,13 +12,16 @@ import useSWR from 'swr';
 import {
   Search,
   Plus,
-  ArrowUpRight,
   Send,
   Paperclip,
   Sparkles,
   UserRound,
   Check,
   CheckCheck,
+  CircleCheck,
+  Clock,
+  Ellipsis,
+  History,
   Link2,
   X,
   FileText,
@@ -26,15 +29,25 @@ import {
   ExternalLink,
   Forward,
   MessageSquareOff,
-  ChevronDown,
+  MessageSquareText,
+  NotebookPen,
+  Phone,
+  RotateCcw,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription, AlertTitle } from './ui/alert';
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from './ui/dropdown-menu';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { InputGroup, InputGroupAddon, InputGroupInput } from './ui/input-group';
 import { Separator } from './ui/separator';
-import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle } from './ui/sheet';
+import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from './ui/sheet';
 import { Spinner } from './ui/spinner';
 import { Textarea } from './ui/textarea';
 import { api, fetcher, type Me, type Chat, type Message, type Activity } from '@/lib/api';
@@ -77,24 +90,36 @@ function useMediaQuery(query: string) {
 /**
  * docs/agent-trail.md S1: what happened in this conversation, newest first. Closed by default; open, it asks the
  * server for this conversation only (never the contact: that mixes numbers) and polls only on page 1.
+ * Ola 37 (R37-1): it opens as a side sheet from the conversation bar, so the thread keeps its height.
  */
 /** The SWR key of the trail: null while closed, so a closed trail reads nothing. */
 export const trailKey = (open: boolean, conversationId: string, page: number) =>
   open ? `/activity-feed?${new URLSearchParams({ conversationId, page: String(page) })}` : null;
-export function AgentTrail({
-  conversationId,
-  zone,
-  defaultOpen = false,
-}: {
-  conversationId: string;
-  zone: string;
-  defaultOpen?: boolean;
-}) {
-  const [open, setOpen] = useState(defaultOpen);
+export function AgentTrail({ conversationId, zone }: { conversationId: string; zone: string }) {
+  return (
+    <Sheet>
+      <SheetTrigger asChild>
+        <Button variant="ghost" size="icon-sm" title="Qué hizo el agente aquí">
+          <History />
+          <span className="sr-only">Qué hizo el agente aquí</span>
+        </Button>
+      </SheetTrigger>
+      <SheetContent aria-describedby={undefined} className="gap-0 sm:max-w-md">
+        <SheetHeader>
+          <SheetTitle>Qué hizo el agente aquí</SheetTitle>
+        </SheetHeader>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+          <TrailSteps conversationId={conversationId} zone={zone} />
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}
+/** The trail's steps; mounted only while its sheet is open, so a closed trail reads nothing. */
+export function TrailSteps({ conversationId, zone }: { conversationId: string; zone: string }) {
   const [page, setPage] = useState(1);
-  const id = useId();
   const { data, error, isValidating, mutate } = useSWR<Feed>(
-    trailKey(open, conversationId, page),
+    trailKey(true, conversationId, page),
     fetcher,
     { refreshInterval: page === 1 ? 10000 : 0, revalidateOnFocus: page === 1 },
   );
@@ -107,79 +132,69 @@ export function AgentTrail({
     ]);
   return (
     <div className="flex flex-col gap-2">
-      <Button
-        variant="ghost"
-        size="sm"
-        className="self-start"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setOpen(!open)}
-      >
-        Qué hizo el agente aquí
-        <ChevronDown className={cn(open && 'rotate-180')} />
-      </Button>
-      {open && (
-        <div id={id} className="flex flex-col gap-2">
-          {error && (
-            <Alert variant="destructive">
-              <AlertDescription className="flex flex-wrap items-center gap-2">
-                No se pudo cargar lo que hizo el agente.
-                <Button variant="outline" size="sm" onClick={() => mutate()}>
-                  Reintentar
-                </Button>
-              </AlertDescription>
-            </Alert>
-          )}
-          {!error && !data && <Spinner />}
-          {data?.items.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              El agente no hizo nada en esta conversación.
-            </p>
-          )}
-          {[...days.entries()].map(([day, events]) => (
-            <section className="flex flex-col gap-2" key={day} aria-label={`Pasos del ${day}`}>
-              <h4 className="text-xs font-medium text-muted-foreground first-letter:uppercase">
-                {new Date(day + 'T12:00:00Z').toLocaleDateString('es-SV', {
-                  timeZone: 'UTC',
-                  weekday: 'long',
-                  day: 'numeric',
-                  month: 'long',
-                  year: 'numeric',
-                })}
-              </h4>
-              {events.map((event) => (
-                <EventCard key={event.id} event={event} zone={zone} />
-              ))}
-            </section>
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription className="flex flex-wrap items-center gap-2">
+            No se pudo cargar lo que hizo el agente.
+            <Button variant="outline" size="sm" onClick={() => mutate()}>
+              Reintentar
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+      {!error && !data && <Spinner />}
+      {data?.items.length === 0 && (
+        <p className="text-sm text-muted-foreground">
+          El agente no hizo nada en esta conversación.
+        </p>
+      )}
+      {[...days.entries()].map(([day, events]) => (
+        <section className="flex flex-col gap-2" key={day} aria-label={`Pasos del ${day}`}>
+          <h4 className="text-xs font-medium text-muted-foreground first-letter:uppercase">
+            {new Date(day + 'T12:00:00Z').toLocaleDateString('es-SV', {
+              timeZone: 'UTC',
+              weekday: 'long',
+              day: 'numeric',
+              month: 'long',
+              year: 'numeric',
+            })}
+          </h4>
+          {events.map((event) => (
+            <EventCard key={event.id} event={event} zone={zone} />
           ))}
-          {data && data.total > data.pageSize && (
-            <nav className="flex items-center justify-center gap-3" aria-label="Páginas del rastro">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={page <= 1 || isValidating}
-                onClick={() => setPage(page - 1)}
-              >
-                Anterior
-              </Button>
-              <span className="text-xs text-muted-foreground">
-                Página {page} de {Math.ceil(data.total / data.pageSize)}
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={page * data.pageSize >= data.total || isValidating}
-                onClick={() => setPage(page + 1)}
-              >
-                Siguiente
-              </Button>
-            </nav>
-          )}
-        </div>
+        </section>
+      ))}
+      {data && data.total > data.pageSize && (
+        <nav className="flex items-center justify-center gap-3" aria-label="Páginas del rastro">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={page <= 1 || isValidating}
+            onClick={() => setPage(page - 1)}
+          >
+            Anterior
+          </Button>
+          <span className="text-xs text-muted-foreground">
+            Página {page} de {Math.ceil(data.total / data.pageSize)}
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={page * data.pageSize >= data.total || isValidating}
+            onClick={() => setPage(page + 1)}
+          >
+            Siguiente
+          </Button>
+        </nav>
       )}
     </div>
   );
 }
+/** R37-2: a draft is emptied only once its message went out; anything else keeps it to send again. */
+export const draftAfterSend = (body: string, status: string) => (status === 'sent' ? '' : body);
+/** R37-9: ⌘+Enter or Ctrl+Enter sends; Enter alone is a new line. */
+export const sendsOnKey = (e: { key: string; metaKey: boolean; ctrlKey: boolean }) =>
+  e.key === 'Enter' && (e.metaKey || e.ctrlKey);
 export function ChatPanel({
   chat,
   me,
@@ -208,6 +223,8 @@ export function ChatPanel({
   const [note, setNote] = useState(false);
   const [patient, setPatient] = useState(false);
   const [details, setDetails] = useState(false);
+  // R37-1: saved replies wait behind a toggle of the composer.
+  const [replies, setReplies] = useState(false);
   // RXE-C: the patient's file a clinician is filing in the Hospital record.
   const [record, setRecord] = useState<Message | null>(null);
   // A chosen file waits for the person to confirm whom it goes to.
@@ -272,6 +289,10 @@ export function ChatPanel({
         lastRead.current = '';
       });
   }, [c.id, newest?.id]);
+  const changed = () => {
+    refresh();
+    refreshActivities();
+  };
   async function action(status: string, assignedTo?: string) {
     try {
       await api(`/conversations/${c.id}`, 'PATCH', {
@@ -279,28 +300,49 @@ export function ChatPanel({
         assignedTo: assignedTo ?? null,
         expectedRevision: c.revision,
       });
-      refresh();
-      refreshActivities();
+      changed();
       toast.success('Atención actualizada');
     } catch (e) {
       toast.error((e as Error).message);
     }
   }
-  async function send(e: FormEvent) {
-    e.preventDefault();
-    if (!body.trim()) return;
+  /** R37-3/R37-8: the same PATCH /workflow as «Gestión de la conversación». */
+  async function workflow(values: Record<string, unknown>, done: string) {
+    try {
+      await api(`/conversations/${c.id}/workflow`, 'PATCH', {
+        ...values,
+        expectedRevision: c.revision,
+      });
+      toast.success(done);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      changed();
+    }
+  }
+  const resolve = () =>
+    workflow({ state: 'resolved', snoozedUntil: null }, 'Conversación resuelta');
+  /** Sends a text; a new idempotency key each time, so a retry is a new attempt. Returns the outcome. */
+  async function post(text: string) {
     setBusy(true);
     try {
-      const sent = await api<Message>(`/conversations/${c.id}/messages`, 'POST', { body });
-      setBody('');
+      const sent = await api<Message>(`/conversations/${c.id}/messages`, 'POST', { body: text });
       mutate();
       refresh();
       if (sent.status !== 'sent') toast.error(notSent(sent.status));
+      return sent.status;
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
       setBusy(false);
     }
+  }
+  const cannotSend = busy || !canReply || !!blocked;
+  async function send(e: FormEvent) {
+    e.preventDefault();
+    if (!body.trim() || cannotSend) return;
+    const status = await post(body);
+    if (status) setBody((current) => draftAfterSend(current, status));
   }
   async function sendFile() {
     if (!file) return;
@@ -343,22 +385,10 @@ export function ChatPanel({
           {chat.contact.patientId ? 'Ver paciente vinculado' : 'Vincular paciente'}
         </Button>
       </div>
-      <WorkflowControls
-        chat={chat}
-        onChange={() => {
-          refresh();
-          refreshActivities();
-        }}
-      />
+      <WorkflowControls chat={chat} onChange={changed} />
       <PatientAppointments contact={chat.contact} me={me} />
       <ReminderConsent contactId={chat.contact.id} />
-      <CustomerCrm
-        chat={chat}
-        onChange={() => {
-          refresh();
-          refreshActivities();
-        }}
-      />
+      <CustomerCrm chat={chat} onChange={changed} />
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
           <h4 className="text-sm font-medium">Historial del cliente</h4>
@@ -379,10 +409,11 @@ export function ChatPanel({
       </div>
     </div>
   );
+  const resolved = c.state === 'resolved';
   return (
     <>
       <section data-chat-open className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <div className="flex items-center gap-3 border-b p-3">
+        <div className="flex items-center gap-2 border-b p-3 sm:gap-3">
           <Button
             variant="ghost"
             size="icon-sm"
@@ -392,7 +423,10 @@ export function ChatPanel({
           >
             <ArrowLeft />
           </Button>
-          <PersonAvatar name={chat.contact.name} />
+          {/* R37-13: on a phone the name takes the avatar's room. */}
+          <span className="hidden sm:contents">
+            <PersonAvatar name={chat.contact.name} />
+          </span>
           <div className="flex min-w-0 flex-col gap-0.5">
             <h2 className="truncate text-sm font-semibold">{chat.contact.name}</h2>
             {/* MR-56: who attends stays visible on a phone too. */}
@@ -404,9 +438,21 @@ export function ChatPanel({
             </div>
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-1">
+            {!resolved && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="hidden sm:inline-flex"
+                onClick={resolve}
+              >
+                <CircleCheck />
+                Resolver
+              </Button>
+            )}
             <Button
               variant={findMessages ? 'secondary' : 'ghost'}
               size="icon-sm"
+              className="hidden sm:inline-flex"
               aria-label="Buscar mensajes"
               aria-pressed={findMessages}
               onClick={() => setFindMessages(!findMessages)}
@@ -416,12 +462,39 @@ export function ChatPanel({
             <Button
               variant={onlyFiles ? 'secondary' : 'ghost'}
               size="icon-sm"
+              className="hidden sm:inline-flex"
               aria-label="Mostrar archivos"
               aria-pressed={onlyFiles}
               onClick={() => setOnlyFiles(!onlyFiles)}
             >
               <Paperclip />
             </Button>
+            {/* R37-13: on a phone search, files and resolve wait behind «…», so the name is read whole. */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="sm:hidden"
+                  aria-label="Más opciones"
+                >
+                  <Ellipsis />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuCheckboxItem checked={findMessages} onCheckedChange={setFindMessages}>
+                  Buscar mensajes
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuCheckboxItem checked={onlyFiles} onCheckedChange={setOnlyFiles}>
+                  Mostrar archivos
+                </DropdownMenuCheckboxItem>
+                {!resolved && (
+                  <DropdownMenuItem inset onSelect={resolve}>
+                    Resolver
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
             {/* MR-58: from 1280 px the patient context is the third column, always in view. */}
             {!wide && (
               <Button
@@ -435,82 +508,71 @@ export function ChatPanel({
             )}
           </div>
         </div>
-        {/* A phone scrolls the assignment, actions and thread as one; the reply box stays below. */}
+        {/* A phone scrolls the bar and the thread as one; the reply box stays below. */}
         <div
           className="flex min-h-0 flex-1 flex-col overflow-y-auto md:overflow-hidden"
           onScroll={follow}
         >
-          <div className="flex shrink-0 flex-col gap-3 border-b p-3">
-            {chat.handoff && (
-              <Alert>
+          {chat.handoff && (
+            <p className="flex shrink-0 items-start gap-2 border-b px-3 py-2 text-xs">
+              <Badge variant="warning" className="shrink-0">
                 <Forward />
-                <AlertTitle>Transferida por el agente</AlertTitle>
-                <AlertDescription>
-                  {chat.handoff.reason} ·{' '}
-                  <time dateTime={chat.handoff.at}>
-                    {inZone(chat.handoff.at, me.tenant.timeZone, {
-                      day: 'numeric',
-                      month: 'short',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </time>
-                </AlertDescription>
-              </Alert>
-            )}
-            <AssignmentControl
-              conversation={c}
-              me={me}
-              onChange={() => {
-                refresh();
-                refreshActivities();
-              }}
-            />
-            <Alert>
-              <Sparkles />
-              <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-                <span>{notice.text}</span>
-                <ConfirmAction
-                  ask={c.status !== 'agent'}
-                  title="¿Activar el agente en esta conversación?"
-                  description="La conversación quedará sin responsable y el agente responderá los próximos mensajes del paciente por WhatsApp. Tu equipo puede retomarla en cualquier momento."
-                  action="Activar agente"
-                  onConfirm={() =>
-                    action(
-                      c.status === 'agent' ? 'human' : 'agent',
-                      c.status === 'agent' ? me.subject : undefined,
-                    )
+                Transferida<span className="sr-only"> por el agente</span>
+              </Badge>
+              <span
+                className="line-clamp-2 text-muted-foreground lg:line-clamp-1"
+                title={chat.handoff.reason}
+              >
+                {chat.handoff.reason} ·{' '}
+                <time dateTime={chat.handoff.at}>
+                  {inZone(chat.handoff.at, me.tenant.timeZone, {
+                    day: 'numeric',
+                    month: 'short',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </time>
+              </span>
+            </p>
+          )}
+          {/* R37-1: who answers, who attends and what to do, in one bar above the thread. */}
+          <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-2">
+            <AssignmentControl conversation={c} me={me} onChange={changed} />
+            <p className="flex min-w-0 flex-1 basis-32 items-center gap-1.5 text-xs text-muted-foreground">
+              <Sparkles className="size-3.5 shrink-0" />
+              <span>{notice.text}</span>
+            </p>
+            <div className="flex items-center gap-1">
+              <ConfirmAction
+                ask={c.status !== 'agent'}
+                title="¿Activar el agente en esta conversación?"
+                description="La conversación quedará sin responsable y el agente responderá los próximos mensajes del paciente por WhatsApp. Tu equipo puede retomarla en cualquier momento."
+                action="Activar agente"
+                onConfirm={() =>
+                  action(
+                    c.status === 'agent' ? 'human' : 'agent',
+                    c.status === 'agent' ? me.subject : undefined,
+                  )
+                }
+              >
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={
+                    (!managesTeam(me) && !!c.assignedTo && c.assignedTo !== me.subject) ||
+                    !notice.canActivate
                   }
                 >
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={
-                      (!managesTeam(me) && !!c.assignedTo && c.assignedTo !== me.subject) ||
-                      !notice.canActivate
-                    }
-                  >
-                    {c.status === 'agent' ? 'Tomar conversación' : 'Activar agente'}
-                    <ArrowUpRight />
-                  </Button>
-                </ConfirmAction>
-              </AlertDescription>
-            </Alert>
-            <AgentTrail conversationId={c.id} zone={me.tenant.timeZone} />
-            <div className="flex flex-wrap items-center gap-2">
+                  {c.status === 'agent' ? 'Tomar conversación' : 'Activar agente'}
+                </Button>
+              </ConfirmAction>
+              <AgentTrail conversationId={c.id} zone={me.tenant.timeZone} />
               <PatientClinical
                 key={`${c.id}:${c.assignedTo}:${c.status}:${chat.contact.patientId}`}
                 chat={chat}
                 me={me}
               />
-              <ConversationMacros
-                chat={chat}
-                me={me}
-                onChange={() => {
-                  refresh();
-                  refreshActivities();
-                }}
-              />
+              <ConversationMacros chat={chat} me={me} onChange={changed} />
             </div>
           </div>
           <div className="flex shrink-0 flex-col gap-2 border-b p-3 empty:hidden">
@@ -538,11 +600,6 @@ export function ChatPanel({
             className="message-list flex flex-col gap-3 p-4 md:min-h-0 md:flex-1 md:overflow-y-auto"
             onScroll={follow}
           >
-            <div className="flex items-center gap-3 text-xs text-muted-foreground">
-              <Separator className="flex-1" />
-              <span>Historial de atención</span>
-              <Separator className="flex-1" />
-            </div>
             {(messages?.length ?? 0) >= 200 && (
               <p className="text-center text-xs text-muted-foreground" role="status">
                 Se muestran los últimos 200 mensajes.
@@ -572,32 +629,55 @@ export function ChatPanel({
                   {m.sender === 'patient' && <PersonAvatar name={chat.contact.name} />}
                   <div
                     className={cn(
-                      'bubble flex max-w-4/5 min-w-0 flex-col gap-1 rounded-lg border px-3 py-2 text-sm',
+                      'bubble flex max-w-4/5 min-w-0 flex-col gap-1 rounded-lg border px-3 py-1.5 text-sm',
                       m.sender !== 'patient' && 'bg-muted',
                     )}
                   >
-                    <div className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
-                      {m.sender === 'agent' ? (
-                        <>
-                          <Sparkles className="size-3" />
-                          Agente de atención
-                        </>
-                      ) : m.sender === 'human' ? (
-                        'Equipo de recepción'
-                      ) : (
-                        chat.contact.name
-                      )}
+                    {/* R37-1: who and when share one line, so the thread shows more messages. */}
+                    <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                      <span className="flex min-w-0 items-center gap-1 font-medium">
+                        {m.sender === 'agent' ? (
+                          <>
+                            <Sparkles className="size-3" />
+                            Agente de atención
+                          </>
+                        ) : m.sender === 'human' ? (
+                          'Equipo de recepción'
+                        ) : (
+                          chat.contact.name
+                        )}
+                      </span>
+                      <span className="ml-auto flex shrink-0 items-center gap-1 pl-2">
+                        <time>{time(m.createdAt, me.tenant.timeZone)}</time>
+                        {m.sender !== 'patient' && (
+                          <span title={labels[m.status]}>
+                            {m.status === 'read' ? (
+                              <CheckCheck className="size-3" />
+                            ) : m.status === 'sent' || m.status === 'delivered' ? (
+                              <Check className="size-3" />
+                            ) : (
+                              labels[m.status]
+                            )}
+                          </span>
+                        )}
+                      </span>
                     </div>
-                    <p className="break-words whitespace-pre-wrap">{m.body}</p>
+                    {m.body && <p className="break-words whitespace-pre-wrap">{m.body}</p>}
                     {m.mediaId && (
-                      <Button asChild variant="outline" size="sm" className="self-start">
+                      <Button asChild variant="outline" size="sm" className="max-w-full self-start">
                         <a
                           href={`/api/crm/messages/${m.id}/media`}
                           target="_blank"
                           rel="noreferrer"
+                          title={m.mediaName}
                         >
-                          <Paperclip />{' '}
-                          {m.type === 'audio' ? 'Escuchar / descargar audio' : 'Abrir archivo'}
+                          <Paperclip />
+                          {/* R37-5: the file says its name, so «Guardar en el expediente» says what it saves. */}
+                          <span className="truncate">
+                            {m.type === 'audio'
+                              ? 'Escuchar / descargar audio'
+                              : m.mediaName || 'Abrir archivo'}
+                          </span>
                           <ExternalLink />
                         </a>
                       </Button>
@@ -618,20 +698,21 @@ export function ChatPanel({
                         </Button>
                       )
                     )}
-                    <div className="flex items-center justify-end gap-1 text-xs text-muted-foreground">
-                      <time>{time(m.createdAt, me.tenant.timeZone)}</time>
-                      {m.sender !== 'patient' && (
-                        <span title={labels[m.status]}>
-                          {m.status === 'read' ? (
-                            <CheckCheck className="size-3" />
-                          ) : m.status === 'sent' || m.status === 'delivered' ? (
-                            <Check className="size-3" />
-                          ) : (
-                            labels[m.status]
-                          )}
-                        </span>
+                    {/* R37-2: a text that did not go out is sent again from where it is read. */}
+                    {m.sender === 'human' &&
+                      m.status === 'failed' &&
+                      m.type === 'text' &&
+                      m.body && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="self-start"
+                          disabled={cannotSend}
+                          onClick={() => post(m.body)}
+                        >
+                          <RotateCcw /> Reintentar
+                        </Button>
                       )}
-                    </div>
                   </div>
                 </div>
               </div>
@@ -645,21 +726,46 @@ export function ChatPanel({
               <MessageSquareOff />
               <AlertTitle>
                 {blocked.code === 'window'
-                  ? 'Solo se pueden enviar plantillas aprobadas'
+                  ? 'La ventana de WhatsApp está cerrada'
                   : 'No se pueden enviar mensajes'}
               </AlertTitle>
-              <AlertDescription>{blocked.reason}</AlertDescription>
+              <AlertDescription className="flex flex-col gap-2">
+                <span>{blocked.reason}</span>
+                {/* R37-3: what can be done now that does exist; Recepción does not send templates. */}
+                {blocked.code === 'window' && (
+                  <span className="flex flex-wrap gap-2">
+                    <Button asChild variant="outline" size="sm">
+                      <a href={'tel:' + whatsAppPhone(chat.contact.phone)}>
+                        <Phone /> Llamar
+                      </a>
+                    </Button>
+                    <Button type="button" variant="outline" size="sm" onClick={() => setNote(true)}>
+                      <NotebookPen /> Nota interna
+                    </Button>
+                    {!resolved && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          workflow(
+                            {
+                              state: 'snoozed',
+                              snoozedUntil: new Date(Date.now() + 1440 * 60000).toISOString(),
+                            },
+                            'Conversación pospuesta 1 día',
+                          )
+                        }
+                      >
+                        <Clock /> Posponer 1 día
+                      </Button>
+                    )}
+                  </span>
+                )}
+              </AlertDescription>
             </Alert>
           )}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="flex items-center gap-1 text-xs text-muted-foreground">
-              <UserRound className="size-3" /> Respuesta del equipo
-            </span>
-            <Button type="button" variant="ghost" size="sm" onClick={() => setNote(true)}>
-              <FileText /> Nota interna
-            </Button>
-          </div>
-          <SavedReplies me={me} onInsert={insert} />
+          {replies && <SavedReplies me={me} onInsert={insert} />}
           {file && (
             <div className="flex flex-wrap items-center gap-2 rounded-md border p-2 text-sm">
               <Paperclip className="size-4 shrink-0 text-muted-foreground" />
@@ -679,7 +785,7 @@ export function ChatPanel({
                 type="button"
                 size="sm"
                 className="max-w-full"
-                disabled={busy || !canReply || !!blocked}
+                disabled={cannotSend}
                 aria-describedby={blocked ? blockId : undefined}
                 onClick={sendFile}
               >
@@ -691,28 +797,35 @@ export function ChatPanel({
           <Textarea
             ref={draft}
             aria-label="Mensaje al paciente"
+            aria-keyshortcuts="Control+Enter Meta+Enter"
             rows={2}
-            placeholder="Escribe un mensaje para el paciente…"
+            className="min-h-14"
+            placeholder="Escribe un mensaje para el paciente… (⌘/Ctrl+Enter envía)"
             value={body}
             onChange={(e) => setBody(e.target.value)}
+            onKeyDown={(e) => {
+              if (!sendsOnKey(e)) return;
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }}
             maxLength={4000}
             disabled={!canReply}
           />
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1">
             <Button
               asChild
               variant="ghost"
               size="icon-sm"
-              className={cn((busy || !canReply || !!blocked) && 'pointer-events-none opacity-50')}
+              className={cn(cannotSend && 'pointer-events-none opacity-50')}
             >
-              <label title="Adjuntar archivo" aria-disabled={busy || !canReply || !!blocked}>
+              <label title="Adjuntar archivo" aria-disabled={cannotSend}>
                 <Paperclip />
                 <span className="sr-only">Adjuntar archivo</span>
                 <input
                   type="file"
                   accept=".pdf,.jpg,.jpeg,.png,.ogg,.mp3,.mp4"
                   className="sr-only"
-                  disabled={busy || !canReply || !!blocked}
+                  disabled={cannotSend}
                   onChange={(e) => {
                     const chosen = e.target.files?.[0];
                     setFile(chosen ? { file: chosen, key: crypto.randomUUID() } : null);
@@ -721,7 +834,29 @@ export function ChatPanel({
                 />
               </label>
             </Button>
-            <small className="min-w-0 flex-1 text-xs text-muted-foreground">
+            <Button
+              type="button"
+              variant={replies ? 'secondary' : 'ghost'}
+              size="icon-sm"
+              title="Respuestas guardadas"
+              aria-label="Respuestas guardadas"
+              aria-pressed={replies}
+              onClick={() => setReplies(!replies)}
+            >
+              <MessageSquareText />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              title="Nota interna"
+              aria-label="Nota interna"
+              onClick={() => setNote(true)}
+            >
+              <NotebookPen />
+            </Button>
+            {/* On a phone the help takes its own line under the buttons. */}
+            <small className="order-last min-w-0 basis-full px-1 text-xs text-muted-foreground sm:order-none sm:flex-1 sm:basis-0">
               {!canReply
                 ? 'Solicita la transferencia al responsable para responder.'
                 : blocked
@@ -731,7 +866,8 @@ export function ChatPanel({
             <Button
               type="submit"
               size="sm"
-              disabled={busy || !body.trim() || !canReply || !!blocked}
+              className="ml-auto"
+              disabled={cannotSend || !body.trim()}
               aria-describedby={blocked ? blockId : undefined}
             >
               {busy ? <Spinner /> : <Send />}Enviar
@@ -776,7 +912,19 @@ export function ChatPanel({
       />
       <FormDialog
         title="Guardar en el expediente"
-        description="El archivo pasa del WhatsApp del paciente a su expediente en Hospital, a tu nombre. Recepción no guarda una copia."
+        description={
+          <>
+            {`«${record?.mediaName || 'Archivo sin nombre'}» pasa del WhatsApp del paciente a su expediente en Hospital, a tu nombre. Recepción no guarda una copia.`}
+            {record?.type === 'image' && (
+              <img
+                src={`/api/crm/messages/${record.id}/media`}
+                alt={record.mediaName || 'Imagen del paciente'}
+                className="mt-2 block max-h-40 rounded-md border"
+              />
+            )}
+          </>
+        }
+        success={`Guardado en el expediente de ${chat.contact.name}`}
         open={!!record}
         onClose={() => setRecord(null)}
         fields={[

@@ -152,10 +152,12 @@ test('MR-48 a closed window is said before typing and «Enviar» stays disabled'
   });
   await openInbox(page);
   await card(page, 'Ana Sintética').click();
+  // Ola 37 (R37-3): the notice names the closed window and offers what exists, not templates.
   await expect(
-    page.getByText('Solo se pueden enviar plantillas aprobadas', { exact: true }),
+    page.getByText('La ventana de WhatsApp está cerrada', { exact: true }),
   ).toBeVisible();
   await expect(page.getByText(reason, { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Llamar' })).toHaveAttribute('href', /^tel:\+/);
   await page.getByLabel('Mensaje al paciente').fill('Hola');
   const send = page.getByRole('button', { name: 'Enviar', exact: true });
   await expect(send).toBeDisabled();

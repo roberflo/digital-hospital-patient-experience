@@ -50,3 +50,12 @@ test('shows a contact phone as WhatsApp receives it', () => {
   assert.equal(whatsAppPhone('50370000001'), '+50370000001');
   assert.equal(whatsAppPhone('14155550100'), '+14155550100');
 });
+// R37-11 (docs/ux-ola37.md): /llamar shows and dials the number as WhatsApp writes it, never inventing a country for a short one.
+test('callNumber writes a contact number as WhatsApp does and leaves emergency and written numbers alone', async () => {
+  const { callNumber } = await import('../src/lib/format.ts');
+  assert.equal(callNumber('70001111'), '+50370001111');
+  assert.equal(callNumber('50370001111'), '+50370001111');
+  assert.equal(callNumber('+12345678'), '+12345678');
+  assert.equal(callNumber('911'), '911');
+  assert.equal(callNumber('132'), '132');
+});

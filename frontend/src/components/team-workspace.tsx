@@ -69,15 +69,18 @@ export function AssignmentControl({
     }
   }
   return (
-    <div className="assignment-bar flex flex-wrap items-center gap-x-2 gap-y-1">
-      <Label htmlFor={id} className="shrink-0">
-        <Users className="size-4 text-muted-foreground" /> Responsable
+    // R37-1: one compact group of the conversation bar; «Equipo» stays in the sidebar.
+    <div className="assignment-bar flex min-w-0 items-center gap-2">
+      <Label htmlFor={id} className="shrink-0" title="Responsable">
+        <Users className="size-4 text-muted-foreground" />
+        <span className="sr-only">Responsable</span>
       </Label>
-      <Field className="max-w-72 min-w-0 flex-1 basis-40">
+      <Field className="w-44 min-w-0">
         <NativeSelect
           id={id}
           size="sm"
           aria-label="Asignar conversación"
+          title={canEdit ? undefined : 'El responsable o un administrador puede transferirla.'}
           value={conversation.assignedTo ?? ''}
           disabled={busy || !canEdit || !data || !!error}
           onChange={(e) => assign(e.target.value)}
@@ -108,19 +111,11 @@ export function AssignmentControl({
           Asignarme
         </Button>
       )}
-      {!canEdit && (
-        <span className="text-xs text-muted-foreground">
-          El responsable o un administrador puede transferirla.
-        </span>
-      )}
       {error && (
         <span role="alert" className="text-xs text-destructive">
           No se pudo cargar el equipo.
         </span>
       )}
-      <Button asChild variant="link" size="sm" className="ml-auto">
-        <a href="/?view=team">Ver equipo ↗</a>
-      </Button>
     </div>
   );
 }
