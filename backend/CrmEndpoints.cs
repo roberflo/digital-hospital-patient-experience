@@ -33,11 +33,11 @@ public static class CrmEndpoints
         return System.Globalization.CultureInfo.InvariantCulture.CompareInfo.IndexOf(row.Name, q.Trim(), System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0 || (digits.Length >= 4 && row.Phone.Contains(digits));
     }
     /// <summary>The dashboard figures. With the hospital's agent off, its open conversations wait for the team (MR-46).</summary>
-    public static async Task<OverviewCounts> Overview(CrmDb db, TenantScope t)
+    public static async Task<OverviewCounts> Overview(CrmDb db, TenantScope t, CurrentUser u)
     {
         var agentOn = await db.Tenants.Where(x => x.Id == t.Id).Select(x => x.AgentEnabled).SingleAsync();
         var agent = await db.Conversations.CountAsync(x => x.Status == "agent" && x.State == "open");
-        return new(await db.Contacts.CountAsync(), await db.Conversations.CountAsync(x => x.State != "resolved"), await db.Conversations.CountAsync(x => x.Status == "human" && x.State == "open") + (agentOn ? 0 : agent), agentOn ? agent : 0, await db.Opportunities.CountAsync(x => x.Stage != "won" && x.Stage != "lost"), await db.Jobs.CountAsync(x => x.Status == "pending"), await db.Jobs.CountAsync(x => x.Status == "failed" || x.Status == "uncertain"));
+        return new(await db.Contacts.CountAsync(), await db.Conversations.CountAsync(x => x.State != "resolved"), await db.Conversations.CountAsync(x => x.Status == "human" && x.State == "open") + (agentOn ? 0 : agent), agentOn ? agent : 0, await db.Opportunities.CountAsync(x => x.Stage != "won" && x.Stage != "lost"), await db.Jobs.CountAsync(x => x.Status == "pending"), await db.Jobs.CountAsync(x => x.Status == "failed" || x.Status == "uncertain"), await WhatsAppEndpoints.NeedsReply(db.Conversations, db, u.Subject, agentOn).CountAsync());
     }
     public static void MapCrm(this WebApplication app)
     {
@@ -170,7 +170,7 @@ public static class CrmEndpoints
     static void SetContact(Contact row, ContactInput b, IConfiguration c, bool phone = true) { row.Name = Rules.Required(b.Name); if (phone) { row.Phone = Rules.ContactPhone(b.Phone); row.PhoneHash = Rules.PhoneHash(row.Phone, c["PHONE_HASH_KEY"]!); } row.Email = b.Email ?? ""; row.Tags = b.Tags ?? ""; if (row.Email.Length > 320 || row.Tags.Length > 500) throw new ArgumentException("Campo demasiado largo"); }
     static void ValidateStage(string stage) { if (stage is not ("new" or "contacted" or "scheduled" or "won" or "lost")) throw new ArgumentException("Etapa inválida"); }
 }
-public record OverviewCounts(int Contacts, int Conversations, int Human, int Agent, int Opportunities, int Pending, int Failed);
+public record OverviewCounts(int Contacts, int Conversations, int Human, int Agent, int Opportunities, int Pending, int Failed, int NeedsReply);
 public record ContactInput(string Name, string Phone, string? Email, string? Tags);
 public record OpportunityInput(string Title, Guid ContactId, decimal Value, string Stage, Guid? ConversationId=null);
 public record StageInput(string Stage);

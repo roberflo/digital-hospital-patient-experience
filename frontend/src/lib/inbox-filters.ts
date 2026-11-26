@@ -44,3 +44,6 @@ export const modeFromUrl = (search: string) => {
   const mode = new URLSearchParams(search).get('status');
   return mode === 'human' || mode === 'agent' ? mode : null;
 };
+/** RB-2: «Necesitan respuesta», read from the inbox address (`/?view=inbox&needsReply=true`). */
+export const needsReplyFromUrl = (search: string) =>
+  new URLSearchParams(search).get('needsReply') === 'true';

@@ -34,7 +34,13 @@ import { Label } from './ui/label';
 import { NativeSelect, NativeSelectOption } from './ui/native-select';
 import { api, fetcher, type Me, type Chat, type Channel } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { defaultInboxFilters, filtersActive, inboxQuery, modeFromUrl } from '@/lib/inbox-filters';
+import {
+  defaultInboxFilters,
+  filtersActive,
+  inboxQuery,
+  modeFromUrl,
+  needsReplyFromUrl,
+} from '@/lib/inbox-filters';
 import { ConfirmAction } from './confirm-action';
 import { SavedInboxViews } from './inbox-productivity';
 import { managesTeam, memberLabel, type Workload } from './team-workspace';
@@ -135,6 +141,16 @@ export function InboxView({
     url.searchParams.delete('status');
     history.replaceState(null, '', url.pathname + url.search);
   }, [filter]);
+  // RB-2: «Necesitan respuesta», filtered and ordered by the server; not part of a saved view.
+  const [needsReply, setNeedsReply] = useState(
+    () => typeof location !== 'undefined' && needsReplyFromUrl(location.search),
+  );
+  useEffect(() => {
+    const url = new URL(location.href);
+    if (needsReply || !url.searchParams.has('needsReply')) return;
+    url.searchParams.delete('needsReply');
+    history.replaceState(null, '', url.pathname + url.search);
+  }, [needsReply]);
   const [moreFilters, setMoreFilters] = useState(false);
   const [page, setPage] = useState(1);
   const { data: channels } = useSWR<Channel[]>('/channels', fetcher);
@@ -146,10 +162,10 @@ export function InboxView({
     setChannelId(own.id);
     setMoreFilters(true); // the filter shows where it is cleared: «Todos los canales»
   }, [channels, me.subject]);
-  useEffect(() => setPage(1), [state, assignment, channelId, priority, label, filter]);
+  useEffect(() => setPage(1), [state, assignment, channelId, priority, label, filter, needsReply]);
   useEffect(
     () => setChecked({}),
-    [state, assignment, channelId, priority, label, filter, page, search],
+    [state, assignment, channelId, priority, label, filter, needsReply, page, search],
   );
   // MR-53: the search runs on the server, once the person pauses typing.
   const [q, setQ] = useState('');
@@ -160,6 +176,7 @@ export function InboxView({
   useEffect(() => setPage(1), [q]);
   const filters = { state, assignment, channelId, priority, label, mode: filter };
   const query = inboxQuery(filters, page);
+  if (needsReply) query.set('needsReply', 'true');
   if (q) query.set('q', q);
   if (linkedConversation) query.set('conversationId', linkedConversation);
   if (linkedPhone) query.set('phone', linkedPhone);
@@ -196,6 +213,7 @@ export function InboxView({
     setPriority('');
     setLabel('');
     setFilter(defaultInboxFilters.mode);
+    setNeedsReply(false);
     onSearch('');
   }
   // While that read is on its way the chat keeps what it last showed, instead of closing and reopening.
@@ -309,6 +327,7 @@ export function InboxView({
                 setPriority(f.priority);
                 setLabel(f.label);
                 setFilter(f.mode);
+                setNeedsReply(false);
                 setPage(1);
                 select(null);
                 // MR-57: filters a view applies are shown, not hidden behind «Más filtros».
@@ -366,20 +385,30 @@ export function InboxView({
                   </Button>
                 ))}
               </ButtonGroup>
-              <CollapsibleTrigger asChild>
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
-                  variant={moreFilters ? 'secondary' : 'ghost'}
+                  variant={needsReply ? 'secondary' : 'outline'}
                   size="sm"
-                  className="self-start"
-                  aria-label={
-                    hiddenFilters ? `Más filtros, ${hiddenFilters} aplicados` : 'Más filtros'
-                  }
+                  aria-pressed={needsReply}
+                  title="Pacientes que esperan respuesta, quien más espera primero"
+                  onClick={() => setNeedsReply(!needsReply)}
                 >
-                  <ListFilter />
-                  Más filtros
-                  {!!hiddenFilters && <Badge variant="secondary">{hiddenFilters}</Badge>}
+                  Necesitan respuesta
                 </Button>
-              </CollapsibleTrigger>
+                <CollapsibleTrigger asChild>
+                  <Button
+                    variant={moreFilters ? 'secondary' : 'ghost'}
+                    size="sm"
+                    aria-label={
+                      hiddenFilters ? `Más filtros, ${hiddenFilters} aplicados` : 'Más filtros'
+                    }
+                  >
+                    <ListFilter />
+                    Más filtros
+                    {!!hiddenFilters && <Badge variant="secondary">{hiddenFilters}</Badge>}
+                  </Button>
+                </CollapsibleTrigger>
+              </div>
               <CollapsibleContent className="grid grid-cols-2 gap-2 *:w-full *:min-w-0">
                 <NativeSelect
                   aria-label="Filtrar por canal"
@@ -512,7 +541,7 @@ export function InboxView({
               </Empty>
             ) : !chats ? (
               <Loading />
-            ) : !filtered?.length && filtersActive(filters, search) ? (
+            ) : !filtered?.length && (needsReply || filtersActive(filters, search)) ? (
               <Empty>
                 <EmptyHeader>
                   <EmptyMedia variant="icon">

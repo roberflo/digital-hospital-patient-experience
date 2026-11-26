@@ -26,7 +26,7 @@ public sealed class InboxListTests : IAsyncLifetime
 
         Assert.Empty(await List(status: "agent"));
         Assert.Equal(h.Conversation.Id, Assert.Single(await List(status: "human")).Conversation.Id);
-        var overview = await CrmEndpoints.Overview(h.Db, h.Scope);
+        var overview = await CrmEndpoints.Overview(h.Db, h.Scope, Staff);
         Assert.Equal((1, 0), (overview.Human, overview.Agent));
         Assert.Equal("agent", (await h.Fresh()).Status); // shown differently, never rewritten (F-1)
     }
@@ -36,7 +36,7 @@ public sealed class InboxListTests : IAsyncLifetime
     {
         Assert.Equal(h.Conversation.Id, Assert.Single(await List(status: "agent")).Conversation.Id);
         Assert.Empty(await List(status: "human"));
-        var overview = await CrmEndpoints.Overview(h.Db, h.Scope);
+        var overview = await CrmEndpoints.Overview(h.Db, h.Scope, Staff);
         Assert.Equal((0, 1), (overview.Human, overview.Agent));
     }
 
@@ -141,5 +141,63 @@ public sealed class InboxListTests : IAsyncLifetime
 
         var first = (await List()).First();
         Assert.Equal((h.Conversation.Id, 2), (first.Conversation.Id, first.UnreadCount)); // the message the harness left and the recovered one
+    }
+
+    // RB-2 (docs/backend-ola37.md): «Necesitan respuesta», filtered and ordered by the server for the person asking.
+    Task<List<InboxRow>> NeedsReply(int? page = null) =>
+        WhatsAppEndpoints.List(h.Db, h.Scope, Staff, new ConfigurationBuilder().Build(), Service(), null, null, null, null, "all", null, null, null, null, null, null, page, needsReply: true);
+    /// <summary>A conversation of its own contact, with messages (sender, minutes ago, status) and, if read, staff-1's read at now.</summary>
+    async Task<Conversation> Case(string name, string status = "human", string state = "open", bool read = false, bool history = false, params (string Sender, int Ago, string Status)[] messages)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var contact = new Contact { TenantId = h.Scope.Id, Name = name, Phone = "5037" + Random.Shared.Next(1000000, 9999999), PhoneHash = Guid.NewGuid().ToString() };
+        var c = new Conversation { TenantId = h.Scope.Id, ChannelId = h.Conversation.ChannelId, ContactId = contact.Id, Status = status, State = state, SnoozedUntil = state == "snoozed" ? now.AddDays(1) : null, UpdatedAt = now };
+        h.Db.AddRange(contact, c);
+        foreach (var (sender, ago, st) in messages)
+            h.Db.Add(new Message { TenantId = h.Scope.Id, ConversationId = c.Id, Sender = sender, Body = "Sintético", Status = st, IsHistory = history, ExternalId = "m-" + Guid.NewGuid(), CreatedAt = now.AddMinutes(-ago), ReceivedAt = now.AddMinutes(-ago) });
+        if (read) h.Db.Add(new ConversationRead { TenantId = h.Scope.Id, ConversationId = c.Id, Subject = Staff.Subject, LastReadAt = now });
+        await h.Db.SaveChangesAsync(); return c;
+    }
+    [Fact]
+    public async Task RB2_needs_reply_follows_the_rule()
+    {
+        // The harness conversation: the agent attends, the patient wrote, nobody answered, staff-1 has not read it → yes.
+        var people = await Case("personas sin respuesta", read: true, messages: [("patient", 5, "received")]);
+        await Case("personas respondida", read: true, messages: [("patient", 5, "received"), ("human", 2, "sent")]);
+        var again = await Case("respondida y vuelve a escribir", read: true, messages: [("human", 5, "sent"), ("patient", 2, "received")]);
+        var failed = await Case("respuesta fallida", read: true, messages: [("patient", 5, "received"), ("human", 2, "failed")]);
+        var agentRead = await Case("agente leída", status: "agent", read: true, messages: [("patient", 5, "received")]);
+        var agentAnswered = await Case("agente respondida", status: "agent", messages: [("patient", 5, "received"), ("agent", 4, "sent")]);
+        await Case("resuelta", state: "resolved", messages: [("patient", 5, "received")]);
+        await Case("pospuesta", state: "snoozed", messages: [("patient", 5, "received")]);
+        await Case("cerrada", status: "closed", messages: [("patient", 5, "received")]);
+        await Case("sólo historial", history: true, messages: [("patient", 5, "received")]);
+
+        Assert.Equal(new[] { h.Conversation.Id, people.Id, again.Id, failed.Id }.Order(), (await NeedsReply()).Select(r => r.Conversation.Id).Order());
+
+        // With the hospital's agent off nobody else answers: what it wrote does not count and people attend it (MR-46).
+        await AgentEnabled(false);
+        Assert.Equal(new[] { h.Conversation.Id, people.Id, again.Id, failed.Id, agentRead.Id, agentAnswered.Id }.Order(), (await NeedsReply()).Select(r => r.Conversation.Id).Order());
+    }
+    [Fact]
+    public async Task RB2_longest_waiting_first_and_filtered_before_paging()
+    {
+        h.Conversation.State = "resolved"; await h.Db.SaveChangesAsync();
+        var ten = await Case("espera 10 min", messages: [("patient", 10, "received")]);
+        var thirty = await Case("espera 30 min", messages: [("patient", 30, "received"), ("patient", 1, "received")]);
+        for (var i = 0; i < 100; i++) await Case("no espera " + i, read: true, messages: [("patient", 60, "received"), ("human", 50, "sent")]);
+        // The ones that do not wait are the most recently updated: unfiltered, the two would fall off page 1.
+        await h.Db.Conversations.Where(x => x.Id == ten.Id || x.Id == thirty.Id).ExecuteUpdateAsync(x => x.SetProperty(c => c.UpdatedAt, DateTimeOffset.UtcNow.AddDays(-1)));
+
+        Assert.Equal([thirty.Id, ten.Id], (await NeedsReply()).Select(r => r.Conversation.Id));
+    }
+    [Fact]
+    public async Task RB2_overview_counts_what_the_filter_lists()
+    {
+        await Case("personas sin respuesta", messages: [("patient", 5, "received")]);
+        await Case("personas respondida", read: true, messages: [("patient", 5, "received"), ("human", 2, "sent")]);
+
+        Assert.Equal(2, (await NeedsReply()).Count);
+        Assert.Equal(2, (await CrmEndpoints.Overview(h.Db, h.Scope, Staff)).NeedsReply);
     }
 }

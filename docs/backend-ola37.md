@@ -128,3 +128,40 @@ Verde (`InboxSendTests|InboxWorkflowTests|MessageRecoveryTests`):
 ```
 Passed!  - Failed:     0, Passed:    45, Skipped:     0, Total:    45
 ```
+
+### RB-2
+
+Rojo backend (`InboxListTests`, con `needsReply` y `OverviewCounts.NeedsReply` ya declarados pero
+sin regla: el rojo es el filtro, no la compilación):
+
+```
+Failed InboxListTests.RB2_needs_reply_follows_the_rule
+   Assert.Equal() Failure: Collections differ
+Expected: [92a501be-…, 9c51d3b2-…, 9edc1a36-…, aa57df36-…]
+Actual:   [279f4ffa-…, 30e88cef-…, 4242dd55-…, 61d4aedf-…, 76ec4fec-…, ···]
+Failed InboxListTests.RB2_overview_counts_what_the_filter_lists
+   Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   3
+Failed InboxListTests.RB2_longest_waiting_first_and_filtered_before_paging
+Expected: [39058b88-…, 62b4e004-…]
+Actual:   ListSelectIterator<InboxRow, Guid> [baf7f2e0-…, 765ebbb1-…, 47039040-…, ···]
+Failed!  - Failed:     3, Passed:    14, Skipped:     0, Total:    17
+```
+
+Rojo web (`npm run test:ui`):
+
+```
+✖ RB_2_waiting_for_the_team_opens_needs_reply
+  + '/?view=inbox&status=human'
+  - '/?view=inbox&needsReply=true'
+✖ RB_2_the_inbox_opened_with_needs_reply_starts_filtered
+  AssertionError: The input did not match the regular expression /<button[^>]*aria-pressed="true"[^>]*>Necesitan respuesta</
+```
+
+`needsReplyFromUrl` (`server-tests`) se escribió con la función: verde desde el principio, queda como
+regresión.
+
+Verde: `InboxListTests|SecurityTests|PlatformOwnerTests` →
+`Passed!  - Failed:     0, Passed:   167, Skipped:     0, Total:   167`; `test:ui` 38/38,
+`test:server` 51/51.

@@ -102,10 +102,15 @@ test('R37_6_a_failed_read_without_data_is_an_error_not_a_spinner', () => {
   assert.equal(listStatus([], new Error('x')), 'ready', 'con datos, el error no los oculta');
 });
 
-test('R37_7_waiting_for_the_team_opens_the_inbox_filtered_by_people', () => {
-  const html = renderToStaticMarkup(h(DashboardView, { stats: { human: 2 }, onNavigate() {} }));
-  const card = /<a[^>]*href="([^"]*)"(?:(?!<\/a>).)*Esperando a tu equipo/.exec(html);
-  assert.equal(card?.[1].replaceAll('&amp;', '&'), '/?view=inbox&status=human');
+// RB-2e (docs/backend-ola37.md) amends R37-7: the card counts and opens who needs a reply, not who a person attends.
+test('RB_2_waiting_for_the_team_opens_needs_reply', () => {
+  const html = renderToStaticMarkup(
+    h(DashboardView, { stats: { human: 2, needsReply: 5 }, onNavigate() {} }),
+  );
+  const card =
+    /<a[^>]*href="([^"]*)"((?:(?!<\/a>).)*Esperando a tu equipo(?:(?!<\/a>).)*)<\/a>/.exec(html);
+  assert.equal(card?.[1].replaceAll('&amp;', '&'), '/?view=inbox&needsReply=true');
+  assert.match(card?.[2] ?? '', />5</, 'la cifra es needsReply');
 });
 
 test('R37_8_the_chat_header_resolves_and_a_resolved_one_does_not_offer_it', () => {
@@ -245,7 +250,8 @@ function inbox({ error, search = '' }: { error?: Error; search?: string } = {}) 
   try {
     const key =
       '/conversations?assignment=all&page=1&state=open' +
-      (search.includes('status=human') ? '&status=human' : '');
+      (search.includes('status=human') ? '&status=human' : '') +
+      (search.includes('needsReply=true') ? '&needsReply=true' : '');
     const cache = new Map<string, unknown>(error ? [[key, { error }]] : []);
     return renderToStaticMarkup(
       h(
@@ -267,6 +273,13 @@ test('M_4_R37_6_the_inbox_with_a_failed_read_shows_the_error_with_retry', () => 
 test('M_4_R37_7_the_inbox_opened_with_status_human_starts_on_people', () => {
   const html = inbox({ search: '?view=inbox&status=human' });
   assert.match(html, /<button[^>]*aria-pressed="true"[^>]*>Personas</);
+});
+test('RB_2_the_inbox_opened_with_needs_reply_starts_filtered', () => {
+  assert.match(
+    inbox({ search: '?view=inbox&needsReply=true' }),
+    /<button[^>]*aria-pressed="true"[^>]*>Necesitan respuesta</,
+  );
+  assert.match(inbox(), /<button[^>]*aria-pressed="false"[^>]*>Necesitan respuesta</);
 });
 test('NIT_2_the_offline_live_region_is_always_there', () => {
   assert.match(

@@ -618,18 +618,19 @@ test('R37-4 «Nueva cita» in the conversation opens the Agenda form with that c
   expect(new URL(page.url()).searchParams.get('view')).toBe('inbox');
 });
 
-test('R37-7 «Esperando a tu equipo» opens the inbox on people, and a manual change drops status=', async ({
+// RB-2e (docs/backend-ola37.md) amends R37-7: the card opens «Necesitan respuesta», which the server filters.
+test('RB-2 «Esperando a tu equipo» opens «Necesitan respuesta», and turning it off drops needsReply=', async ({
   page,
 }) => {
   const seen = await serveInbox(page, () => [chat('Ana Sintética')]);
   await login(page);
   await page.goto('/');
   await page.getByRole('link', { name: /Esperando a tu equipo/ }).click();
-  await expect(page.getByRole('button', { name: 'Personas', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  await expect.poll(() => new URL(seen.at(-1)!.url()).searchParams.get('status')).toBe('human');
-  await page.getByRole('button', { name: 'Todas', exact: true }).click();
-  await expect.poll(() => new URL(page.url()).searchParams.has('status')).toBe(false);
+  const toggle = page.getByRole('button', { name: 'Necesitan respuesta', exact: true });
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => new URL(seen.at(-1)!.url()).searchParams.get('needsReply')).toBe('true');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(() => new URL(page.url()).searchParams.has('needsReply')).toBe(false);
+  await expect.poll(() => new URL(seen.at(-1)!.url()).searchParams.has('needsReply')).toBe(false);
 });

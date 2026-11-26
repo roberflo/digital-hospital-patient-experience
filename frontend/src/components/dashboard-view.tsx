@@ -45,11 +45,11 @@ export function DashboardView({
     {
       icon: UserRound,
       label: 'Esperando a tu equipo',
-      value: stats?.human,
-      detail: 'Atención personal',
+      value: stats?.needsReply,
+      detail: 'Pacientes que esperan respuesta',
       view: 'inbox',
-      // R37-7: the figure counts open conversations a person attends; the inbox opens on exactly those.
-      query: 'status=human',
+      // RB-2e (amends R37-7): the figure is the server's «Necesitan respuesta» for this person; the inbox opens on exactly those.
+      query: 'needsReply=true',
     },
     {
       icon: Sparkles,

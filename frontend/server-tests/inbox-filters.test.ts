@@ -53,3 +53,10 @@ test('the inbox reads status= from its address and ignores anything else', async
   assert.equal(modeFromUrl('?view=inbox&status=resolved'), null);
   assert.equal(modeFromUrl('?view=inbox'), null);
 });
+// RB-2 (docs/backend-ola37.md): «Necesitan respuesta» comes from the address only as needsReply=true.
+test('the inbox reads needsReply= from its address', async () => {
+  const { needsReplyFromUrl } = await import('../src/lib/inbox-filters.ts');
+  assert.equal(needsReplyFromUrl('?view=inbox&needsReply=true'), true);
+  assert.equal(needsReplyFromUrl('?view=inbox&needsReply=1'), false);
+  assert.equal(needsReplyFromUrl('?view=inbox'), false);
+});
