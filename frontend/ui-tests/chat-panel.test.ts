@@ -3,7 +3,14 @@ import assert from 'node:assert/strict';
 import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SWRConfig } from 'swr';
-import { AgentTrail, ChatPanel, TrailSteps, trailKey } from '../src/components/chat-panel.tsx';
+import {
+  AgentTrail,
+  ChatPanel,
+  TrailSteps,
+  jumpBehavior,
+  messageAnchor,
+  trailKey,
+} from '../src/components/chat-panel.tsx';
 
 // RXE-C1/C2/C4 on the real inbox bubble: the action is where the person reads the message, and only there.
 const LABEL = 'Guardar en el expediente';
@@ -211,4 +218,26 @@ test('AT_10_the_trail_loading_spinner_does_not_animate_with_reduced_motion', () 
   );
   assert.match(html, /aria-label="Cargando"/);
   assert.match(html, /motion-reduce:animate-none/);
+});
+
+// RB-3 (docs/backend-ola37.md): a step that belongs to a message leads to it; one without, offers nothing.
+test('RB_3_a_step_with_a_message_offers_ver_mensaje', () => {
+  const html = trail(
+    [
+      step({ id: 's-1', kind: 'response', body: 'Respuesta al paciente', messageId: 'm-7' }),
+      step({ id: 's-2', kind: 'note', body: 'Nota sin mensaje' }),
+    ],
+    { onMessage() {} },
+  );
+  assert.equal(html.match(/>Ver mensaje</g)?.length, 1);
+  assert.ok(!html.includes('m-7'), 'el id no se pinta');
+});
+test('RB_3_each_bubble_is_an_anchor', () => {
+  const html = render({ type: 'text' });
+  assert.equal(messageAnchor('m-1'), 'mensaje-m-1');
+  assert.match(html, /id="mensaje-m-1"[^>]*tabindex="-1"|tabindex="-1"[^>]*id="mensaje-m-1"/);
+});
+test('RB_3_reduced_motion_jumps_without_animation', () => {
+  assert.equal(jumpBehavior(true), 'auto');
+  assert.equal(jumpBehavior(false), 'smooth');
 });

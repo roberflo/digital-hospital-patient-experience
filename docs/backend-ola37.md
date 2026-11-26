@@ -55,7 +55,7 @@ Ninguno necesita migración, expone PHI nueva ni cambia permisos: los tres se im
 | RB-2c | `/overview` publica `needsReply`: el mismo número que la lista filtrada para esa persona. | `RB2_overview_counts_what_the_filter_lists`, por `CrmEndpoints.Overview`. |
 | RB-2d | En la bandeja, «Necesitan respuesta» es un conmutador (`aria-pressed`) que manda `needsReply=true`; la dirección `?view=inbox&needsReply=true` lo abre encendido y apagarlo lo quita de la dirección. | `server-tests/inbox-filters.test.ts` (`needsReplyFromUrl`); `ui-tests/ola37.test.ts` `RB_2_the_inbox_opened_with_needs_reply_starts_filtered`; e2e `tests/inbox-ux.spec.ts` RB-2 (**no corrida**). |
 | RB-2e | La tarjeta «Esperando a tu equipo» muestra `overview.needsReply` y abre `/?view=inbox&needsReply=true` (enmienda R37-7, que abría `status=human`). La insignia de la barra lateral sigue con `human`. | `ui-tests/ola37.test.ts` `RB_2_waiting_for_the_team_opens_needs_reply` (sustituye a `R37_7_…`); e2e RB-2. |
-| RB-3 | Cada paso del feed lleva `messageId` cuando su `Activity` lo tiene, y nada más del mensaje. | `backend.Tests/AgentTraceTests.cs` `RB3_a_step_publishes_the_message_it_belongs_to`, por `ActivityFeed.Read`: el paso `response` que deja `ConversationService.Send` publica el id de ese mensaje; una nota sin mensaje publica `null`. |
+| RB-3 | Cada paso del feed lleva `messageId` cuando su `Activity` lo tiene, y nada más del mensaje. | `backend.Tests/AgentTraceTests.cs` `RB3_a_step_publishes_the_message_it_belongs_to`, por `ActivityFeed.Read`: un paso `response` con el `MessageId` que guarda `ConversationService.Send` (`ConversationService.cs:21`) publica ese id; una nota sin mensaje publica `null`; el texto del mensaje no aparece en la respuesta. |
 | RB-3b | En el rastro, un paso con `messageId` ofrece «Ver mensaje»: lleva el hilo a esa burbuja (`scrollIntoView`, `block: 'center'`; `behavior: 'auto'` con `prefers-reduced-motion: reduce`, `'smooth'` si no), le da el foco (`tabIndex=-1`) y la resalta 2 s. Bajo 1280 px (hoja modal) cierra la hoja primero. Si la burbuja no está entre los mensajes cargados o visibles, lo dice en un aviso. | `ui-tests/chat-panel.test.ts`: `RB_3_a_step_with_a_message_offers_ver_mensaje`, `RB_3_each_bubble_is_an_anchor`, `RB_3_reduced_motion_jumps_without_animation` (función pura `jumpBehavior`); e2e `tests/inbox-ux.spec.ts` RB-3 (**no corrida**). |
 
 ### Rojos (TDD)
@@ -165,3 +165,38 @@ regresión.
 Verde: `InboxListTests|SecurityTests|PlatformOwnerTests` →
 `Passed!  - Failed:     0, Passed:   167, Skipped:     0, Total:   167`; `test:ui` 38/38,
 `test:server` 51/51.
+
+### RB-3
+
+Rojo backend (`AgentTraceTests.RB3`, con `ActivityFeedItem.MessageId` declarado y publicado como
+`null`):
+
+```
+Failed AgentTraceTests.RB3_a_step_publishes_the_message_it_belongs_to
+   Assert.Equal() Failure: Values differ
+Expected: 0a22083e-4e86-4ca5-bd93-b03cea153d6f
+Actual:   null
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1
+```
+
+Rojo web (`npm run test:ui`, con `messageAnchor`/`jumpBehavior` exportadas como esbozo para que el
+rojo fuera de aserción y no de importación —el primer intento falló con «does not provide an export
+named 'jumpBehavior'», que no cuenta—):
+
+```
+✖ RB_3_a_step_with_a_message_offers_ver_mensaje   undefined !== 1
+✖ RB_3_each_bubble_is_an_anchor                   + 'm-1'  - 'mensaje-m-1'
+✖ RB_3_reduced_motion_jumps_without_animation     'smooth' !== 'auto'
+```
+
+Verde: suite completa de backend (abajo); `test:ui` 41/41.
+
+## Gates (2026-11-26, rama `be/ola37-recepcion`)
+
+| Gate | Resultado |
+|---|---|
+| Backend completo (`scripts/test-backend.sh`, PostgreSQL temporal) | `Passed!  - Failed:     0, Passed:  1648, Skipped:     0, Total:  1648` |
+| `npm run typecheck` · `npm run lint` | limpios |
+| `npm run test:server` | 51/51 |
+| `npm run test:ui` | 41/41 |
+| e2e `tests/inbox-ux.spec.ts` RB-2 y RB-3 | **no corridos**: el stack en ejecución tiene el backend anterior |

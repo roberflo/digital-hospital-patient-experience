@@ -108,6 +108,13 @@ export function AgentTrail({
   modal?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  // RB-3: a modal sheet covers the thread, so «Ver mensaje» closes it and jumps once it has closed.
+  const jumping = useRef<string | null>(null);
+  const onMessage = (id: string) => {
+    if (!modal) return showMessage(id);
+    jumping.current = id;
+    setOpen(false);
+  };
   // Tercera revisión M-4: crossing 1280 px with the trail open closes it, so a sheet that turns modal
   // never takes the focus from the composer mid-word.
   useEffect(() => setOpen(false), [modal]);
@@ -136,6 +143,12 @@ export function AgentTrail({
         onInteractOutside={keepFocus}
         // Revisión M-c: closing (Escape) while writing in the composer leaves the focus there.
         onCloseAutoFocus={(e) => {
+          if (jumping.current) {
+            e.preventDefault();
+            showMessage(jumping.current);
+            jumping.current = null;
+            return;
+          }
           if (!modal && document.activeElement && document.activeElement !== document.body)
             e.preventDefault();
         }}
@@ -144,14 +157,22 @@ export function AgentTrail({
           <SheetTitle>Qué hizo el agente aquí</SheetTitle>
         </SheetHeader>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-          <TrailSteps conversationId={conversationId} zone={zone} />
+          <TrailSteps conversationId={conversationId} zone={zone} onMessage={onMessage} />
         </div>
       </SheetContent>
     </Sheet>
   );
 }
 /** The trail's steps; mounted only while its sheet is open, so a closed trail reads nothing. */
-export function TrailSteps({ conversationId, zone }: { conversationId: string; zone: string }) {
+export function TrailSteps({
+  conversationId,
+  zone,
+  onMessage,
+}: {
+  conversationId: string;
+  zone: string;
+  onMessage?: (id: string) => void;
+}) {
   const [page, setPage] = useState(1);
   const { data, error, isValidating, mutate } = useSWR<Feed>(
     trailKey(true, conversationId, page),
@@ -195,7 +216,7 @@ export function TrailSteps({ conversationId, zone }: { conversationId: string; z
             })}
           </h4>
           {events.map((event) => (
-            <EventCard key={event.id} event={event} zone={zone} />
+            <EventCard key={event.id} event={event} zone={zone} onMessage={onMessage} />
           ))}
         </section>
       ))}
@@ -224,6 +245,25 @@ export function TrailSteps({ conversationId, zone }: { conversationId: string; z
       )}
     </div>
   );
+}
+/** RB-3: the id of a message's bubble in the thread, what «Ver mensaje» leads to. */
+export const messageAnchor = (id: string) => 'mensaje-' + id;
+/** RB-3: with reduced motion the thread jumps instead of scrolling smoothly. */
+export const jumpBehavior = (reduced: boolean): ScrollBehavior => (reduced ? 'auto' : 'smooth');
+/** RB-3: brings a bubble into view, gives it the focus and highlights it for 2 s; says so when it is not in the thread. */
+export function showMessage(id: string) {
+  const el = document.getElementById(messageAnchor(id));
+  if (!el) {
+    toast.info('Ese mensaje no está entre los que se muestran en el hilo.');
+    return;
+  }
+  el.scrollIntoView({
+    block: 'center',
+    behavior: jumpBehavior(matchMedia('(prefers-reduced-motion: reduce)').matches),
+  });
+  el.focus({ preventScroll: true });
+  el.dataset.highlight = '';
+  setTimeout(() => delete el.dataset.highlight, 2000);
 }
 /** R37-2: a draft is emptied only once its message went out; anything else keeps it to send again. */
 export const draftAfterSend = (body: string, status: string) => (status === 'sent' ? '' : body);
@@ -712,8 +752,10 @@ export function ChatPanel({
                 >
                   {m.sender === 'patient' && <PersonAvatar name={chat.contact.name} />}
                   <div
+                    id={messageAnchor(m.id)}
+                    tabIndex={-1}
                     className={cn(
-                      'bubble flex max-w-4/5 min-w-0 flex-col gap-1 rounded-lg border px-3 py-1.5 text-sm',
+                      'bubble flex max-w-4/5 min-w-0 flex-col gap-1 rounded-lg border px-3 py-1.5 text-sm outline-none data-highlight:ring-2 data-highlight:ring-ring motion-safe:transition-shadow',
                       m.sender !== 'patient' && 'bg-muted',
                     )}
                   >

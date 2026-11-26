@@ -634,3 +634,41 @@ test('RB-2 «Esperando a tu equipo» opens «Necesitan respuesta», and turning 
   await expect.poll(() => new URL(page.url()).searchParams.has('needsReply')).toBe(false);
   await expect.poll(() => new URL(seen.at(-1)!.url()).searchParams.has('needsReply')).toBe(false);
 });
+// RB-3 (docs/backend-ola37.md): «Ver mensaje» in a step of the trail leads to that bubble and gives it the focus.
+test("RB-3 «Ver mensaje» brings the step's bubble into view with the focus", async ({ page }) => {
+  const row = chat('Ana Sintética', { status: 'agent' });
+  const messageId = crypto.randomUUID();
+  const messages = Array.from({ length: 30 }, (_, i) => ({
+    id: i === 0 ? messageId : crypto.randomUUID(),
+    sender: i === 0 ? 'agent' : 'patient',
+    body: i === 0 ? 'Le comparto los horarios de mañana.' : `Mensaje sintético ${i}`,
+    type: 'text',
+    status: i === 0 ? 'sent' : 'received',
+    createdAt: new Date(Date.UTC(2026, 9, 25, 15, i)).toISOString(),
+    receivedAt: new Date(Date.UTC(2026, 9, 25, 15, i)).toISOString(),
+  }));
+  await serveTrail(page, () =>
+    feedPage([
+      {
+        ...trailStep(1),
+        kind: 'response',
+        category: 'response',
+        body: 'Respuesta al paciente por WhatsApp.',
+        deliveryStatus: 'sent',
+        messageId,
+      },
+    ]),
+  );
+  await serveInbox(page, () => [row]);
+  await page.route('**/api/crm/conversations/*/messages', (route) =>
+    route.request().method() === 'GET' ? route.fulfill({ json: messages }) : route.fallback(),
+  );
+  await openInbox(page);
+  await card(page, row.contact.name).click();
+  await trailButton(page).click();
+  await page.getByRole('button', { name: 'Ver mensaje' }).click();
+  const bubble = page.locator(`[id="mensaje-${messageId}"]`);
+  await expect(bubble).toBeFocused();
+  await expect(bubble).toBeInViewport();
+  await expect(bubble).toHaveAttribute('data-highlight', '');
+});

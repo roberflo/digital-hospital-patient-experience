@@ -161,4 +161,21 @@ public sealed class AgentTraceTests : IAsyncLifetime
 
         Assert.Equal(before, await Marks());
     }
+
+    /// <summary>RB-3 (docs/backend-ola37.md): a step that belongs to a message (the response ConversationService.Send records) publishes that
+    /// message's id, and nothing else of it; a step without one publishes null.</summary>
+    [Fact]
+    public async Task RB3_a_step_publishes_the_message_it_belongs_to()
+    {
+        var reply = await h.Say("agent", "Le comparto los horarios.");
+        h.Db.Activities.Add(new Activity { TenantId = h.Scope.Id, ConversationId = h.Conversation.Id, ContactId = h.Contact.Id, MessageId = reply.Id, Kind = "response", Actor = "Agente", ActorRole = "agent_ai", Body = "Respuesta al paciente por WhatsApp." });
+        h.Db.Activities.Add(new Activity { TenantId = h.Scope.Id, ConversationId = h.Conversation.Id, ContactId = h.Contact.Id, Kind = "note", Actor = "Recepción", ActorRole = "agent", Body = "Nota sintética" });
+        await h.Db.SaveChangesAsync();
+
+        var items = (await Feed(h.Db, h.Scope, h.Conversation.Id)).Items;
+
+        Assert.Equal(reply.Id, items.Single(i => i.Kind == "response").MessageId);
+        Assert.Null(items.Single(i => i.Kind == "note").MessageId);
+        Assert.DoesNotContain("Le comparto", JsonSerializer.Serialize(items));
+    }
 }

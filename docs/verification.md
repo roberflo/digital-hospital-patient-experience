@@ -7,6 +7,8 @@ Fecha de desarrollo: 2026-10-02 (America/El_Salvador); las filas con otra fecha 
 | Build API | pasó | `docker compose build recepcion-api`, publicación Release .NET 10 |
 | Build frontend | pasó | `docker compose build web`, Next standalone + TypeScript |
 | Backend (2026-10-25) | 1459/1459 pasaron: `Passed!  - Failed:     0, Passed:  1459, Skipped:     0, Total:  1459` | `scripts/test-backend.sh` completo sobre `origin/main` `455da3f`, PostgreSQL temporal |
+| Backend (2026-11-26, ola 37 backend) | 1648/1648 pasaron: `Passed!  - Failed:     0, Passed:  1648, Skipped:     0, Total:  1648` | `scripts/test-backend.sh` completo en `be/ola37-recepcion` (RB-1…RB-3, `docs/backend-ola37.md`), PostgreSQL temporal |
+| Frontend (2026-11-26, ola 37 backend) | typecheck y lint limpios; `test:server` 51/51; `test:ui` 41/41; e2e RB-2/RB-3 no corridos | rama `be/ola37-recepcion` |
 | Frontend (2026-11-26, ola 37) | typecheck y lint limpios; `test:server` 50/50; `test:ui` 37/37 | rama `ux/ola37` (`docs/ux-ola37.md`) |
 | Navegador (2026-11-26, ola 37) | `npm test` completo, Chromium `desktop` (1440) + `mobile` (iPhone 13): **163 passed, 1 skipped, 0 failed** (`163 passed (6.3m)`); la omitida es AT-10b en `mobile` (sólo existe con columna de contexto). Corrida previa: 155 pasan / 7 fallan, causas en `docs/ux-ola37.md` | rama `ux/ola37` contra el stack `recepcion` en contenedores (web reconstruida) y Keycloak; datos sintéticos de demo |
 | Frontend (2026-11-14, rastro S1) | typecheck y lint limpios; `test:server` 48/48; `test:ui` 10/10 | rama `feat/rastro-agente-s1`; Playwright: ver la fila siguiente |

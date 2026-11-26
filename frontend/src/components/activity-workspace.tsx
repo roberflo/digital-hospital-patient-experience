@@ -53,6 +53,8 @@ export type Event = {
   conversationState?: string;
   channelName?: string;
   deliveryStatus?: string;
+  /** RB-3: the message this step belongs to, when it has one. */
+  messageId?: string;
 };
 export type Feed = {
   items: Event[];
@@ -150,10 +152,13 @@ export function EventCard({
   event,
   zone,
   onPatient,
+  onMessage,
 }: {
   event: Event;
   zone: string;
   onPatient?: () => void;
+  /** RB-3: inside a conversation, «Ver mensaje» leads to the step's bubble. */
+  onMessage?: (id: string) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const deliveryProblem = ['failed', 'uncertain'].includes(event.deliveryStatus ?? '');
@@ -228,6 +233,11 @@ export function EventCard({
               </span>
             )}
             <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+              {onMessage && event.messageId && (
+                <Button variant="ghost" size="sm" onClick={() => onMessage(event.messageId!)}>
+                  Ver mensaje
+                </Button>
+              )}
               {onPatient && event.contactId && (
                 <Button
                   variant="ghost"

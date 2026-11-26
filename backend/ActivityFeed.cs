@@ -5,7 +5,7 @@ namespace Recepcion;
 
 public sealed record ActivityFeedItem(Guid Id, string Kind, string Category, string Actor, string ActorRole,
     string CareType, string Body, DateTimeOffset CreatedAt, Guid? ContactId, string? PatientName,
-    Guid? ConversationId, string? ConversationState, string? ChannelName, string? DeliveryStatus);
+    Guid? ConversationId, string? ConversationState, string? ChannelName, string? DeliveryStatus, Guid? MessageId);
 public sealed record ActivityFeedPage(IReadOnlyList<ActivityFeedItem> Items, int Total, int Page, int PageSize,
     IReadOnlyDictionary<string,int> CareCounts);
 
@@ -83,7 +83,7 @@ public static class ActivityFeed
             return new ActivityFeedItem(a.Id, a.Kind.StartsWith("proposal", StringComparison.Ordinal) ? "proposal" : a.Kind, Category(a.Kind), a.Actor, a.ActorRole, CareType(a.ActorRole), DisplayBody(a), a.CreatedAt,
                 contact?.Id, contact?.Name, conversation?.Id, conversation?.State,
                 conversation is null ? null : channels.GetValueOrDefault(conversation.ChannelId)?.Name,
-                a.MessageId is {} mid ? deliveries.GetValueOrDefault(mid) : null);
+                a.MessageId is {} mid ? deliveries.GetValueOrDefault(mid) : null, a.MessageId);
         }).ToArray();
         return Results.Ok(new ActivityFeedPage(result, total, number, size, counts));
     }
