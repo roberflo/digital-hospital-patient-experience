@@ -57,8 +57,15 @@ public sealed partial class HospitalClient(HttpClient http, IConfiguration confi
             $"v1/agenda/booking-options?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}{filter}", ct);
     }
 
-    public Task<JsonElement> GetAgendaDayAsync(Guid tenantId, DateOnly day, CancellationToken ct = default) =>
-        ReadAsync<JsonElement>(tenantId, $"v1/agenda/day?clinicalDay={day:yyyy-MM-dd}", ct);
+    /// <summary>The day agenda without the patient contact Hospital publishes on rows «por avisar» (AGB-3): Recepción has no use for it,
+    /// so it reaches neither the browser nor the Google sync, which both read the day here.</summary>
+    public async Task<JsonElement> GetAgendaDayAsync(Guid tenantId, DateOnly day, CancellationToken ct = default)
+    {
+        var agenda = await ReadAsync<System.Text.Json.Nodes.JsonObject>(tenantId, $"v1/agenda/day?clinicalDay={day:yyyy-MM-dd}", ct);
+        if (agenda["rows"] is System.Text.Json.Nodes.JsonArray rows)
+            foreach (var row in rows.OfType<System.Text.Json.Nodes.JsonObject>()) row.Remove("contact");
+        return JsonSerializer.SerializeToElement(agenda, Json);
+    }
 
     public static DateOnly ClinicalDay(DateTimeOffset instant, string timeZone) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant,TimeZoneInfo.FindSystemTimeZoneById(timeZone)).Date);

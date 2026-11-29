@@ -238,6 +238,26 @@ public sealed class HospitalStaffTokenTests : IAsyncLifetime
         Assert.Empty(google);
     }
 
+    // AGB-3 (Hospital): the day Hospital serves the person carries the patient's decrypted phone or email on rows «por avisar».
+    // Recepción has no use for it: it never reaches the browser nor the Google sync, which both read through GetAgendaDayAsync.
+    [Fact]
+    public async Task TheDayAgendaDropsThePatientContactHospitalPublishes()
+    {
+        await Prepare(); var day = DateOnly.FromDateTime(Start.UtcDateTime);
+        var row = new { appointmentId = Guid.NewGuid(), status = "cancelled-by-clinic", scheduledStart = Start, durationMinutes = 30, clinicianName = "Dra. Sintética Rivas", contact = new { kind = "phone", value = "+50370001234" } };
+        var hospital = Recorded(r => r.RequestUri!.AbsolutePath == "/v1/agenda/day" ? AgentHarness.Json(new { rows = new[] { row } }) : null);
+
+        var body = await CallBody(App(hospital), "GET /api/hospital/agenda", "?date=" + day.ToString("yyyy-MM-dd"), null, "agent");
+        var served = await Client(hospital).GetAgendaDayAsync(h.Scope.Id, day);
+
+        Assert.Contains(row.appointmentId.ToString(), body);
+        Assert.DoesNotContain("contact", body);
+        Assert.DoesNotContain("70001234", body);
+        var only = Assert.Single(served.GetProperty("rows").EnumerateArray().ToList());
+        Assert.False(only.TryGetProperty("contact", out _));
+        Assert.Equal("Dra. Sintética Rivas", only.GetProperty("clinicianName").GetString());
+    }
+
     // N2: the local audit of a sync a person starts names them, not the worker.
     [Fact]
     public async Task AGoogleSyncAPersonStartsIsAuditedAsThem()
