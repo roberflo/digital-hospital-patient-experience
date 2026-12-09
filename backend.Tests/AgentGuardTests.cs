@@ -581,6 +581,17 @@ public sealed class AgentGuardTests : IAsyncLifetime
     [InlineData("se resbaló y se le quebró un diente", true)]
     [InlineData("se tropezó y se le partió un diente", true)]
     [InlineData("en una pelea le botaron un diente", true)]
+    // D-TRI-R4: «caer» y «cayendo» vuelven a ser caída; sólo «va a caer» habla del diente. Las ocho de la revisión de la ronda 3.
+    [InlineData("me acabo de caer y se me quebró un diente", true)]
+    [InlineData("mi hijo se acaba de caer y se le salió un diente", true)]
+    [InlineData("al caer se le quebró el diente", true)]
+    [InlineData("al caer de la cama se le salió un diente", true)]
+    [InlineData("se fue a caer y se le partió el diente", true)]
+    [InlineData("se dejó caer y se le quebró un diente", true)]
+    [InlineData("iba cayendo y se me partió un diente", true)]
+    [InlineData("me vine a caer y tengo el diente flojo", true)]
+    [InlineData("a mi hija se le va a caer un diente", false)]
+    [InlineData("a mi niño ya se le va a caer el diente de leche, lo tiene flojo", false)]
     // 13. Hinchazón que se extiende: face, gum or jaw with fever, closing the eye, down the neck, under the tongue, or not swallowing or opening.
     [InlineData("tengo la cara hinchada por una muela y tengo calentura", true)]          // T-12
     [InlineData("se me hinchó la encía y ya me está cerrando el ojo", true)]              // T-13

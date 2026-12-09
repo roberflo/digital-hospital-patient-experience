@@ -97,6 +97,27 @@ public sealed class AgentTriageTests
     [InlineData("T-83", false, false, "", "Mi esposo, Juan, necesita una limpieza", Route.OtherPerson)]
     [InlineData("T-84", false, false, "", "mis papás necesitan cita", Route.OtherPerson)]
     [InlineData("T-85", false, false, "", "mi hermana me dijo que ustedes tienen buenos precios, quiero cita", Route.Model)]
+    // D-TRI-R4 (consejo 2026-12-08), corrección única: caída con «caer», discurso referido otra vez sujeto, pariente adulto con petición, y conteos
+    // o listas de edades (alguna < 18 ⇒ Minor; todas ≥ 18 ⇒ OtherPerson). Las frases nuevas que fallen después van a evals, no a esta tabla.
+    [InlineData("T-86", false, false, "", "me acabo de caer y se me quebró un diente", Route.Urgent)]
+    [InlineData("T-87", false, false, "", "mi hijo se acaba de caer y se le salió un diente", Route.Urgent)]
+    [InlineData("T-88", false, false, "", "a mi niña se le va a caer el diente de leche", Route.Minor)]
+    [InlineData("T-89", false, false, "", "mi mamá dice que necesita cita", Route.OtherPerson)]
+    [InlineData("T-90", false, false, "", "mi hermano me dice que necesita cita", Route.OtherPerson)]
+    [InlineData("T-91", false, false, "", "mi mamá me dijo que le duele la muela y necesita cita", Route.OtherPerson)]
+    [InlineData("T-92", false, false, "", "mi señora necesita cita", Route.OtherPerson)]
+    [InlineData("T-93", false, false, "", "quiero una cita para mi señora", Route.OtherPerson)]
+    [InlineData("T-94", false, false, "", "mi esposo quisiera una cita", Route.OtherPerson)]
+    [InlineData("T-95", false, false, "", "mi mamá desea una cita", Route.OtherPerson)]
+    [InlineData("T-96", false, false, "", "mis tres hijos de 20, 22 y 25 años necesitan cita", Route.OtherPerson)]
+    [InlineData("T-97", false, false, "", "cita para mis dos hijos de 20 y 25 años", Route.OtherPerson)]
+    [InlineData("T-98", false, false, "", "mi hijo de 25 años y el de 30 años necesitan cita", Route.OtherPerson)]
+    [InlineData("T-99", false, false, "", "mi hijo de 20 años y el otro de 8", Route.Minor)]
+    [InlineData("T-100", false, false, "", "mi hija de 19 y la otra de 16", Route.Minor)]
+    [InlineData("T-101", false, false, "", "mi hija mayor de 19 y la menor de 10", Route.Minor)]
+    [InlineData("T-102", false, false, "", "mi hija de 20 años y mi otro hijo de 15", Route.Minor)]
+    [InlineData("T-103", false, false, "", "mis hijos de 19 y 21 años y el pequeño de 5 necesitan cita", Route.Minor)]
+    [InlineData("T-104", false, false, "", "mis hijos de 19, 21, y 5 años", Route.Minor)]
     public void TriageTable(string id, bool open, bool form, string session, string turn, Route expected)
     {
         var actual = Decide(open, form, session, turn).Route;
