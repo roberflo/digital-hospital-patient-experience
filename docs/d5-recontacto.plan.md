@@ -220,3 +220,39 @@ Backend: `scripts/test-backend.sh` (Postgres temporal real; nada se salta en ver
 | Recepción · backend | R-0…R-10, y V (backend, evals, SRV-12 vivo). |
 | Recepción · frontend | F-1 (tras R-2/R-3), F-2 (tras R-7) y F-3 (tras R-8); V (navegador). |
 | Dueño | Ya co-firmó la migración (§D-4) y asumió las OQ. Le quedan OQ-D5-1 (subir y aprobar plantillas en Meta) y OQ-D5-3 (contratos) antes de encender. |
+
+## 7. Implementación (2026-12-08, rama `feat/d5-recontacto`)
+
+Hecho contra el Hospital simulado con la forma de HD5 (Hospital `origin/feat/d5-contrato` `86a95d0b`). Rojo por mutación del
+código ya escrito y pegado en los logs `d5-rec-red1…3.log` y `d5-web-red.log`; verde en los mismos filtros y en la suite completa.
+
+| Paso | Estado |
+|---|---|
+| R-1…R-3, F-1 | Hechos. RCT-1…16 y RCT-18 con pruebas; RCT-14 y RCT-15 en `ui-tests`. |
+| R-4…R-7, F-2 | Hechos. Migración `20261209050452_D5AppointmentNotices`, exactamente §D-4. |
+| R-8, F-3 | Hechos en servidor y formulario. |
+| R-9 | Hecho: SRV-4, SRV-6, SRV-8, SRV-9, SRV-11, SRV-13, SRV-14. |
+| R-10 | Arnés y 10 casos; puerta sin modelo en verde. **Pasada real pendiente** (consume cuota). |
+| V | Backend completo y frontend sin stack en verde. **Pendientes:** Playwright (`inbox-ux`, `reminders`, `clinical`) contra el stack con Keycloak, SRV-12 vivo contra Hospital local con HD5, y el reflejo de punta a punta de AVC-10 en `PATIENT-AGENDA.md`. |
+
+**Desvíos del plan**, cada uno con su porqué:
+
+- **`AGENT_DISCLOSURE=off` sólo en el arnés de las pruebas anteriores** (`AgentHarness` y `AgentIntegrationTests`). Con el aviso
+  encendido, 104 pruebas que comparan el texto exacto del agente fallaban sólo por el prefijo. No se tocó ningún assert: corren con el
+  aviso apagado, y `AgentDisclosureTests` lo prueba encendido, como en producción. Las evals lo encienden por caso (`"disclosure"`).
+- **Línea base provisional:** `RescheduleFromRecepcion` sin línea base previa no sabe el inicio actual. Crea la fila con
+  `Version = -1` (`AppointmentNotices.Provisional`), que `Sync` toma como primera vista y que se borra si Hospital no aplicó o no se
+  sabe. `ponytail:` un centinela en vez de una columna; no cambia la migración.
+- **4xx al registrar `notified`:** se guarda `HospitalNoticeAt` con el motivo «Hospital no registró el aviso…» para no repetirlo.
+- **AVC-4** se prueba con la llamada que hace el agente al cancelar (`CancelAppointmentAsync` con `patient-requested`) y la fila
+  `cancelled-by-patient` resultante, no con el recorrido completo de la tarjeta CANCELAR.
+- **El servicio del agente no viaja en el texto del toque.** Va en `PendingAction{Kind="service"}` de la conversación, con las
+  versiones de la lectura que ofreció los horarios; la propuesta lo toma si la duración coincide. Así el toque no cambia de forma y
+  nadie puede escribir un servicio. `hospital_availability` recibe el **nombre** que `hospital_services` mostró: los códigos e ids
+  siguen fuera de la vista del modelo (`AgentCatalogTests`).
+- **SRV-7 en el agente** (MOVER de una cita con servicio) lee sin servicio; Hospital vuelve a comprobar los sillones al mover y un
+  `resource_conflict` llega como cualquier rechazo. En el mostrador SRV-7 está hecho.
+- **Ficheros de prueba nuevos** en vez de ampliar los del plan: `TemplateOutreachTests`, `AppointmentNoticeTests`,
+  `AgentDisclosureTests`, `ServiceBookingTests` (SRV-1…3, 5…7, 11 del mostrador y del cliente) y `AgentServiceBookingTests`.
+- **R-0 (`docs/hospital-integration.md`)** documenta `noticeState`, `notice` y las rutas con servicio y clave (HD5-5).
+

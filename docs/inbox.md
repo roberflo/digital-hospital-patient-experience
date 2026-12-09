@@ -85,3 +85,25 @@ pulse Verificar conexión; no requiere un webhook de ciclo de vida del proyecto.
   `/v1/clinic-users` todavía responde 501 y no se simula una invitación enviada.
 - **WhatsApp · números** (`/whatsapp`) administra conexiones. **Consultar historial** abre la
   bandeja filtrada a ese número (`/?view=inbox&channelId=…`), en cualquier estado.
+
+## Volver a escribir con la ventana cerrada (D5, RCT)
+
+Spec: [recontacto-con-plantilla.md](recontacto-con-plantilla.md). Con la ventana de 24 h cerrada, el aviso de R37-3 ofrece en línea
+las plantillas del **catálogo cerrado** del repo (`integrations/kapso/templates/`): `recepcion_seguimiento_v1`,
+`recepcion_presupuesto_listo_v1` y `recepcion_cita_novedad_v1`, con su estado en Meta («Aprobada», «Pendiente en Meta»,
+«Rechazada en Meta», «No existe en Meta»). Sólo las aprobadas actúan: tocar una abre la previsualización literal y «Enviar» la manda
+(dos acciones; «Novedad de cita» empieza en la próxima cita del paciente, elegible de una lista).
+
+- `GET /api/conversations/{id}/templates`: `enabled`, `consent`, cada plantilla con `status`, `ready` y `preview`, y las citas
+  futuras del paciente leídas con el token de la persona. Una sola lectura de la lista de la WABA del número de la conversación.
+- `POST /api/conversations/{id}/templates` con `Idempotency-Key` y `{name, appointmentId?}`. Negativas, todas antes de cualquier
+  efecto: compuerta `TEMPLATE_OUTREACH_ENABLED` (409), clave, permiso de responder, ventana abierta (409), sin autorización
+  `ReminderConsentAt` (409), otra plantilla sin respuesta en las últimas 24 h (409), cita que no es del paciente o ya pasó (400),
+  plantilla no lista en Meta en ese momento (409). Después asigna la conversación a quien envía, guarda
+  `Message{human, template}` con la previsualización, `Audit{message.template_sent}` y `Activity`, y llama a Kapso. Fallo: `failed`
+  (4xx) o `uncertain`; nunca se reintenta. La misma clave con el mismo cuerpo devuelve el original.
+- Enviar una plantilla **no reabre la ventana**: sólo la respuesta del paciente la reabre.
+- En el hilo la plantilla lleva la etiqueta «Plantilla» y su estado de entrega. Los avisos automáticos de cambio de cita (AVC)
+  aparecen como «Avisos automáticos».
+- Aviso de asistente (RCT-18): el primer mensaje del agente en 24 h empieza con «Soy el asistente automático de *<clínica>*. Escribe
+  PERSONA para hablar con alguien.»; «persona» en minúsculas pasa con una persona.

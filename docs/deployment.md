@@ -29,6 +29,10 @@ API:
 - `NVIDIA_API_KEY`, `AI_BASE_URL=https://integrate.api.nvidia.com/v1`, `AI_MODEL=nvidia/nemotron-3-super-120b-a12b`.
 - Opcionales del respaldo Claude: `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` (`claude-opus-5-5` por defecto) y `ANTHROPIC_EFFORT` (`low|medium|high|xhigh|max`), que va en la petición como `output_config.effort`; vacía, el esfuerzo por defecto del modelo. No se valida al arrancar: un valor que la API no acepta hace fallar cada llamada a Claude (el paciente recibe el menú).
 - Opcionales, en segundos: `AI_TURN_BUDGET_SECONDS` (90 por defecto), lo que el modelo puede tardar en un turno; al agotarse el paciente recibe el menú. Se recorta a 100 (el plazo del turno, 120, menos 20). `AI_ATTEMPT_TIMEOUT_SECONDS` (30 por defecto), lo que puede tardar cada petición al modelo; hay un reintento por proveedor y después el siguiente de la pasarela (OpenAI, luego Claude) si está configurado. Se recorta al timeout del `HttpClient` del agente (90).
+- D5: `TEMPLATE_OUTREACH_ENABLED=true` habilita las plantillas de recontacto desde la bandeja (apagada por defecto; ni
+  `SEND_ENABLED` ni `REMINDERS_SEND_ENABLED` la sustituyen). Los avisos de cambio de cita necesitan además
+  `REMINDERS_SEND_ENABLED=true` y el interruptor por hospital «Avisar cancelaciones y cambios de la clínica»
+  (`Tenants.ChangeNoticesEnabled`, apagado). `AGENT_DISCLOSURE=off` sólo existe para pruebas: en producción no se define.
 - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI=https://<api>/oauth/google/callback`, `FRONTEND_URL=https://<web>`.
 - `HOSPITAL_API_URL`, `HOSPITAL_ALLOWED_API_ORIGINS` y `HOSPITAL_PUBLIC_URL`, una vez por instalación (`HOSPITAL_SERVICE_CLIENT_SECRET` solo durante la transición MR-38, ver [hospital-integration.md](hospital-integration.md)) ([hospital-easypanel.md](hospital-easypanel.md)). No hay configuración por hospital.
 
@@ -195,3 +199,15 @@ Lo que el operador hace al desplegar la versión con MR-1…MR-44 ([mejoras-revi
 
 - Tras MR-37 una imagen anterior **no puede leer lo cifrado desde el despliegue**: no carga el certificado y las claves nuevas del llavero están cifradas con él (ver «Llavero protegido»). Retroceder la imagen sin restaurar deja ilegibles los contactos, mensajes y tokens escritos desde entonces.
 - El `Down` de `PendingActions` sólo borra la tabla: **no recupera las filas de `Activity` que la migración borró** (`intake`, `visit_kind`, `proposal:%`). La única vuelta atrás completa es restaurar el dump y el llavero del paso 3.
+
+## Despliegue de D5 (recontacto, avisos de cambio y agenda por servicio)
+
+1. **Hospital primero**, con HD5 (`noticeState` en la cita del paciente, `Idempotency-Key` en `service-bookings` y
+   `resource-bookings`). Un Hospital anterior acepta esas rutas pero tira la clave: no hay forma de detectarlo en ejecución, así que
+   Recepción con SRV no se despliega antes.
+2. Migración `20261209050452_D5AppointmentNotices` (co-firmada por el dueño el 2026-12-08): `Tenants.ChangeNoticesEnabled`,
+   `AppointmentBaselines` y `AppointmentNotices` con su índice único. Sin PHI nueva. Respaldar y aplicar como las demás.
+3. Subir a la WABA de cada clínica las cinco plantillas de `integrations/kapso/templates/` (`seguimiento_v1`,
+   `presupuesto_listo_v1`, `cita_novedad_v1`, `cita_cancelada_v1`, `cita_movida_v1`) y esperar `APPROVED` (OQ-D5-1). Mientras no lo
+   estén, la bandeja las muestra «Pendiente en Meta» y los avisos quedan pendientes con «Plantilla pendiente de aprobación».
+4. Encender (`TEMPLATE_OUTREACH_ENABLED`, `ChangeNoticesEnabled`) sólo tras OQ-D5-1 (Meta) y OQ-D5-3 (contratos con Kapso y Meta).

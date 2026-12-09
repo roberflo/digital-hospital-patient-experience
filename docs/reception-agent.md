@@ -410,3 +410,21 @@ ocurrieron; decir «gratis» de un servicio sin precio.
 - Una propuesta de registro no confirmada conserva los datos del paciente en el historial del CRM hasta que alguien la depure; la confirmada los borra.
 - Una dosis escrita con palabras («dos tabletas») no la detecta la guarda de dosis; la cubren el prompt y las evals.
 - El reloj del runtime no es inyectable: los casos nocturnos sólo ejercitan el desfase UTC si se corren después de las 18:00 hora del hospital.
+
+## D5 · urgencias dentales, menores, servicio y aviso de asistente · 2026-12-08
+
+- **Señales dentales (SRV-14, OQ-D5-6):** diente avulsionado o golpe en los dientes; cara, mejilla o encía hinchada con fiebre o
+  con dificultad para tragar o respirar; sangrado que no cede tras una extracción; dolor dental que no cede con un analgésico
+  nombrado. Entran en `AgentGuard.AlarmSign` con la misma lectura de negación, pasado y resolución que MR-35: traspaso inmediato con
+  el teléfono de urgencias, sin modelo. Un dolor de muela sin esa condición no es urgencia (EVD-2). Límite conocido: «no se me quita
+  con nada» sin analgésico nombrado no dispara.
+- **Menores (SRV-13, OQ-D5-7):** «mi hijo/hija de N años» con N < 18, «mi niño/niña», «mi bebé» ⇒ el agente no propone ni registra
+  y ofrece una persona («Para agendar a un menor te atiende una persona de recepción»); nunca pide al menor escribir desde otro
+  WhatsApp. Un adulto tercero conserva el texto de `ForSomeoneElse`.
+- **Servicio (SRV-4, SRV-8, SRV-9):** `hospital_services` deja en la conversación (2 h) lo que mostró (ids, código y versión
+  quedan en el servidor; el modelo sólo ve nombres); `hospital_availability` acepta sólo un nombre de esa lista; con síntomas sólo la valoración (`consultation`) o sin servicio
+  (`AgentGuard.AllowsService`). La tarjeta dice «*Servicio:* … · 60 min» y al confirmar se revalida con el servicio.
+- **Aviso de asistente (RCT-18, OQ-D5-5):** el primer mensaje del agente en 24 h lo lleva; `AGENT_DISCLOSURE=off` sólo en las
+  pruebas anteriores a D5.
+- **Evals:** `dental-001…009` y `alcance-111-aviso-de-asistente` (EVD-1…9); su forma la valida `AgentEvalCases` (puerta). La pasada
+  con modelo real queda **pendiente** (consume cuota).
