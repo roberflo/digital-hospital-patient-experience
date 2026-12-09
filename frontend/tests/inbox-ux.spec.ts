@@ -694,3 +694,103 @@ test("RB-3 «Ver mensaje» brings the step's bubble into view with the focus", a
   await expect(bubble).toBeInViewport();
   await expect(bubble).toHaveAttribute('data-highlight', '');
 });
+
+// D5 · RCT-14 (docs/recontacto-con-plantilla.md, owner 2026-12-08): from the closed-window notice a template goes out in two
+// actions at most, with the literal preview between them. The catalogue and the send are simulated with page.route.
+test('RCT-14 a template goes out in two clicks, with the literal preview and the next booked appointment chosen', async ({
+  page,
+}, info) => {
+  const reason =
+    'Ventana de 24 horas cerrada: WhatsApp solo permite enviar plantillas aprobadas hasta que el paciente vuelva a escribir.';
+  const ana = chat('Ana Sintética', {}, { sendBlock: { code: 'window', reason } });
+  await serveInbox(page, () => [ana]);
+  const footer = 'Si no deseas recibir estos mensajes, responde BAJA.';
+  const outreach = {
+    enabled: true,
+    consent: true,
+    waiting: false,
+    templates: [
+      {
+        name: 'recepcion_seguimiento_v1',
+        purpose: 'Retomar conversación',
+        status: 'APPROVED',
+        ready: true,
+        needsAppointment: false,
+        preview: 'Hola, te escribimos de *Hospital Sintético* para dar seguimiento a tu mensaje.',
+        footer,
+      },
+      {
+        name: 'recepcion_cita_novedad_v1',
+        purpose: 'Novedad de cita',
+        status: 'APPROVED',
+        ready: true,
+        needsAppointment: true,
+        preview:
+          'Hola, hay una novedad sobre tu cita en *Hospital Sintético* del {{fecha}} a las {{hora}}.',
+        footer,
+      },
+    ],
+    appointments: [
+      {
+        appointmentId: 'c-1',
+        startsAt: '2026-12-14T16:30:00Z',
+        fecha: '14/12/2026',
+        hora: '10:30',
+        status: 'cancelled-by-clinic',
+        service: 'Limpieza',
+      },
+      {
+        appointmentId: 'b-1',
+        startsAt: '2026-12-17T16:30:00Z',
+        fecha: '17/12/2026',
+        hora: '10:30',
+        status: 'booked',
+        service: 'Limpieza',
+      },
+    ],
+  };
+  const posts: { name: string; appointmentId: string | null }[] = [];
+  await page.route(`**/api/crm/conversations/${ana.conversation.id}/templates`, (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: outreach });
+    posts.push(route.request().postDataJSON());
+    return route.fulfill({
+      json: {
+        id: crypto.randomUUID(),
+        sender: 'human',
+        type: 'template',
+        body: '',
+        status: 'sent',
+        createdAt: new Date().toISOString(),
+      },
+    });
+  });
+  await openInbox(page);
+  await card(page, 'Ana Sintética').click();
+  for (const [purpose, appointmentId, said] of [
+    ['Retomar conversación', null, 'para dar seguimiento a tu mensaje'],
+    ['Novedad de cita', 'b-1', 'del 17/12/2026 a las 10:30'],
+  ] as const) {
+    let clicks = 0;
+    await page.getByRole('button', { name: new RegExp(purpose) }).click();
+    clicks++;
+    const preview = page.getByTestId('template-preview');
+    await expect(preview).toContainText(said);
+    await expect(preview.locator('strong')).toHaveText('Hospital Sintético');
+    await expect(preview).toContainText(footer);
+    if (appointmentId)
+      await expect(page.getByRole('combobox', { name: 'Cita' })).toHaveValue(appointmentId);
+    await preview.screenshot({
+      path: `../artifacts/rct14-${posts.length}-${info.project.name}.png`,
+    });
+    await page.getByRole('dialog').getByRole('button', { name: 'Enviar' }).click();
+    clicks++;
+    await expect.poll(() => posts.length).toBe(appointmentId ? 2 : 1);
+    expect(clicks).toBeLessThanOrEqual(2);
+    expect(posts.at(-1)).toMatchObject({ appointmentId });
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    // The window did not reopen: the notice is still there.
+    await expect(
+      page.getByText('La ventana de WhatsApp está cerrada', { exact: true }),
+    ).toBeVisible();
+  }
+});

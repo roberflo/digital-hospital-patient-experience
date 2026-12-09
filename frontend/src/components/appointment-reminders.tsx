@@ -347,6 +347,9 @@ export function AppointmentReminders({ me }: { me: Me }) {
     </Card>
   );
 }
+/** A notice waiting on Meta's approval: the patient does not know yet, so it is not shown as on its way. */
+const blocked = (n: ChangeNotice) =>
+  n.status === 'pending' && n.reason === 'Plantilla pendiente de aprobación.';
 /** AVC-15: each notice with its state and why, so the desk knows whom to call. */
 export function ChangeNotices({
   notices,
@@ -374,7 +377,13 @@ export function ChangeNotices({
               )}
             </ItemContent>
             <ItemActions>
-              <Badge variant={tones[shown(n)] ?? 'outline'}>{statuses[shown(n)] ?? n.status}</Badge>
+              {blocked(n) ? (
+                <Badge variant="destructive">Bloqueado: plantilla pendiente</Badge>
+              ) : (
+                <Badge variant={tones[shown(n)] ?? 'outline'}>
+                  {statuses[shown(n)] ?? n.status}
+                </Badge>
+              )}
             </ItemActions>
           </Item>
         </div>

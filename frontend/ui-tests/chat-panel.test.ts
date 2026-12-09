@@ -10,6 +10,8 @@ import {
   jumpBehavior,
   messageAnchor,
   nextAppointment,
+  appointmentLabel,
+  TemplatePreview,
   templatePreview,
   trailKey,
 } from '../src/components/chat-panel.tsx';
@@ -378,4 +380,103 @@ test('AVC_15_an_automatic_notice_reads_as_the_clinics_not_the_patients', () => {
     },
   ]);
   assert.ok(html.includes('Avisos automáticos') && html.includes('Plantilla'));
+});
+
+// Review of round 1 (UX): what the desk needs to tell appointments, states and failures apart.
+test('RCT_14_novedad_prefers_the_next_booked_appointment_over_a_cancelled_one', () => {
+  const next = nextAppointment([
+    {
+      appointmentId: 'c-1',
+      startsAt: '2026-12-12T16:00:00Z',
+      fecha: '12/12/2026',
+      hora: '10:00',
+      status: 'cancelled-by-clinic',
+    },
+    {
+      appointmentId: 'b-1',
+      startsAt: '2026-12-15T16:00:00Z',
+      fecha: '15/12/2026',
+      hora: '10:00',
+      status: 'booked',
+    },
+  ]);
+  assert.equal(next.appointmentId, 'b-1');
+});
+test('RCT_14_each_appointment_option_says_its_service_and_state', () => {
+  assert.equal(
+    appointmentLabel({
+      appointmentId: 'c-1',
+      startsAt: '',
+      fecha: '12/12/2026',
+      hora: '10:30',
+      status: 'cancelled-by-clinic',
+      service: 'Limpieza',
+    }),
+    '12/12/2026 · 10:30 · Limpieza · Cancelada por la clínica',
+  );
+  assert.equal(
+    appointmentLabel({
+      appointmentId: 'b-1',
+      startsAt: '',
+      fecha: '15/12/2026',
+      hora: '09:00',
+      status: 'booked',
+      service: null,
+    }),
+    '15/12/2026 · 09:00',
+  );
+});
+test('RCT_14_the_preview_is_what_whatsapp_shows_bold_and_footer', () => {
+  const html = renderToStaticMarkup(
+    h(TemplatePreview, {
+      template: {
+        ...catalogue.templates[0],
+        footer: 'Si no deseas recibir estos mensajes, responde BAJA.',
+      },
+    }),
+  );
+  assert.ok(html.includes('<strong>Hospital Sintético</strong>'), html);
+  assert.ok(!html.includes('*Hospital'), html);
+  assert.ok(html.includes('Si no deseas recibir estos mensajes, responde BAJA.'), html);
+});
+test('RCT_14_meta_failing_is_said_not_hidden', () => {
+  const html = windowClosed({
+    ...catalogue,
+    templates: [],
+    templatesError:
+      'No se pudieron consultar las plantillas en Meta. Inténtalo de nuevo en unos minutos.',
+  });
+  assert.ok(html.includes('No se pudieron consultar las plantillas en Meta.'), html);
+});
+test('RCT_14_why_novedad_is_off_is_visible_text_tied_to_the_button', () => {
+  const html = windowClosed({
+    ...catalogue,
+    templates: catalogue.templates.map((t) => ({ ...t, status: 'APPROVED', ready: true })),
+    appointments: [],
+    appointmentsError: 'El contacto no está vinculado a un paciente de Hospital.',
+  });
+  const novedad = templateButton(html, 'Novedad de cita');
+  assert.ok(
+    novedad.includes('aria-disabled="true"') && novedad.includes('aria-describedby="'),
+    novedad,
+  );
+  const id = /aria-describedby="([^"]+)"/.exec(novedad)?.[1];
+  assert.match(
+    html,
+    new RegExp(`id="${id}"[^>]*>El contacto no está vinculado a un paciente de Hospital.<`),
+  );
+});
+test('RCT_14_approved_with_another_shape_says_so', () => {
+  const html = windowClosed({
+    ...catalogue,
+    templates: [{ ...catalogue.templates[0], ready: false }],
+  });
+  assert.ok(
+    templateButton(html, 'Seguimiento').includes('Aprobada con otra forma: revísala en Meta'),
+  );
+});
+test('RCT_11_after_a_template_today_it_says_it_waits_instead_of_offering_more', () => {
+  const html = windowClosed({ ...catalogue, waiting: true });
+  assert.ok(html.includes('Enviada hoy · esperando respuesta'), html);
+  assert.ok(!templateButton(html, 'Seguimiento'));
 });

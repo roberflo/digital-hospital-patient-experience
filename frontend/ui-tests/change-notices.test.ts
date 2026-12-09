@@ -27,6 +27,13 @@ test('AVC_15_the_queue_shows_each_notice_with_its_state_and_reason', () => {
           reason: 'Plantilla pendiente de aprobación.',
         },
         {
+          id: 'n-4',
+          patientName: 'Tercera Paciente',
+          kind: 'moved',
+          startsAt: '2026-12-16T16:00:00Z',
+          status: 'pending',
+        },
+        {
           id: 'n-3',
           kind: 'cancelled',
           startsAt: '2026-12-09T15:00:00Z',
@@ -37,7 +44,10 @@ test('AVC_15_the_queue_shows_each_notice_with_its_state_and_reason', () => {
     }),
   );
   assert.ok(html.includes('La clínica canceló la cita del 2026-12-14') && html.includes('Leído'));
-  assert.ok(html.includes('La clínica movió la cita al 2026-12-15') && html.includes('Programado'));
+  assert.ok(html.includes('La clínica movió la cita al 2026-12-15'));
+  // Waiting on Meta is not «going fine»: the patient does not know yet (review of round 1).
+  assert.match(html, /data-variant="destructive"[^>]*>Bloqueado: plantilla pendiente</);
+  assert.ok(html.includes('La clínica movió la cita al 2026-12-16') && html.includes('Programado'));
   assert.ok(html.includes('Plantilla pendiente de aprobación.'));
   assert.ok(html.includes('Omitido') && html.includes('menos de 15 minutos'));
 });

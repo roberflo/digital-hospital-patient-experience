@@ -1124,12 +1124,15 @@ export type OutreachTemplate = {
   ready: boolean;
   needsAppointment: boolean;
   preview: string;
+  footer?: string;
 };
 export type OutreachAppointment = {
   appointmentId: string;
   startsAt: string;
   fecha: string;
   hora: string;
+  status?: string;
+  service?: string | null;
 };
 export type Outreach = {
   enabled: boolean;
@@ -1137,6 +1140,8 @@ export type Outreach = {
   templates: OutreachTemplate[];
   appointments: OutreachAppointment[];
   appointmentsError?: string | null;
+  templatesError?: string | null;
+  waiting?: boolean;
 };
 const metaStatus: Record<string, string> = {
   APPROVED: 'Aprobada',
@@ -1147,15 +1152,53 @@ const metaStatus: Record<string, string> = {
   DISABLED: 'Deshabilitada en Meta',
   NOT_FOUND: 'No existe en Meta',
 };
-/** RCT-14: the appointment a «novedad de cita» starts on: the patient's next one. */
+/** What the badge says: an approved template whose shape is not the catalogue's cannot be sent, and says why. */
+function templateState(t: OutreachTemplate) {
+  if (t.status === 'APPROVED' && !t.ready) return 'Aprobada con otra forma: revísala en Meta';
+  return metaStatus[t.status] ?? t.status;
+}
+/** RCT-14: the appointment a «novedad de cita» starts on: the patient's next booked one, else the next. */
 export function nextAppointment(appointments: OutreachAppointment[]) {
-  return [...appointments].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))[0];
+  const sorted = [...appointments].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+  return sorted.find((a) => a.status === 'booked') ?? sorted[0];
+}
+/** One appointment in the list: date, time, its service and, when cancelled, that it is. */
+export function appointmentLabel(a: OutreachAppointment) {
+  return [
+    a.fecha,
+    a.hora,
+    a.service,
+    a.status === 'cancelled-by-clinic' ? 'Cancelada por la clínica' : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 /** RCT-14: the text the patient will read, with the chosen appointment's date and time in place. */
 export function templatePreview(template: OutreachTemplate, appointment?: OutreachAppointment) {
   return appointment
     ? template.preview.replace('{{fecha}}', appointment.fecha).replace('{{hora}}', appointment.hora)
     : template.preview;
+}
+/** The preview as WhatsApp shows it: *bold* in bold and the footer under the body, smaller. */
+export function TemplatePreview({
+  template,
+  appointment,
+}: {
+  template: OutreachTemplate;
+  appointment?: OutreachAppointment;
+}) {
+  const parts = templatePreview(template, appointment).split(/\*([^*\n]+)\*/);
+  return (
+    <div
+      data-testid="template-preview"
+      className="flex flex-col gap-1 rounded-md border bg-muted px-3 py-2 text-sm"
+    >
+      <p className="whitespace-pre-wrap">
+        {parts.map((part, i) => (i % 2 ? <strong key={i}>{part}</strong> : part))}
+      </p>
+      {template.footer && <p className="text-xs text-muted-foreground">{template.footer}</p>}
+    </div>
+  );
 }
 /** RCT-14: with the window closed, the catalogue's templates inline. Tapping an approved one opens its literal preview
  * (action 1); «Enviar» sends it (action 2). The next appointment comes chosen. Sending does not reopen the window. */
@@ -1166,11 +1209,21 @@ export function WindowTemplates({
   conversationId: string;
   onSent: () => void;
 }) {
-  const { data } = useSWR<Outreach>(`/conversations/${conversationId}/templates`, fetcher);
+  const { data, error, mutate } = useSWR<Outreach>(
+    `/conversations/${conversationId}/templates`,
+    fetcher,
+  );
   const [open, setOpen] = useState<OutreachTemplate | null>(null);
   const [appointmentId, setAppointmentId] = useState<string>('');
   const [key, setKey] = useState('');
   const [busy, setBusy] = useState(false);
+  const why = useId();
+  if (error)
+    return (
+      <span className="text-sm">
+        No se pudieron consultar las plantillas. Recarga la conversación.
+      </span>
+    );
   if (!data?.enabled) return null;
   if (!data.consent)
     return (
@@ -1179,13 +1232,27 @@ export function WindowTemplates({
         autorización se registra en el panel del contacto.
       </span>
     );
+  if (data.templatesError) return <span className="text-sm">{data.templatesError}</span>;
+  if (data.waiting)
+    return (
+      <span className="text-sm font-medium">
+        Enviada hoy · esperando respuesta. Podrás escribirle con otra plantilla mañana o cuando
+        responda.
+      </span>
+    );
   const appointment =
     data.appointments.find((a) => a.appointmentId === appointmentId) ??
     nextAppointment(data.appointments);
+  const noAppointment =
+    data.appointmentsError ?? 'El paciente no tiene una cita próxima en Hospital.';
   function choose(template: OutreachTemplate) {
     setOpen(template);
     setAppointmentId(nextAppointment(data?.appointments ?? [])?.appointmentId ?? '');
     setKey(crypto.randomUUID()); // one key per confirmation: a repeated «Enviar» is the same send
+  }
+  function pick(id: string) {
+    setAppointmentId(id);
+    setKey(crypto.randomUUID()); // another appointment is another message: never the key of an attempt with the first one
   }
   async function send() {
     if (!open) return;
@@ -1208,16 +1275,18 @@ export function WindowTemplates({
       toast.error((e as Error).message);
     } finally {
       setBusy(false);
+      void mutate(); // Meta's state and «sent today» as they are now, after a send or a refusal
     }
   }
+  const missing = data.templates.some((t) => t.needsAppointment) && data.appointments.length === 0;
   return (
     <>
       <span className="flex flex-col gap-1">
         <span className="text-sm font-medium">Escribirle con una plantilla aprobada</span>
         <span className="flex flex-wrap gap-2">
           {data.templates.map((t) => {
-            const missing = t.needsAppointment && data.appointments.length === 0;
-            const usable = t.ready && !missing;
+            const lacking = t.needsAppointment && data.appointments.length === 0;
+            const usable = t.ready && !lacking;
             return (
               <Button
                 key={t.name}
@@ -1225,19 +1294,24 @@ export function WindowTemplates({
                 variant="outline"
                 size="sm"
                 aria-disabled={!usable}
+                aria-describedby={lacking ? why : undefined}
                 className={cn(!usable && 'opacity-60')}
-                title={missing ? 'El paciente no tiene una cita próxima en Hospital' : undefined}
                 onClick={() => usable && choose(t)}
               >
                 <MessageSquareText />
                 {t.purpose}
                 <Badge variant={t.ready ? 'secondary' : 'outline'} className="ml-1">
-                  {metaStatus[t.status] ?? t.status}
+                  {templateState(t)}
                 </Badge>
               </Button>
             );
           })}
         </span>
+        {missing && (
+          <span id={why} className="text-xs text-muted-foreground">
+            {noAppointment}
+          </span>
+        )}
       </span>
       <Dialog open={!!open} onOpenChange={(v) => !v && setOpen(null)}>
         <DialogContent>
@@ -1253,23 +1327,21 @@ export function WindowTemplates({
               Cita
               <NativeSelect
                 value={appointment?.appointmentId ?? ''}
-                onChange={(e) => setAppointmentId(e.target.value)}
+                onChange={(e) => pick(e.target.value)}
               >
                 {data.appointments.map((a) => (
                   <NativeSelectOption key={a.appointmentId} value={a.appointmentId}>
-                    {a.fecha} · {a.hora}
+                    {appointmentLabel(a)}
                   </NativeSelectOption>
                 ))}
               </NativeSelect>
             </label>
           )}
           {open && (
-            <p
-              data-testid="template-preview"
-              className="rounded-md border bg-muted px-3 py-2 text-sm whitespace-pre-wrap"
-            >
-              {templatePreview(open, open.needsAppointment ? appointment : undefined)}
-            </p>
+            <TemplatePreview
+              template={open}
+              appointment={open.needsAppointment ? appointment : undefined}
+            />
           )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setOpen(null)}>
