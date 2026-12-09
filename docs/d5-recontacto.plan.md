@@ -297,7 +297,7 @@ Rojo pegado en `d5r1-rec-red1.log` (4 rojos: `Expected ("human","urgent")`, `Act
 Rojo en `d5r3-rec-red.log` (7 rojos: las formulaciones con el «sí» fuera del inicio y la respuesta partida en dos mensajes dan
 `Expected ("human","urgent")`, `Actual ("agent","normal")`; el aviso `moved` aborta la pasada con `Npgsql.NpgsqlException : Fallo simulado`);
 mutante de SRV-13 sin la excepción de emergencia en `d5r3-rec-mutant.log` (`Assert.DoesNotContain() Failure`); verde en
-`d5r3-rec-green.log` y en la suite completa `d5r3-rec-backend.log`.
+`d5r3-rec-green.log` (AgentGuard + AppointmentNotice, 486/486) y en la suite completa `d5r3-rec-backend.log`: `Passed: 1919, Failed: 0, Total: 1919` (1912 + 7 nuevas).
 
 | Hallazgo | Qué cambió |
 |---|---|
