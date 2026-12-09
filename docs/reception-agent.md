@@ -310,7 +310,7 @@ Lista y reglas aprobadas por el dueño el 2026-10-17, con las dos revisiones adv
 | 9. Reacción alérgica grave con hinchazón de cara o garganta: reacción y hinchazón en el mismo mensaje, o la garganta que se cierra | `Allergy` + `Swelling`, `AllergicAirway` |
 | 10. Infarto, derrame (cerebral, no «en el ojo»), embolia, ataque al corazón; como los mismos signos: paro cardiaco, preinfarto, ACV, ictus | `Cardiac` |
 | 11. «Se puso morado» y los labios morados (no un moretón en un dedo, brazo, pierna u ojo) y «se cayó y no se levanta» | `Collapse` |
-| 12. Trauma dental: golpe, caída, accidente o pelotazo con diente salido, quebrado, flojo o metido, o sangrado de la boca (no «se le cayó el diente de leche») | `DentalTrauma` |
+| 12. Trauma dental: golpe, caída, accidente o pelotazo con diente salido, caído, perdido, quebrado, flojo o metido, o sangrado de la boca (no «se le cayó el diente de leche» sin golpe ni caída) | `DentalTrauma` |
 | 13. Hinchazón de cara, encía o quijada que se extiende: con fiebre, que cierra el ojo, baja al cuello, está bajo la lengua, o sin poder tragar o abrir la boca | `SpreadingSwelling` + `Spreads` |
 | 14. Sangrado tras extracción o cirugía que no para (lo que ya cubre la 5 sale con el nombre de la 5) | `ExtractionBleeding` |
 | 15. Dolor dental que no cede con medicamento («ni con pastillas», «el ibuprofeno no me hace nada»); «me duele la muela» solo no dispara | `Tooth` + `UnrelievedToothPain` |

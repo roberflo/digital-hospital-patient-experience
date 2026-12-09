@@ -76,6 +76,15 @@ public sealed class AgentTriageTests
     [InlineData("T-62", false, false, "tengo hinchada la cara", "y tengo fiebre", Route.Model)]
     [InlineData("T-63", false, false, "", "CONFIRMAR 3F2504", Route.Model)]
     [InlineData("T-64", false, false, "", "hola", Route.Model)]
+    // Revisión ronda 2 (T-65 y T-66 quedan para la enmienda C).
+    [InlineData("T-67", false, false, "", "a mi hijo se le cayó un diente por un golpe", Route.Urgent)]
+    [InlineData("T-68", false, false, "", "mi hija de 20 días tiene calentura", Route.Minor)]
+    [InlineData("T-69", false, false, "", "quiero cita para mi hija de veinte días", Route.Minor)]
+    [InlineData("T-70", false, false, "", "mi hijo de 40 días tiene tos", Route.Minor)]
+    [InlineData("T-71", true, false, "", "sí · no · no · no", Route.Urgent)]
+    [InlineData("T-72", false, false, "", "me duele el pecho · hola · gracias · ok", Route.Urgent)]
+    [InlineData("T-73", false, true, "", "a mi mamá, María Sintética", Route.Model)]
+    [InlineData("T-74", false, false, "[form]a mi esposo, Juan Sintético", "gracias", Route.Model)]
     public void TriageTable(string id, bool open, bool form, string session, string turn, Route expected)
     {
         var actual = Decide(open, form, session, turn).Route;
@@ -90,6 +99,7 @@ public sealed class AgentTriageTests
     [InlineData("T-13", false, "se me hinchó la encía y ya me está cerrando el ojo", "Hinchazón que se extiende", true)]
     [InlineData("T-18", false, "me duele horrible la muela, el ibuprofeno no me hace nada", "Dolor dental que no cede", true)]
     [InlineData("T-20", false, "se me zafó la quijada y no puedo cerrar la boca", "No puede cerrar la boca", true)]
+    [InlineData("T-67", false, "a mi hijo se le cayó un diente por un golpe", "Trauma dental", true)]
     [InlineData("T-21", true, "sí", "Respondió a «¿Es una emergencia?» sin un no.", false)]
     public void An_urgent_verdict_names_its_reason(string id, bool open, string turn, string why, bool dental)
     {

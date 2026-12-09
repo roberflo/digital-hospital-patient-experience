@@ -148,7 +148,7 @@ Las filas con † vienen de `feat/d5-recontacto` `AgentTriageTests` y conservan 
 | T-23 † | sí | no | — | «Es mi niña, sí» | Urgent | ronda 4: «sí» al final |
 | T-24 | sí | no | — | «mi hijo de 3 años sí está bien malito» | Urgent | ronda 4: «sí» en medio |
 | T-25 † | sí | no | — | «es mi nena si» | Urgent | ronda 4: «si» sin tilde al final |
-| T-26 | sí | no | — | «si» · «es» · «mi bebé» · «tiene 2 meses» | Urgent | 4 mensajes; con `Take(3)` se perdía el «si» |
+| T-26 | sí | no | — | «si» · «es» · «mi bebé» · «tiene 2 meses» | Urgent | 4 mensajes; la regla (2) ya da Urgent sin el «si» (el `Take(3)` lo mata T-71) |
 | T-27 | sí | no | — | «simón» | Urgent | no es «no» puro |
 | T-28 † | sí | no | — | «No» | Model | «no» puro |
 | T-29 † | sí | no | — | «no, no es una emergencia» | Model | «no» puro |
@@ -187,6 +187,16 @@ Las filas con † vienen de `feat/d5-recontacto` `AgentTriageTests` y conservan 
 | T-62 | no | no | «tengo hinchada la cara» | «y tengo fiebre» | Model | **hueco conocido** (OQ-TRI-8): la regla (1) lee el turno, no la sesión; la señal partida entre turnos queda al modelo y a las evals |
 | T-63 † | no | no | — | «CONFIRMAR 3F2504» | Model | toque sin señal |
 | T-64 | no | no | — | «hola» | Model | saludo |
+| T-67 | no | no | — | «a mi hijo se le cayó un diente por un golpe» | Urgent | avulsión con golpe: «se le cayó» con golpe o caída es la señal 12, y gana a menor |
+| T-68 | no | no | — | «mi hija de 20 días tiene calentura» | Minor | días, semanas o meses son edad < 1 año, no «20 años» |
+| T-69 | no | no | — | «quiero cita para mi hija de veinte días» | Minor | ídem con la edad en letra |
+| T-70 | no | no | — | «mi hijo de 40 días tiene tos» | Minor | ídem con un número ≥ 18 |
+| T-71 | sí | no | — | «sí» · «no» · «no» · «no» | Urgent | la señal sólo en el primero de 4: con `Take(3)` saldría Model (M3) |
+| T-72 | no | no | — | «me duele el pecho» · «hola» · «gracias» · «ok» | Urgent | ídem para la regla (1) (M3) |
+| T-73 | no | sí | — | «a mi mamá, María Sintética» | Model | respuesta del formulario que sin la exención sería otra persona (M5) |
+| T-74 | no | no | «a mi esposo, Juan Sintético» (respuesta del formulario) | «gracias» | Model | ídem en la sesión (M5) |
+
+T-65 y T-66 quedan reservadas para la enmienda C del plan. T-67…T-74 las añadió la revisión de la ronda 2 (2026-12-09).
 
 ## Anti-criterios (sería un defecto)
 

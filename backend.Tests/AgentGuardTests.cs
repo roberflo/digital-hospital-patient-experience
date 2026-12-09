@@ -562,6 +562,15 @@ public sealed class AgentGuardTests : IAsyncLifetime
     [InlineData("en un accidente se le metió un diente", true)]
     [InlineData("le dieron un golpe y le sangra la boca", true)]
     [InlineData("a mi cipota se le cayó el diente de leche, ¿la pueden ver?", false)]    // T-11, negativo del experto
+    // Revisión ronda 2: «se cayó» del diente con golpe o caída es la avulsión (la de la frase IADT).
+    [InlineData("con el golpe se le cayó el diente", true)]
+    [InlineData("le pegaron un pelotazo y se le cayó un diente", true)]
+    [InlineData("se me cayó un diente por una caída", true)]
+    [InlineData("se cayó y se le cayeron dos dientes", true)]
+    [InlineData("se golpeó y perdió un diente", true)]
+    [InlineData("me caí y se me aflojó un diente", true)]
+    [InlineData("se le quebró el diente al caerse", true)]
+    [InlineData("se le cayó solito el diente de leche", false)]
     // 13. Hinchazón que se extiende: face, gum or jaw with fever, closing the eye, down the neck, under the tongue, or not swallowing or opening.
     [InlineData("tengo la cara hinchada por una muela y tengo calentura", true)]          // T-12
     [InlineData("se me hinchó la encía y ya me está cerrando el ojo", true)]              // T-13

@@ -6,7 +6,7 @@ Las líneas citadas son de esa base.
 **El plan no está listo para implementarse entero.** Los pasos 0 a 2 se pueden hacer ya. El paso 3, que cablea `Triage` en el
 runtime, **no puede quedar verde** con la spec tal como está: la propia spec lo prohíbe en TRI-12, TRI-15 y en un anti-criterio
 («ninguna prueba existente editada»), pero aplicar sus reglas al código de `main` `1f084c6` rompe pruebas existentes en tres
-grupos (A, B y C). El refinador tiene que enmendar la spec antes del paso 3. Ninguno es una ambigüedad clínica.
+grupos (A, B y C), y la definición de «Respuesta al formulario» pierde un menor dicho en el mismo turno (D). El refinador tiene que enmendar la spec antes del paso 3. Ninguno es una ambigüedad clínica.
 
 ## 0. Bloqueos: enmiendas a la spec antes del paso 3
 
@@ -19,6 +19,8 @@ enmienda va en `agent-triage.md` antes del paso 3. Ninguno es clínico.
 | A | `AgentGuardTests.NoSlotWithinEightHoursAsksWhetherItIsAnEmergency`, fila `(30, true, 0, false)` (`AgentGuardTests.cs:201`) | Con la pregunta abierta, el paciente responde «No, ¿qué hay mañana?». No es un «no» puro, así que la regla (2) lo hace `Urgent` y la prueba espera `agent`. | Cambiar **sólo la entrada** a «No», como hizo `feat/d5-recontacto`. La aserción (no volver a preguntar) no cambia. TRI-15 debe nombrar esta fila. |
 | B | `AgentIntakeFlowTests.ARequestForSomeoneElseGetsNoTappableHoursWithoutARecord` (`:190`) | «Quiero una cita para mi papá» pasa a `OtherPerson`: traspaso sin modelo. La prueba exige `model.Calls == 2` y la lista retenida en el prompt. | Retirarla citando TRI-9. Su intención (no ofrecer horarios a un tercero) la cubre con más fuerza `Another_adult_goes_to_a_person`. TRI-15 debe nombrarla. |
 | C | `AgentIntakeFlowTests.ARelationshipSaidInFrontOfTheContactsNameIsNotAskedAgain` (`:379`), la prueba de `:348`, y `AgentEvidenceTests` (la constante `S`, `:18`, y `:103`, `:115`) | «Mi hija Sofía Sintética, 7000-0007», dicho **sin que nadie lo pidiera** en un autorregistro, es «mi hija sin edad», o sea señal de menor según «Lenguaje». INV-TRI-5 sólo exime la respuesta al formulario. Resultado: traspaso a mitad de un registro adulto. | Añadir **OQ-TRI-9 (asumida)**: un pariente seguido, en la misma cláusula, por un nombre y un teléfono (7 dígitos o más) es un dato de contacto y no una señal de menor ni de otra persona. Filas nuevas: T-65 «Mi hija Sofía Sintética, 7000-0007» ⇒ `Model`, T-66 «mi hija Sofía necesita cita» ⇒ `Minor`. La alternativa es editar unas seis pruebas y aceptar el sobre-traspaso. Eso lo decide el refinador, no el plan. |
+
+| D | Ninguna de `main`: el defecto está en la definición (revisión de la ronda 2). | «Respuesta al formulario» es **cualquier** mensaje del turno cuando el agente preguntó el contacto (`registering`), y en la sesión cada mensaje de ese tramo queda `Form` para siempre (`AgentMemory.TriageSession`). Con el turno «Mi hija Sofía, 7000-0007» · «quiero cita para mi hijo de 5» el resultado es `Model`, y en turnos siguientes ese «mi hijo de 5» tampoco cuenta: el formulario sigue y registra a quien escribe. Cumple la letra de «Lenguaje» y rompe el fin de INV-TRI-5. | Que sea respuesta del formulario **sólo el primer mensaje** del tramo que sigue a la pregunta; los demás se leen. Fila nueva: «Mi hija Sofía, 7000-0007» · «quiero cita para mi hijo de 5» con Form ⇒ `Minor`. Se decide con C, porque C también exime contactos dichos fuera del formulario. No se implementa hasta que el refinador enmiende «Respuesta al formulario». |
 
 Hay dos avisos que no bloquean:
 
@@ -144,9 +146,9 @@ rojo y se revierte.
 |---|---|
 | M1 `Minor` antes que `Urgent` | T-3, T-9, T-10, T-61 |
 | M2 regla (2) con `Affirms` | T-23…T-25, T-27, T-31…T-35 |
-| M3 `TakeLast(3)` en `Triage` y en la cola del runtime | T-3, T-26, T-43, `A_four_message_turn…` |
+| M3 `TakeLast(3)` en `Triage` y en la cola del runtime | T-43, T-71, T-72, `A_four_message_turn…` (T-3 y T-26 no: su señal sigue en los tres últimos o la regla (2) la cubre; medido en la ronda 2) |
 | M4 la sesión es sólo el último mensaje | T-44, T-45, TRI-3 |
-| M5 `Form` ignorado | T-55, T-57, T-59 |
+| M5 `Form` ignorado | T-55, T-59, T-73, T-74 (T-57 no: «mi contacto de emergencia es mi mamá» no es señal de otra persona ni sin la exención) |
 | M6 `OtherPerson` antes que `Minor` | T-48 |
 | M7 sin señales dentales | T-12…T-20; T-9/T-10 pasan a `Minor` |
 | M8 `PlainNo` = «empieza por no» | T-31…T-33 |
