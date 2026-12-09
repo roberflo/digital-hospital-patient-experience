@@ -49,17 +49,18 @@ check(call('/api/me',token=a)[1]['tenant']['id']==keycloak_dev.TENANT_A and call
 parts=a.split('.');payload=keycloak_dev.claims(a);assert payload['tenant_id']==keycloak_dev.TENANT_A;payload['tenant_id']=keycloak_dev.TENANT_B
 parts[1]=base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip('=')
 check(call('/api/contacts',token='.'.join(parts))[0]==401,'Token with a tampered tenant claim is rejected')
-suffix=str(int(time.time()))[-7:];phone='50371'+suffix
-status,c=call('/api/contacts','POST',{'name':'Paciente Sintético '+suffix,'phone':phone,'email':'test@example.invalid','tags':'API test','tenantId':keycloak_dev.TENANT_B},a)
+# The form sends E.164 (frontend/src/lib/phone.ts): «+503» and 8 digits; the stored value and the wa_id are the digits.
+suffix=str(int(time.time()))[-7:];phone='5036'+suffix
+status,c=call('/api/contacts','POST',{'name':'Paciente Sintético '+suffix,'phone':'+'+phone,'email':'test@example.invalid','tags':'API test','tenantId':keycloak_dev.TENANT_B},a)
 check(status==201,'Create contact persists')
 check(c['tenantId']==keycloak_dev.TENANT_A,'Mass assignment cannot change tenant')
-check(call('/api/contacts','POST',{'name':'Duplicate','phone':phone},a)[0]==409,'Duplicate phone is rejected')
+check(call('/api/contacts','POST',{'name':'Duplicate','phone':'+'+phone},a)[0]==409,'Duplicate phone is rejected')
 local='7'+str(int(time.time()))[-7:];status,lc=call('/api/contacts','POST',{'name':'Paciente Local '+suffix,'phone':local},a)
 check(status==201 and lc['phone']=='503'+local,'A local 8-digit phone is saved with +503')
 check(call('/api/contacts','POST',{'name':'Duplicate','phone':'503'+local},a)[0]==409,'The same phone with +503 is the same contact')
 check(call('/api/contacts/'+lc['id'],'PUT',{'name':'Paciente Local Editado','phone':local},a)[0]==200,'Editing the name with the local phone keeps the contact')
 check(not any(x['id']==c['id'] for x in call('/api/contacts',token=b)[1]),'Cross-tenant list isolation')
-check(call('/api/contacts/'+c['id'],'PUT',{'name':'Attack','phone':phone},b)[0]==404,'Cross-tenant update rejected')
+check(call('/api/contacts/'+c['id'],'PUT',{'name':'Attack','phone':'+'+phone},b)[0]==404,'Cross-tenant update rejected')
 check(call('/api/activities','POST',{'body':'attack','contactId':c['id']},b)[0]==404,'Cross-tenant note reference rejected')
 check(call('/api/opportunities','POST',{'title':'attack','contactId':c['id'],'value':0,'stage':'new'},b)[0]==404,'Cross-tenant opportunity rejected')
 status,o=call('/api/opportunities','POST',{'title':'Control sintético','contactId':c['id'],'value':50,'stage':'new'},a)
