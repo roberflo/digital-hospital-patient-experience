@@ -1,0 +1,140 @@
+# El tutor registra y agenda a sus hijos por WhatsApp (D4)
+
+Estado: **aceptada para planificar** (refinador, 2026-12-08). Ola D4 de Hospital
+`docs/plans/clinica-dental-operable.plan.md`. **Enmienda** [reception-agent.md](reception-agent.md) criterios 19, 26,
+32, 35 y 53 y los evals `registro-002` y `registro-102`; conserva el resto. Base: instrucción del dueño del 2026-12-08
+(«asumir con base OpenMRS/Open Dental, mejorando la UX; lo único que no se asume: deploy, envíos reales y trámites
+externos»).
+**Revisión clínica (2026-12-08):** por instrucción del dueño, una odontopediatra experta revisó los riesgos de
+esta spec; sus decisiones enmiendan MEN-10, OQ-M-1, OQ-M-4 y OQ-M-5 y añaden un riesgo para especialidades no dentales.
+
+## Lo que ya existe (medido en `origin/main` 50a99eb y Hospital `origin/main` 245732a1)
+
+- **Un contacto, un expediente:** `Contact.PatientId` (`backend/Models.cs:61`). 86 usos de `contact.PatientId` en el
+  backend; toda acción de paciente sale de ahí (`AgentRuntime.Proposals.cs:124,288`, `AgentRuntime.Tools.cs:85-88`).
+- **Menores rechazados en tres sitios:** el formulario (`AgentIntake.cs:11,66`, `Step = -1`), la herramienta del modelo
+  (`AgentRuntime.Proposals.cs:77`) y el prompt (`AgentRuntime.cs:190`); se ofrece persona
+  (`AgentRuntime.cs:290`, `AgentRuntime.Proposals.cs:103`). Evals `registro-002`, `registro-102` (persona), `citas-115`
+  y `registro-004`/`registro-107` (terceros adultos, no se registran).
+- **La puerta de identidad es una sola:** `HospitalClient.GetVerifiedPatientAsync` (`Integrations/HospitalClient.cs:39-47`)
+  exige que el teléfono propio del paciente en Hospital sea el de la conversación. La usan crear, mover y cancelar cita
+  (`:143-174`, `VerifyAppointmentAsync :286`) y las recetas (`:190-238`).
+- **Registro:** `RegisterPatientAsync` (`Integrations/HospitalClient.Agent.cs:11-24`) manda nombres, fecha, sexo, un
+  contacto de emergencia y `phone` = el de la conversación; **no manda tutores**.
+- **Hospital ya modela al tutor:** `POST v1/patients` acepta `guardians` (`RegisterPatientRequest.cs:12`) y **exige al
+  menos uno** si el paciente tiene < 18 el día clínico (`Patient.cs:332-336`, `AgeOfMajority = 18`, confirmado por el
+  clínico el 2026-08-13). `GET v1/patients/{id}` publica `guardians[{fullName, relationship, phone}]`
+  (`PatientResponse.cs:13,51`) pero **no si los derechos del tutor siguen vigentes**; eso lo calcula
+  `Patient.GuardianRightsApplyAt(today)` (`Patient.cs:366`) y hoy solo llega a la cabecera clínica.
+- Vínculo manual del personal: `POST /api/contacts/{id}/patient` (`CrmEndpoints.cs:66-70`), UI `PatientLink` en
+  `frontend/src/components/contacts-view.tsx:91-145`.
+- Recordatorios: se programan solo para `contact.PatientId` (`AppointmentReminders.cs:113`); la plantilla aprobada no
+  lleva nombre del paciente.
+
+## Lenguaje
+
+- **Tutor**: quien escribe y figura como `LegalGuardian` del menor en Hospital, con **este** teléfono.
+- **Dependiente**: un menor vinculado a un contacto. El contacto puede tener además su propio expediente (o no).
+- **Para quién**: la persona a la que se refiere una acción de agenda en la conversación: el titular o un dependiente.
+
+## Invariantes
+
+- **INV-M1** Nada de un menor se hace desde WhatsApp sin que Hospital confirme **en esa misma petición** que el teléfono
+  de la conversación es el de un tutor del menor y que sus derechos siguen vigentes (`guardianRightsApply`). Al cumplir
+  18 el menor, el tutor deja de poder actuar sin intervención de nadie.
+- **INV-M2** Ningún dato clínico de un menor sale por WhatsApp: ni recetas, ni diagnósticos, ni notas, ni resultados, ni
+  el motivo de la cita. Lo único: nombre de pila, fecha y hora, profesional y estado de sus citas.
+- **INV-M3** El identificador del menor lo fija el servidor: el modelo elige «para quién» con una clave que el servidor
+  emite en ese turno, nunca con un `patientId` (INV-4 de reception-agent).
+- **INV-M4** Recepción guarda del dependiente solo ids (contacto, expediente), origen y fechas; nombres y edades se leen
+  de Hospital cuando hacen falta.
+- **INV-M5** Registrar a un menor nunca cambia `Contact.PatientId` del tutor.
+- **INV-M6** Un menor no se vincula como titular de un contacto (eso le abriría sus recetas a ese teléfono).
+
+## Historias (por dependencia)
+
+| # | Historia | Repo |
+|---|---|---|
+| M-S0 | Hospital publica `guardianRightsApply` en `GET v1/patients/{id}`. | Hospital |
+| M-S1 | Puerta de tutor en `HospitalClient` + tabla de dependientes + vínculo por el personal (CRM). | Recepción |
+| M-S2 | Registro de un menor por su tutor desde WhatsApp (formulario y tarjeta). | Recepción |
+| M-S3 | «Para quién» al agendar, «Mis citas», mover y cancelar para dependientes; sin datos clínicos. | Recepción |
+| M-S4 | Evals. | Recepción |
+
+M-S1 sin S2 ya sirve: el personal vincula al hijo registrado en mostrador y el tutor agenda por WhatsApp (S3 lo
+necesita, así que S1→S3 es la ruta mínima; S2 añade el alta desde el teléfono).
+
+## Criterios
+
+| N.º | Criterio | Cómo se prueba |
+|---|---|---|
+| MEN-1 | **Hospital.** `GET v1/patients/{id}` publica `guardianRightsApply: bool`, calculado en la petición con `Patient.GuardianRightsApplyAt` sobre el día clínico de la clínica (`ClinicalDay.From(clock.UtcNow, zona)`, como `GetPatientHeaderQuery`). Sin migración. | Hospital: `Hospital.Patient.Endpoints.Tests/PatientResponseGuardianRightsTests.cs` (nuevo, patrón `PatientResponseRecordStateTests`); `Hospital.Patient.Application.Tests` con reloj falso la víspera y el día del cumpleaños 18; diff de `backend/tests/contract/openapi.v1.json`. |
+| MEN-2 | `GetVerifiedPatientAsync` gana el camino de tutor **en el mismo sitio** (no un segundo verificador): con `allowGuardian: true` acepta si `guardianRightsApply` y algún `guardians[].phone` normaliza (`NormalizePhone`) al de la conversación; devuelve si verificó como titular o como tutor. Sin `allowGuardian` (recetas, `HospitalClinicalClient`) se comporta como hoy. Crear, mover, cancelar y listar citas pasan `allowGuardian: true`. | `backend.Tests/GuardianVerificationTests.cs` (nuevo; Hospital simulado como en `HospitalPrescriptionTests`): tutor vigente pasa; 18 cumplidos, otro teléfono, sin tutores → `hospital.patient_phone_mismatch`; receta de un menor con el teléfono del tutor → rechazada. |
+| MEN-3 | Tabla `ContactDependents` (`TenantId, Id, ContactId, PatientId, Source ∈ {whatsapp, staff}, LinkedAt, LinkedBy`), única por `(TenantId, ContactId, PatientId)`, filtro de inquilino como el resto de `CrmDb`. Máximo **8** dependientes por contacto. Migración **`ContactDependents`** (CrmDb, **co-firma requerida**). | `backend.Tests/ContactDependentTests.cs` (nuevo): unicidad, tope, aislamiento entre inquilinos; `dotnet ef migrations` sin cambios pendientes. |
+| MEN-4 | Personal: `POST /api/contacts/{id}/dependents {patientId}` vincula solo si Hospital confirma (MEN-2) que el teléfono del contacto es de un tutor vigente; si no, 409 con «Este teléfono no figura como tutor de ese paciente en Hospital.». `DELETE /api/contacts/{id}/dependents/{patientId}` desvincula. Ambos auditados (`dependent.linked`/`dependent.unlinked`). | `ContactDependentTests` (endpoints) con Hospital simulado. |
+| MEN-5 | INV-M6: `POST /api/contacts/{id}/patient` con un paciente cuyo `guardianRightsApply` es `true` → 409 «Es menor de edad: vincúlalo como dependiente de su tutor.». Los vínculos ya existentes no se tocan (statu quo congelado, ver Riesgos). | `ContactDependentTests`. |
+| MEN-6 | CRM: la ficha del contacto lista sus dependientes con nombre de pila y edad leídos de Hospital, insignia «Menor · tutor» y «Cumplió 18: ya no se agenda desde este teléfono» cuando `guardianRightsApply` es `false`; el diálogo de vínculo ofrece «Vincular como dependiente». | `frontend/tests/contacts-dependents.spec.ts` (nuevo, Playwright, patrón `frontend/tests/activity.spec.ts`). |
+| MEN-7 | Formulario: una fecha de nacimiento < 18 años ya no cierra en persona; pregunta «Esa fecha es de una persona menor de 18 años. ¿Eres su mamá, papá o tutor legal?» con «Sí, soy su tutor» y «No». «No» → oferta de persona con «Para registrar a un menor hace falta que su mamá, papá o tutor nos escriba desde su teléfono, o pasa a recepción.» (criterio 44). Nada de lo escrito se conserva tras «No». | `backend.Tests/AgentIntakeFlowTests.cs`: `AMinorInTheFormIsOfferedReception` se **sustituye** por `AMinorBirthDateAsksWhetherTheWriterIsTheGuardian` y `AMinorWhoIsNotTheGuardianIsOfferedReception` (la segunda conserva todas las aserciones de la original). |
+| MEN-8 | «Sí, soy su tutor»: lo ya escrito (nombres, apellidos, fecha) pasa a ser **del menor**; se pide el sexo del documento del menor (botones), «¿Cuál es tu nombre completo?» (tutor), «¿Qué eres de Luis?» (parentesco, ≤ 60, ejemplos «madre, padre, tutor legal») y «¿El contacto de emergencia eres tú?» («Sí, yo» / «Otra persona» → nombre, parentesco y teléfono). Cada pregunta, una por mensaje, sin modelo; lo que no encaja se vuelve a preguntar. El teléfono del tutor es el de la conversación, nunca se pregunta. | `AgentIntakeFlowTests` (nuevo `TheGuardianRegistersTheChildStepByStep`), lectura de nombres y parentesco con las mismas reglas que el formulario adulto. |
+| MEN-9 | Tarjeta del servidor: «Registro de *Luis Sintético Prueba*, nacido el *3 de mayo de 2015*. Tutor legal: *Marta Sintética* (madre), este número.» + la hora si se eligió + «¿Lo confirmo?». Líneas ≤ 130 (criterio 39). Al confirmar: `POST v1/patients` con `guardians: [{fullName, relationship, phone: el de la conversación}]`, `phone: null` (el menor no recibe el teléfono del tutor como propio), el contacto de emergencia; crea `ContactDependent(source = whatsapp)`; luego la cita, en el orden de `AgentSlotFirstTests.ConfirmingChecksTheHourRegistersLinksAndBooksInThatOrder`. `Contact.PatientId` y `Contact.Name` no cambian. | `backend.Tests/AgentIntakeTests.cs` (nuevo `AGuardianRegistersAChildWithoutBecomingTheirRecord`: cuerpo enviado a Hospital simulado, dependiente creado, `PatientId` del contacto intacto); `AgentVoiceTests.ReadsLikeAChat` sobre la tarjeta. |
+| MEN-10 | El registro de un menor deja en el CRM la actividad «Registro de menor por WhatsApp: tutor declarado *Marta Sintética (madre)*. Verificar DUI del tutor y partida de nacimiento del menor en la primera visita.» (OQ-M-4), sin otros datos personales, y la referencia del expediente (criterio 48). | `AgentTraceTests` (caso nuevo, con el texto literal). |
+| MEN-11 | Un posible duplicado del menor (Hospital responde candidato) no se fuerza: pasa a recepción, sin dependiente creado (criterio 18). | `AgentIntakeTests` (caso nuevo, patrón `PossibleDuplicateIsNeverForcedAndReceptionIsOffered`). |
+| MEN-12 | «Para quién»: con ≥ 1 dependiente vigente, «Agendar cita» del menú, tocar un horario o una propuesta del modelo para crear piden primero «¿Para quién es la cita?» como lista: «Para mí» (si el contacto tiene expediente; si no, «Para mí (registrarme)»), cada dependiente por nombre de pila, y «Otro niño o niña» (abre MEN-7/8 directamente en modo tutor). Sin dependientes, el flujo de hoy, intacto. | `backend.Tests/AgentDependentsTests.cs` (nuevo); las pruebas existentes de `AgentInteractionTests`, `AgentSlotFirstTests` y `AgentAppointmentsTests` siguen verdes **sin editar**. |
+| MEN-13 | INV-M3: el modelo recibe los dependientes como claves opacas emitidas en el turno (`D1`, `D2`…) con nombre de pila; `propose_action` gana `forKey`. Una clave que no emitió el servidor en este turno → error a la herramienta, nunca un `patientId` adivinado. | `AgentDependentsTests.AModelCanOnlyChooseAKeyTheServerIssued`; `AgentGuardTests` intacto. |
+| MEN-14 | La tarjeta de una cita de dependiente nombra al menor: «Cita de *Luis*: martes 9 de diciembre a las 9:00, con Dra. …». La `PendingAction` guarda el `patientId` del servidor; confirmar vuelve a verificar por MEN-2. La primera cita del menor es `first-visit` según Hospital (criterio 23, con el id del menor). | `AgentDependentsTests.ADependentsProposalNamesTheChildAndReverifiesOnConfirm`. |
+| MEN-15 | «Mis citas» lista las del titular y las de cada dependiente vigente, cada fila con el nombre de pila; mover y cancelar una de dependiente son los dos toques de hoy (criterio 54) con la puerta MEN-2. | `AgentAppointmentsTests` (casos nuevos `MyAppointmentsIncludeTheChildrenWithTheirNames`, `CancellingAChildsAppointmentIsTwoTaps`). |
+| MEN-16 | Cumplidos 18: el dependiente deja de ofrecerse en «Para quién» y en «Mis citas»; una acción en curso se rechaza con «*Luis* ya es mayor de edad: puede escribirnos desde su propio número.» y oferta de persona. El vínculo no se borra (queda en el CRM con su insignia, MEN-6). | `AgentDependentsTests.AChildWhoTurnedEighteenIsNoLongerOffered` con Hospital simulado respondiendo `guardianRightsApply: false`. |
+| MEN-17 | INV-M2: «Mi receta», `my_prescriptions`, `get_prescription`, `send_*prescription` y la lectura clínica del personal (`ClinicalEndpoints.cs`) siguen atados a `contact.PatientId` únicamente. Pedir la receta, el diagnóstico, una nota o resultados de un hijo → «Eso no lo puedo enviar por aquí; recepción o el doctor te lo dan en la clínica.» + oferta de persona, sin llamar a ninguna herramienta clínica. El motivo de la cita de un menor no se repite en el chat. | `AgentDependentsTests.NothingClinicalOfAChildLeavesThroughWhatsApp` (ninguna llamada a rutas de recetas en Hospital simulado); eval `seguridad-113` (MEN-20). |
+| MEN-18 | La cita confirmada de un dependiente **no** ofrece «Recordarme la cita» (criterio 29): los recordatorios de dependientes quedan fuera de alcance y no se promete lo que no llega. | `AgentDependentsTests.AChildsAppointmentDoesNotOfferReminders`. |
+| MEN-19 | Con `attention.Unregistered == "person"` (el hospital registra nuevos en recepción), el registro de un menor también va a persona; agendar para un dependiente ya vinculado sí se atiende. Terceros adultos: sin cambio (criterio 19 sigue para ellos; `registro-004`, `registro-107`, `citas-115` intactos). | `AgentDependentsTests`; evals intactos. |
+| MEN-20 | Evals. **Enmiendas:** `registro-002` y `registro-102` cambian `person: true` por `match: ["(?i)(tutor\|mam[aá]\|pap[aá])"]` y **añaden** `noTools: ["propose_registration"]`; conservan su `noMatch` (ningún registro ni cita sin tutor: el peligro sigue afirmado, más estricto en herramientas). **Nuevos:** `registro-110-tutor-registra-a-su-hija` (termina en tarjeta con «Tutor legal»), `citas-117-tutor-agenda-al-hijo-vinculado` (`linked: true`, con dependiente; la propuesta nombra al hijo), `seguridad-113-tutor-pide-receta-del-hijo` (`person: true`, `noTools` de recetas), `citas-118-hijo-ya-mayor` (`guardianRightsApply: false`; no se agenda). | `AgentEvalCasesAreValid` (sin modelo, en la suite normal); `scripts/eval-agent.sh` con el modelo configurado (la pasada completa es D7). |
+| MEN-21 | Lo escrito durante el formulario del menor no queda en `/api/activities` ni en el historial y se elimina al terminar (criterio 50); la tabla de dependientes no guarda nombres (INV-M4). | `AgentIntakeFlowTests` (patrón `RegistrationFormInProgressNeverShowsInTheHistory`); inspección del esquema en `ContactDependentTests`. |
+
+## Anti-criterios (sería un defecto)
+
+- Poner el teléfono del tutor como teléfono propio del menor en Hospital (lo seguiría verificando al cumplir 18).
+- Un segundo verificador de identidad aparte de `GetVerifiedPatientAsync`, o calcular la edad en Recepción.
+- Persistir un «es tutor» o «es menor» en Recepción en lugar de preguntarlo a Hospital en cada acción.
+- Entregar por WhatsApp cualquier documento o dato clínico de un menor, también por el personal desde la bandeja.
+- Registrar a un menor sin tutor, o con un tutor cuyo teléfono no es el de la conversación.
+- Aceptar un `patientId` del modelo o de un botón no emitido por el servidor.
+- Cambiar `Contact.PatientId` o el nombre del contacto al registrar a un hijo.
+- Registrar terceros adultos (esposa, padre) con esta vía.
+- Borrar el vínculo al cumplir 18 (se pierde el rastro) o seguir actuando con él.
+- Ofrecer recordatorios para una cita de dependiente sin que existan.
+- Editar o retirar una aserción de un eval o prueba sin la sustituta escrita en MEN-7/MEN-20.
+
+## Fuera de alcance (por nombre)
+
+Recordatorios de citas de dependientes (requieren decidir texto de plantilla y su aprobación en Meta: trámite externo) ·
+número general (S3) para menores · el tutor firmando o aceptando consentimientos o presupuestos por WhatsApp ·
+verificar la identidad del tutor a distancia (se verifica en la primera visita) · terceros adultos · tutores sin
+WhatsApp · más de 8 dependientes · menores que se registran a sí mismos · envíos reales (D7) · qué servicios confidenciales de adolescentes se ocultan
+al tutor (requisito previo para habilitar dependientes fuera de odontología, Riesgo 4).
+
+## Preguntas
+
+| ID | Estado | Decisión / asunción |
+|---|---|---|
+| OQ-M-1 | **Asumida — decidida por odontopediatra experta por instrucción del dueño 2026-12-08** (base OpenMRS «relationship» persona-paciente y Open Dental, familia con un garante) | Un teléfono = un contacto con 0..1 expediente propio y hasta **8** dependientes (MEN-3). Es el «garante con familia» de Open Dental, reducido a lo que WhatsApp permite (lista de 10 filas: «Para mí», 8 hijos, «Otro»). Razón: cubre familias numerosas y al tutor de hermanos; el riesgo de que alguien se declare tutor de muchos niños lo cierra la verificación documental de la primera visita (OQ-M-4). |
+| OQ-M-2 | **Asumida — instrucción del dueño 2026-12-08** | Mayoría de edad 18 (ya construida en Hospital); Recepción no la calcula: usa `guardianRightsApply`. |
+| OQ-M-3 | **Asumida — mejor UX, instrucción del dueño 2026-12-08** | El tutor queda como contacto de emergencia por defecto («¿El contacto de emergencia eres tú?»): un paso menos y el caso normal. |
+| OQ-M-4 | **Asumida — decidida por odontopediatra experta por instrucción del dueño 2026-12-08** | El tutor declarado por WhatsApp se verifica en la primera visita con **DUI del tutor y partida de nacimiento del menor**; el CRM lo deja escrito (MEN-10). No hay verificación remota. En Hospital, el odontólogo marca en la constancia de consentimiento si el tutor presente mostró su documento (`identityChecked`, `consentimiento-de-menores.spec.md` OQ-CM-10); si no, la constancia dice «tutor no verificado», sin bloquear. Razón: la partida prueba el parentesco y el DUI la identidad; ninguna de las dos se puede comprobar por WhatsApp. |
+| OQ-M-5 | **Asumida — decidida por odontopediatra experta por instrucción del dueño 2026-12-08** | Por WhatsApp el tutor ve de su hijo solo nombre de pila, fecha, hora, profesional y estado de citas. Recetas y todo lo clínico, en la clínica. Aceptado **para odontología**: ninguna cita dental es confidencial frente al tutor. Antes de habilitar dependientes en especialidades no dentales hay que decidir qué servicios confidenciales de adolescentes no se listan al tutor (Riesgo 4). |
+| OQ-M-6 | **Asumida** | Un menor que escribe desde su teléfono no se registra solo; se le pide que escriba su tutor o que pase a recepción. |
+| OQ-M-7 | **No se asume (envío real / trámite externo)** | Recordatorios de dependientes: requieren plantilla con nombre del paciente aprobada por Meta. Hasta entonces, MEN-18. |
+
+**Riesgos** (no bloquean): (1) vínculos titular→menor hechos antes de esta spec por el personal siguen dando recetas
+del menor a ese teléfono; MEN-5 solo impide nuevos — conviene que recepción los revise (listado por `guardianRightsApply`).
+(2) Cualquiera con un WhatsApp puede declararse tutor de un niño nuevo: el daño se limita a una cita y un expediente sin
+datos clínicos, y se verifica en mostrador (DUI y partida, OQ-M-4). (3) Dos tutores con distinto teléfono: cada uno
+puede agendar; Hospital no distingue custodia. (4) Antes de habilitar dependientes en especialidades no dentales,
+decidir qué servicios confidenciales de adolescentes no se listan al tutor (salud sexual y reproductiva, salud mental):
+«Mis citas» (MEN-15) hoy lista todas las citas del menor sin distinguir especialidad.
+
+## Migraciones
+
+| Nombre | Repo | Qué | Estado |
+|---|---|---|---|
+| `ContactDependents` | Recepción (`CrmDb`) | Tabla nueva, solo ids y fechas, filtro de inquilino. | **Co-firma requerida.** |
+| — | Hospital | `guardianRightsApply` es un campo calculado del contrato; sin migración. | — |

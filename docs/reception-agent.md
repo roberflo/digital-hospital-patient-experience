@@ -2,6 +2,8 @@
 
 Petición del propietario (2026-10-03): el agente de WhatsApp atiende citas, recetas emitidas e información habitual del hospital; sólo actúa sobre trabajo de recepción; y hay evals que dicen si funciona. El runtime usa Microsoft Agent Framework (`Microsoft.Agents.AI`). Amplía `appointment-agent.md`; no cambia sus decisiones.
 
+**Enmienda 2026-12-08 (D4):** [agent-menores.md](agent-menores.md) permite que el tutor registre y agende a sus hijos menores desde su teléfono; enmienda los criterios 19, 26, 32, 35 y 53 y los evals `registro-002`/`registro-102`. Para terceros adultos nada cambia.
+
 ## Lenguaje
 
 El paciente escribe; el agente **responde**, **consulta** (agenda, recetas emitidas, guía), **propone** un cambio de cita, **entrega** una receta ya firmada o **deriva** a una persona. Sólo el paciente **confirma**. Una **guarda** es código que decide sin consultar al modelo; una **eval** es un caso sintético que corre el runtime real contra el modelo real.
