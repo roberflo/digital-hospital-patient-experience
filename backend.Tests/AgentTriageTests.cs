@@ -17,11 +17,20 @@ public sealed class AgentTriageTests
     [InlineData("ronda 4: «si» al final", true, Route.Urgent, "es mi nena si")]
     [InlineData("ronda 4: «Sí» + «es mi niña» partido", true, Route.Urgent, "Sí", "es mi niña")]
     [InlineData("ronda 4: «si» + «mi bebé tiene 2 meses» partido", true, Route.Urgent, "si", "mi bebé tiene 2 meses")]
-    // Ronda 5 (council d5): with the question open a minor without a «sí» is SRV-13, never the model («su propio WhatsApp»).
-    [InlineData("ronda 5: «No, cita para mi hijo» con la pregunta abierta", true, Route.Minor, "No, quiero una cita para mi hijo de 6 años")]
-    [InlineData("ronda 5: «es para mi niña» con la pregunta abierta", true, Route.Minor, "es para mi niña")]
+    // Ronda 5 y salida C (consejo d5): with the question open a minor without a «sí» is a doubt between an emergency and a minor: the urgent handoff
+    // with the number, never the model («su propio WhatsApp»).
+    [InlineData("ronda 5 / salida C: «No, cita para mi hijo» con la pregunta abierta", true, Route.Urgent, "No, quiero una cita para mi hijo de 6 años")]
+    [InlineData("ronda 5 / salida C: «es para mi niña» con la pregunta abierta", true, Route.Urgent, "es para mi niña")]
     [InlineData("ronda 5: «para mi hijo» + «de 6 años» partido", false, Route.Minor, "una cita para mi hijo", "de 6 años")]
-    [InlineData("ronda 5: negación y menor", true, Route.Minor, "no es una emergencia, es para mi hijo de 6 años")]
+    [InlineData("ronda 5 / salida C: negación y menor", true, Route.Urgent, "no es una emergencia, es para mi hijo de 6 años")]
+    // Salida C: with the question open, anything but a plain «no» or a tap goes to a person, urgent: never the model.
+    [InlineData("salida C: otra cosa con la pregunta abierta", true, Route.Urgent, "el martes en la tarde")]
+    [InlineData("salida C: «no» con algo más", true, Route.Urgent, "No, ¿qué hay mañana?")]
+    [InlineData("salida C: dolor sin «sí» (AgentPersonChoiceTests)", true, Route.Urgent, "Me duele muchísimo, no aguanto")]
+    [InlineData("salida C: «no» + texto partido", true, Route.Urgent, "No", "pero me duele mucho")]
+    [InlineData("salida C: «no» + menor partido", true, Route.Urgent, "No", "es para mi hijo de 6 años")]
+    [InlineData("salida C: pregunta cerrada, otra cosa", false, Route.Model, "el martes en la tarde")]
+    [InlineData("salida C: «no» + «no» partido", true, Route.Model, "no", "No.")]
     [InlineData("ronda 1: menor con la pregunta cerrada", false, Route.Minor, "Quiero cita con el dentista para mi hijo de 7 años")]
     // SRV-14 and MR-35 win over the minor, with or without the question.
     [InlineData("SRV-14: diente por un golpe de un menor", false, Route.Urgent, "a mi hijo de 7 años se le salió un diente por un golpe")]
@@ -40,8 +49,10 @@ public sealed class AgentTriageTests
     [InlineData("toque CITA", false, Route.Model, "CITA 2026-12-10T09:00:00-06:00 3f2504e0-4f89-11d3-9a0c-0305e82c3301 30 Dra. Sintética")]
     [InlineData("toque CITA con la pregunta abierta", true, Route.Model, "CITA 2026-12-10T09:00:00-06:00 3f2504e0-4f89-11d3-9a0c-0305e82c3301 30 Dra. Sintética")]
     [InlineData("toque CONFIRMAR", false, Route.Model, "CONFIRMAR 3f2504e0-4f89-11d3-9a0c-0305e82c3301")]
-    // Asumidas, pendientes del dueño (sesgo de SaysYes): «si» sin tilde a mitad de frase no es un «sí»; uno al final sí.
-    [InlineData("asumida, pendiente del dueño: «mi bebe si esta muy mal»", true, Route.Minor, "mi bebe si esta muy mal")]
+    [InlineData("toque CONFIRMAR con la pregunta abierta", true, Route.Model, "CONFIRMAR 3f2504e0-4f89-11d3-9a0c-0305e82c3301")]
+    [InlineData("toque «No es emergencia» con la pregunta abierta", true, Route.Model, "no")]
+    // Asumidas, pendientes del dueño (OQ-D5-8): with the question open neither is a plain «no», so both are urgent (salida C).
+    [InlineData("asumida, pendiente del dueño: «mi bebe si esta muy mal»", true, Route.Urgent, "mi bebe si esta muy mal")]
     [InlineData("asumida, pendiente del dueño: «No, mañana si»", true, Route.Urgent, "No, mañana si")]
     public void TriageTable(string why, bool emergencyOpen, Route expected, params string[] turn) => Assert.True(expected == Triage(turn, emergencyOpen), why);
 

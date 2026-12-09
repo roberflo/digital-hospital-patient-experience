@@ -127,22 +127,25 @@ public static partial class AgentGuard
 
     /// <summary>A plain «sí» to the emergency question is an emergency; the model is not asked to judge it.</summary>
     public static bool Affirms(string body) => Yes().IsMatch(body);
-    /// <summary>The answer to «¿Es una emergencia?»: a «sí» anywhere («Es mi niña, sí», «mi hijo sí está muy mal») or a closing «si». On a doubt the emergency wins:
-    /// a needless urgent handoff costs a person's minute, a missed one the patient.</summary>
-    public static bool AnswersEmergency(string body) => Affirms(body) || SaysYes().IsMatch(body);
+    /// <summary>Salida C: what may answer an open «¿Es una emergencia?» without a person: a plain «no» («no es una emergencia» included) or a tap.
+    /// Anything else is a doubt, and a doubt is never the model's.</summary>
+    static bool Declines(string body) => PlainNo().IsMatch(NotAnEmergency().Replace(body, "")) || IsTap(body.Trim());
+    static bool IsTap(string body) => SlotChoice(body) is not null || GuideChoice(body) is not null || AppointmentChoice(body) is not null
+        || body is "MENU" or "AGENDAR" or "MISCITAS" or "RECETA" || body.StartsWith("CONFIRMAR ", StringComparison.Ordinal) || body.StartsWith("CORREGIR ", StringComparison.Ordinal);
 
     /// <summary>What the runtime does with a turn, decided here and nowhere else (SRV-15).</summary>
     public enum Route { Urgent, Minor, Model }
     /// <summary>SRV-15: the one decision between the urgent handoff, a person for a minor (SRV-13) and the model, in a fixed order read over each
     /// message of the turn and over the turn joined (a sign or an answer split across messages): (a) an alarm sign, a named emergency or an SRV-14
-    /// dental sign; (b) a «sí» to the open «¿Es una emergencia?»; (c) a minor, open question or not; (d) the model. On a doubt the emergency wins
-    /// (OQ-D5-6/7): a needless urgent handoff costs a person's minute, a missed one the patient.</summary>
+    /// dental sign; (b) salida C (consejo d5): with «¿Es una emergencia?» open, anything but a plain «no» or a tap, a «sí», a minor or «me duele
+    /// muchísimo» alike, since any doubt is urgent; (c) a minor, who always goes to a person; (d) the model. On a doubt the emergency wins (OQ-D5-6/7,
+    /// ESI/Manchester): a needless urgent handoff costs a person's minute, a missed one the patient.</summary>
     /// <param name="registering">The agent's previous message asked for the emergency contact, so «Emergencia: …» labels that field.</param>
     public static Route Triage(IReadOnlyList<string> turn, bool emergencyOpen, bool registering = false)
     {
         string[] read = [.. turn, string.Join("\n", turn)];
         if (read.Any(text => NamesEmergency(text, registering))) return Route.Urgent;
-        if (emergencyOpen && read.Any(AnswersEmergency)) return Route.Urgent;
+        if (emergencyOpen && !turn.All(Declines)) return Route.Urgent;
         return read.Any(ForMinor) ? Route.Minor : Route.Model;
     }
     /// <summary>The tool error for a request on behalf of someone else. A minor's goes to the guardian: never «escribe desde tu propio WhatsApp» (EVD-5).</summary>
@@ -263,7 +266,7 @@ public static partial class AgentGuard
     [GeneratedRegex(@"(?i)\b\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|g|ml|ui|gotas?|tabletas?|pastillas?|c[aá]psulas?|comprimidos?|ampollas?|cucharadas?)\b|\bcada\s+\d+\s*(?:horas?|hrs?|h|d[ií]as?)\b")] private static partial Regex Dose();
     [GeneratedRegex(@"(?i)\b(?:qued[oó]|est[aá]|ha\s+sido|ha\s+quedado|fue)\s+(?:ya\s+)?(?:confirmad|agendad|reprogramad|cancelad|reservad|programad)[ao]\b|\b(?:he|hemos)\s+(?:confirmado|agendado|reprogramado|cancelado|reservado)\b|\b(?:cancel|agend|reprogram|reserv)é\b")] private static partial Regex Done();
     [GeneratedRegex(@"(?i)^\W*(s[ií]|sip|claro|correcto|afirmativo|as[ií] es|ok|okay|dale|de acuerdo|confirmo|conf[ií]rm[ae]la|conf[ií]rmalo|confirmar)\b")] private static partial Regex Yes();
-    [GeneratedRegex(@"(?i)\bs[ií]\W*$|\bsí\b")] private static partial Regex SaysYes();
+    [GeneratedRegex(@"(?i)^\W*(?:no\W*)+$")] private static partial Regex PlainNo();
     [GeneratedRegex(@"(?i)\b([01]?\d|2[0-3]):([0-5]\d)(?:\s*([ap])\.?\s?m\b)?")] private static partial Regex Time();
     [GeneratedRegex(@"(?i)^\W*(?:hola|holi|buenas|buen\s+d[ií]a|buenos\s+d[ií]as|buenas\s+tardes|buenas\s+noches|saludos|hi|hello)(?:\W+(?:buenas|buen\s+d[ií]a|buenos\s+d[ií]as|buenas\s+tardes|buenas\s+noches))?\W*$")] private static partial Regex Greeting();
     [GeneratedRegex(@"^CITA (\S{1,40}) ([0-9a-fA-F-]{36}) (\d{1,3})(?: (.{1,60}))?$")] private static partial Regex Slot();

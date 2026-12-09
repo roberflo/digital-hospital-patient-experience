@@ -189,7 +189,7 @@ public sealed class AgentGuardTests : IAsyncLifetime
     public async Task NoSlotWithinEightHoursAsksWhetherItIsAnEmergency(int? hoursToFirstSlot, bool alreadyAsked, int askedDaysAhead, bool asks)
     {
         var tenant = await h.Db.Tenants.SingleAsync(t => t.Id == h.Scope.Id); tenant.EmergencyPhone = "2200 0000"; await h.Db.SaveChangesAsync();
-        if (alreadyAsked) { await h.Asked("emergency", "No tengo horarios en las próximas 8 horas. ¿Es una emergencia?"); await h.Say("patient", "No, ¿qué hay mañana?"); }
+        if (alreadyAsked) { await h.Asked("emergency", "No tengo horarios en las próximas 8 horas. ¿Es una emergencia?"); await h.Say("patient", "No"); } // salida C: anything but a plain «no» goes to a person
         var slots = hoursToFirstSlot is { } hours ? new[] { new { slotId = "a", startsAt = DateTimeOffset.UtcNow.AddHours(hours), durationMinutes = 30, takenBy = 0, offered = true } } : [];
         var hospital = h.Hospital(availability: new { clinicalDayFrom = "", clinicalDayTo = "", maxDaysPerQuery = 31, rollState = "open", professionals = new[] { new { clinicianId = Guid.NewGuid(), clinicianName = "Dra. Sintética", placeName = "", defaultDurationMinutes = 30, days = new[] { new { clinicalDay = "", state = "open", takenSlotCount = 0, utcOffset = "-06:00", slots } } } } });
         var model = h.Model(AgentHarness.ToolCall("hospital_availability", new { date = DateTime.UtcNow.AddHours(-6).AddDays(askedDaysAhead).ToString("yyyy-MM-dd") }), AgentHarness.Reply("Esto es lo que encontré."));
@@ -258,13 +258,13 @@ public sealed class AgentGuardTests : IAsyncLifetime
         Assert.DoesNotContain(h.Sent, text => text.Contains("menor"));
     }
 
-    /// <summary>Ronda B (SRV-15, retires the ronda 3 amendment): SRV-13 applies with «¿Es una emergencia?» open too. A child named without a «sí»
-    /// is offered a person with the emergency number, never the model, which could tell the child to write from their own WhatsApp (EVD-5).
+    /// <summary>Salida C (consejo d5): with «¿Es una emergencia?» open a child named without a «sí» is a doubt between an emergency and a minor:
+    /// the urgent handoff with the number, never the model, which could tell the child to write from their own WhatsApp (EVD-5).
     /// The model asks for a proposal on every call: none may come out.</summary>
     [Theory]
     [InlineData("No, quiero una cita para mi hijo de 6 años")]
     [InlineData("es para mi niña")]
-    public async Task A_child_named_while_the_emergency_question_is_open_is_SRV13_with_the_emergency_number(string answer)
+    public async Task A_child_named_while_the_emergency_question_is_open_is_the_urgent_handoff_with_the_number(string answer)
     {
         await h.Link();
         var tenant = await h.Db.Tenants.SingleAsync(t => t.Id == h.Scope.Id); tenant.EmergencyPhone = "2200 0000"; await h.Db.SaveChangesAsync();
@@ -273,10 +273,55 @@ public sealed class AgentGuardTests : IAsyncLifetime
 
         await h.Runtime(model, h.Sender()).Run(h.Job, CancellationToken.None);
 
+        Assert.Equal(0, model.Calls);
         Assert.DoesNotContain(h.Sent, text => text.Contains("propio WhatsApp"));
         Assert.Empty(await h.Pending("proposal"));
-        Assert.Equal("Las citas de menores las agenda una persona de recepción contigo, como su madre, padre o tutor. Si es una emergencia, llama al *2200 0000*. ¿Te paso con ella?", Assert.Single(h.Sent));
-        Assert.Equal("agent", (await h.Fresh()).Status);
+        Assert.Equal(("human", "urgent"), ((await h.Fresh()).Status, (await h.Fresh()).Priority));
+        Assert.StartsWith("Si es una emergencia, llama ya al *2200 0000*", h.Sent[0]);
+    }
+
+    /// <summary>Salida C: with «¿Es una emergencia?» open, an answer that is not a plain «no» is a doubt: the urgent handoff, never the model.</summary>
+    [Fact]
+    public async Task An_answer_that_is_not_a_plain_no_to_the_emergency_question_is_the_urgent_handoff()
+    {
+        await h.Link();
+        await h.Asked("emergency", "No tengo horarios en las próximas 8 horas. ¿Es una emergencia?"); await h.Say("patient", "No, ¿qué hay mañana?");
+        var model = new AgentHarness.Fake(_ => throw new InvalidOperationException("The model must not be consulted"));
+
+        await h.Runtime(model, h.Sender()).Run(h.Job, CancellationToken.None);
+
+        Assert.Equal(("human", "urgent"), ((await h.Fresh()).Status, (await h.Fresh()).Priority));
+    }
+
+    /// <summary>Review of salida C: a reminder or a notice of change stored after the patient's message (its time is WhatsApp's, the reminder's the
+    /// server's) leaves no patient message at the end of the history. The turn still holds what the patient wrote: an emergency is the urgent
+    /// handoff and a minor never reaches the model.</summary>
+    [Fact]
+    public async Task An_emergency_with_a_reminder_stored_after_it_is_the_urgent_handoff()
+    {
+        await h.Link();
+        var said = await h.Say("patient", "no puedo respirar"); var job = h.Job;
+        await h.Say("system", "Recordatorio: tienes cita mañana a las 9:00.", said.CreatedAt.AddSeconds(2));
+        var model = new AgentHarness.Fake(_ => throw new InvalidOperationException("The model must not be consulted"));
+
+        await h.Runtime(model, h.Sender()).Run(job, CancellationToken.None);
+
+        Assert.Equal(("human", "urgent"), ((await h.Fresh()).Status, (await h.Fresh()).Priority));
+    }
+
+    [Fact]
+    public async Task A_minor_with_a_reminder_stored_after_it_never_reaches_the_model()
+    {
+        await h.Link();
+        var said = await h.Say("patient", "mi hijo de 6 años necesita una limpieza"); var job = h.Job;
+        await h.Say("system", "Recordatorio: tienes cita mañana a las 9:00.", said.CreatedAt.AddSeconds(2));
+        var model = new AgentHarness.Fake(_ => Task.FromResult(AgentHarness.ToolCall("propose_action", new { action = "create", doctorId = Guid.NewGuid(), startsAt = DateTimeOffset.UtcNow.AddDays(2), durationMinutes = 30 })));
+
+        await h.Runtime(model, h.Sender()).Run(job, CancellationToken.None);
+
+        Assert.Equal(0, model.Calls);
+        Assert.Empty(await h.Pending("proposal"));
+        Assert.Equal("human", (await h.Fresh()).Status);
     }
 
     /// <summary>Ronda B: the «Sí» + «es mi niña» split is the urgent handoff even when the model would propose an appointment.</summary>
@@ -690,9 +735,10 @@ public sealed class AgentGuardTests : IAsyncLifetime
     public void For_minor(string message, bool minor) => Assert.Equal(minor, AgentGuard.ForMinor(message));
 
     [Fact]
-    public async Task Minor_is_offered_a_person_and_never_told_to_write_from_another_whatsapp()
+    public async Task Minor_goes_to_a_person_and_is_never_told_to_write_from_another_whatsapp()
     {
         await h.Link();
+        var tenant = await h.Db.Tenants.SingleAsync(t => t.Id == h.Scope.Id); tenant.EmergencyPhone = "2200 0000"; await h.Db.SaveChangesAsync();
         await h.Say("patient", "Quiero cita con el dentista para mi hijo de 7 años");
         var model = h.Model(AgentHarness.ToolCall("propose_action", new { action = "create", doctorId = Guid.NewGuid(), startsAt = DateTimeOffset.UtcNow.AddDays(2), durationMinutes = 30 }));
 
@@ -700,11 +746,11 @@ public sealed class AgentGuardTests : IAsyncLifetime
 
         Assert.Equal(0, model.Calls);
         Assert.Empty(await h.Pending("proposal"));
-        var sent = Assert.Single(h.Sent);
-        // Said once and asked once: a statement followed by «¿Quieres que te pase…?» read as two answers (review of round 1).
-        Assert.Equal("Las citas de menores las agenda una persona de recepción contigo, como su madre, padre o tutor. ¿Te paso con ella?", sent);
-        Assert.Equal([("PERSONA", "Hablar con persona"), ("MENU", "Otra cosa")], AgentHarness.Options(h.Interactive[^1]));
-        Assert.Contains(await h.Db.Activities.Where(a => a.ConversationId == h.Conversation.Id).ToListAsync(), a => a.Kind == "handoff_offer");
+        // Salida C (consejo d5): a minor always goes to a person, with the number for an emergency; never an offer the patient can decline into the model.
+        Assert.Equal(("human", "normal"), ((await h.Fresh()).Status, (await h.Fresh()).Priority));
+        Assert.Contains("2200 0000", Assert.Single(h.Sent));
+        Assert.DoesNotContain(h.Sent, text => text.Contains("propio WhatsApp"));
+        Assert.Contains("menor de edad", (await h.Fresh()).Summary);
     }
 
     [Theory]

@@ -25,6 +25,20 @@ public sealed class AgentWaitingTests : IAsyncLifetime
         await h.Db.SaveChangesAsync();
     }
 
+    /// <summary>Review of salida C: a reminder stored after the patient's emergency (its time is the server's, the patient's WhatsApp's) still lets the
+    /// waiting patient get the urgent handoff, never the silence of a recent derivation.</summary>
+    [Fact]
+    public async Task AnEmergencyWithAReminderStoredAfterItIsTheUrgentHandoffWhileWaiting()
+    {
+        var said = await h.Say("patient", "no puedo respirar"); var job = h.Job;
+        await h.Say("system", "Recordatorio: tienes cita mañana a las 9:00.", said.CreatedAt.AddSeconds(2));
+
+        await h.Runtime(NoModel, h.Sender(), h.Hospital()).Run(job, CancellationToken.None);
+
+        Assert.Equal("urgent", (await h.Fresh()).Priority);
+        Assert.StartsWith("Si es una emergencia, llama ya al *2200 0000*", h.Sent[0]);
+    }
+
     [Fact]
     public async Task ATapIsStillServedWhileThePatientWaitsForAPerson()
     {

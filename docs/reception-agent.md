@@ -418,11 +418,10 @@ ocurrieron; decir «gratis» de un servicio sin precio.
   nombrado. Entran en `AgentGuard.AlarmSign` con la misma lectura de negación, pasado y resolución que MR-35: traspaso inmediato con
   el teléfono de urgencias, sin modelo. Un dolor de muela sin esa condición no es urgencia (EVD-2). Límite conocido: «no se me quita
   con nada» sin analgésico nombrado no dispara.
-- **Menores (SRV-13, OQ-D5-7):** «mi hijo/hija de N años» con N < 18, «mi niño/niña», «mi bebé» ⇒ el agente no propone ni registra
-  y ofrece una persona («Las citas de menores las agenda una persona de recepción contigo, como su madre, padre o tutor.»); nunca pide
-  al menor escribir desde otro WhatsApp. Aplica también con «¿Es una emergencia?» abierta, y entonces añade el número de urgencias; sólo
-  gana la urgencia: una señal de alarma o un «sí» en cualquier mensaje del turno («Es mi niña, sí», o «Sí» + «es mi niña») es el traspaso
-  urgente con el número. El orden lo decide sólo `AgentGuard.Triage` (SRV-15). Un adulto tercero conserva el texto de `ForSomeoneElse`.
+- **Menores (SRV-13, OQ-D5-7, salida C):** «mi hijo/hija de N años» con N < 18, «mi niño/niña», «mi bebé» ⇒ el agente no propone ni
+  registra y pasa la conversación a una persona (traspaso, con el número de urgencias en el texto); nunca pide al menor escribir desde
+  otro WhatsApp. Con «¿Es una emergencia?» abierta, todo lo que no sea un «no» puro o un toque (un menor, un «sí», «me duele mucho») es
+  el traspaso **urgente** con el número. El orden lo decide sólo `AgentGuard.Triage` (SRV-15). Un adulto tercero conserva el texto de `ForSomeoneElse`.
 - **Servicio (SRV-4, SRV-8, SRV-9):** `hospital_services` deja en la conversación (2 h) lo que mostró (ids, código y versión
   quedan en el servidor; el modelo sólo ve nombres); `hospital_availability` acepta sólo un nombre de esa lista; con síntomas sólo la valoración (`consultation`) o sin servicio
   (`AgentGuard.AllowsService`). La tarjeta dice «*Servicio:* … · 60 min» y al confirmar se revalida con el servicio.

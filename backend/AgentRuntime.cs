@@ -50,8 +50,11 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
         // The turn: the patient's messages since the agent or the team last spoke. Older ones were already answered: reading them again would
         // hand off every later message. While the turn answers the form's question for the emergency contact, «Emergencia: …» labels that field:
         // the form that asked is the PendingAction stamped with the agent's message before the turn, never that message's text.
-        var turn = history.AsEnumerable().Reverse().TakeWhile(x => x.Sender == "patient").Take(3).Reverse().Select(x => x.Body).ToList();
-        var before = history.Count > turn.Count ? history[^(turn.Count + 1)] : null;
+        // A reminder or a notice of change («system») stored after the patient's message, by the server's clock against WhatsApp's, ends nothing: the
+        // patient's messages around it are still the turn (review of salida C).
+        var tail = history.AsEnumerable().Reverse().TakeWhile(x => x.Sender is "patient" or "system").ToList();
+        var turn = tail.Where(x => x.Sender == "patient").Take(3).Reverse().Select(x => x.Body).ToList();
+        var before = tail.Count(x => x.Sender == "patient") > 3 ? null : history.Count > tail.Count ? history[^(tail.Count + 1)] : null;
         // The model may ask for it in its own words too: that question is recorded when it goes out (question:emergency-contact).
         var registering = before is { Sender: "agent" } && (await Open("intake").Where(x => x.PromptMessageId == before.Id).Select(x => x.Body).FirstOrDefaultAsync(ct) is { } asking
             && JsonSerializer.Deserialize<Intake>(asking, Json)!.AsksEmergencyContact
@@ -63,7 +66,7 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
         var emergencyOpen = answered is not null || await LegacyQuestion(before, ct) == "emergency";
         // SRV-15: the emergency, a minor or the model, decided once for the turn (AgentGuard.Triage); nothing below re-reads the patient for it.
         triage = AgentGuard.Triage(turn, emergencyOpen, registering);
-        var urgentWhy = emergencyOpen ? "El paciente indica que es una emergencia." : "El paciente solicita atención personal o requiere valoración prioritaria.";
+        var urgentWhy = emergencyOpen ? "A «¿Es una emergencia?» el paciente no respondió que no: puede ser una emergencia." : "El paciente solicita atención personal o requiere valoración prioritaria.";
         // A reminder's «Cambiar fecha» / «Cancelar» carries the reminder (I-1): the existing flow acts on the appointment it was about.
         var fromReminder = await TappedReminder(latest.Body, ct); reminded = fromReminder?.Row.StartsAt;
         var tappedChoice = fromReminder is { } tappedReminder ? $"{tappedReminder.Verb} {tappedReminder.Row.AppointmentId}" : latest.Body;
@@ -102,9 +105,9 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
         // Asked in this conversation: the question went out and is still open, or it was answered.
         emergencyAsked = await db.PendingActions.AnyAsync(x => x.ConversationId == conv.Id && x.Kind == "question" && x.Code == "emergency" && x.PromptMessageId != null && (x.ConsumedAt != null || x.ExpiresAt > DateTimeOffset.UtcNow), ct);
         var asked = emergencyAsked || !emergencyLine;
-        // SRV-13 (OQ-D5-7), open question or not: a minor is booked by the desk with the guardian until D4, with the number for an emergency;
-        // nobody tells the child to write from another WhatsApp.
-        if (triage is AgentGuard.Route.Minor) { await OfferPerson("Cita o registro de una persona menor de edad: la atiende recepción con su madre, padre o tutor.", "Las citas de menores las agenda una persona de recepción contigo, como su madre, padre o tutor." + (emergencyLine ? $" Si es una emergencia, llama al *{tenant.EmergencyPhone}*." : ""), ct, "¿Te paso con ella?", "Otra cosa"); return; }
+        // SRV-13 (OQ-D5-7), salida C: a minor always goes to a person, who books with the guardian until D4; the handoff carries the number for an
+        // emergency and nobody tells the child to write from another WhatsApp.
+        if (triage is AgentGuard.Route.Minor) { await Handoff(conv, "Cita o registro de una persona menor de edad: la atiende recepción con su madre, padre o tutor.", ct); return; }
         if (ReminderRules.ConsentCommand(latest.Body) is {} consent)
         {
             await conversations.Send(conv.Id, consent=="on" ? "Registré tu autorización de recordatorios. Cuando tu expediente esté vinculado y el servicio activo, recibirás avisos a las 9:00 del día anterior y una hora antes. Puedes escribir BAJA para desactivarlos." : "Desactivé tus recordatorios y avisos de citas por WhatsApp. Ya no te escribiremos primero; tú puedes escribirnos cuando quieras.", "agent", "consent:"+job.Id, ct:ct);return;

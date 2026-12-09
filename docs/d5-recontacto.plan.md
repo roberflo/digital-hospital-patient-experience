@@ -332,3 +332,21 @@ Recortes que no bloquean: sesgo de `SaysYes` asumido y en la cola del dueño (OQ
 límite conocido, ticket D5-T1 (`aviso-de-cambio-de-cita.md`); `for_whom`/`forChild` es de D4, que extiende `Triage` (Minor pasa a ser el
 flujo del tutor) en vez de añadir otro parche; deploy, `backend:live`, Playwright RCT-14/AVC-13/15, SRV-12 en vivo y evals reales
 siguen pendientes y escalados antes de cualquier deploy.
+
+### 7.5 Salida C (2026-12-09)
+
+La ronda B no cerró: la revisión trajo un Important de clasificación (el turno vacío cuando un mensaje `system` queda detrás del
+paciente) y el verificador, que el cableado del error de herramienta con un menor es inalcanzable. Se aplica la salida C sin nueva
+deliberación:
+
+| Cambio | Dónde | Prueba |
+|---|---|---|
+| Con «¿Es una emergencia?» abierta, todo lo que no sea un «no» puro o un toque ⇒ `Urgent` (traspaso urgente con el número); toda duda entre emergencia y menor va a una persona, nunca al modelo. `AnswersEmergency`/`SaysYes` se retiran: un «sí» es sólo un caso de «no es un no» | `AgentGuard.Triage` (b) | `TriageTable` 38 filas (+9: «el martes en la tarde», «No, ¿qué hay mañana?», «No» + «pero me duele mucho», «No» + menor, «Me duele muchísimo, no aguanto», «no» + «No.», la pregunta cerrada con «el martes en la tarde», toques CONFIRMAR y «no» con la pregunta abierta); `An_answer_that_is_not_a_plain_no_…` |
+| Un menor va siempre a una persona: `Handoff` en vez de la oferta declinable | `AgentRuntime.cs` | `Minor_goes_to_a_person_and_is_never_told_to_write_from_another_whatsapp` |
+| El turno no lo corta un recordatorio o aviso (`system`) guardado después del paciente | `AgentRuntime.cs` (turno) | rojo antes del arreglo en los tres recorridos con mensaje `system` posterior (`("human","normal")`, `Unexpected hospital request`, `"normal"`); verdes después |
+
+Rojo pegado (`backend-d5c-red.log`, filtro Triage+Guard+Waiting): `Failed: 14, Passed: 475, Total: 489`. Verde, suite completa
+(`backend-d5c-full.log`): `Passed!  - Failed:     0, Passed:  1965, Skipped:     0, Total:  1965` (1952 + 13). Hospital no cambia.
+
+Fuera del diff, sin bloquear: con un menor `forOther`/`OtherError(Minor)` en `AgentRuntime.Tools.cs` sigue siendo inalcanzable (el menor
+sale antes del modelo); queda como defensa. Revisión adversaria sobre esta salida: no hay ronda 6, se fusiona.
