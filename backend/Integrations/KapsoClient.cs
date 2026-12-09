@@ -109,6 +109,10 @@ public sealed class KapsoClient(HttpClient http, IConfiguration config)
         return System.Text.RegularExpressions.Regex.Matches(body, @"\{\{([a-z_]+)\}\}").Select(m => m.Groups[1].Value).Order().SequenceEqual(entry.Parameters.Order())
             && !System.Text.RegularExpressions.Regex.IsMatch(System.Text.RegularExpressions.Regex.Replace(body, @"\{\{[a-z_]+\}\}", ""), @"\{\{|\}\}");
     }
+    /// <summary>The FOOTER the patient reads under the body (Meta's when listed, else the catalogue's BAJA line).</summary>
+    public static string Footer(JsonElement template) =>
+        template.ValueKind == JsonValueKind.Object && template.TryGetProperty("components", out var c) && c.ValueKind == JsonValueKind.Array
+        && c.EnumerateArray().FirstOrDefault(x => WhatsAppEndpoints.Get(x, "type") == "FOOTER") is { ValueKind: JsonValueKind.Object } f && WhatsAppEndpoints.Get(f, "text") is { } text ? text : TemplateCatalog.OptOut;
     /// <summary>The text the patient reads: the template's BODY (Meta's when listed, else the catalogue's) with <paramref name="values"/> in place.</summary>
     public static string Preview(JsonElement template, CatalogEntry entry, IReadOnlyDictionary<string, string> values)
     {
@@ -247,7 +251,7 @@ public sealed class KapsoClient(HttpClient http, IConfiguration config)
 public sealed record CatalogEntry(string Name, string Purpose, string[] Parameters, string File, string Body);
 public static class TemplateCatalog
 {
-    public static readonly CatalogEntry Seguimiento = new("recepcion_seguimiento_v1", "Seguimiento", ["hospital"], "seguimiento_v1.json",
+    public static readonly CatalogEntry Seguimiento = new("recepcion_seguimiento_v1", "Retomar conversación", ["hospital"], "seguimiento_v1.json",
         "Hola, te escribimos de *{{hospital}}* para dar seguimiento a tu mensaje. Responde aquí cuando puedas y seguimos la conversación.");
     public static readonly CatalogEntry Presupuesto = new("recepcion_presupuesto_listo_v1", "Presupuesto listo", ["hospital"], "presupuesto_listo_v1.json",
         "Hola, tu presupuesto de *{{hospital}}* está listo. Responde a este mensaje y te lo enviamos por aquí.");
@@ -262,5 +266,7 @@ public static class TemplateCatalog
     /// <summary>What the worker sends on a clinic's change (AVC).</summary>
     public static readonly CatalogEntry[] Notices = [Cancelada, Movida];
     public static readonly CatalogEntry[] All = [.. Outreach, .. Notices];
+    /// <summary>The FOOTER every catalogue file carries (integrations/kapso/templates).</summary>
+    public const string OptOut = "Si no deseas recibir estos mensajes, responde BAJA.";
 }
 

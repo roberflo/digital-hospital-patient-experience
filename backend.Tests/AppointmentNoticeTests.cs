@@ -67,13 +67,13 @@ public sealed class AppointmentNoticeTests : IAsyncLifetime
     }
     /// <summary>Kapso: the WABA, its templates (approved unless <see cref="templateStatus"/> says otherwise) and every template send.</summary>
     readonly List<(string Name, string[] Parameters)> sends = [];
-    string templateStatus = "APPROVED";
+    string templateStatus = "APPROVED"; int templateReads;
     Func<HttpResponseMessage>? sendAnswer;
     AgentHarness.Fake Kapso() => new(async request =>
     {
         var path = request.RequestUri!.AbsolutePath;
         if (path.StartsWith("/platform/v1/whatsapp/phone_numbers/")) return AgentHarness.Json(new { data = new { business_account_id = "waba-a" } });
-        if (path.EndsWith("/message_templates")) return AgentHarness.Json(new { data = TemplateCatalog.All.Select(e => new { name = e.Name, language = "es", status = templateStatus, category = "UTILITY", parameter_format = "NAMED", components = new object[] { new { type = "BODY", text = e.Body }, new { type = "FOOTER", text = "Si no deseas recibir estos mensajes, responde BAJA." } } }) });
+        if (path.EndsWith("/message_templates")) { Interlocked.Increment(ref templateReads); return AgentHarness.Json(new { data = TemplateCatalog.All.Select(e => new { name = e.Name, language = "es", status = templateStatus, category = "UTILITY", parameter_format = "NAMED", components = new object[] { new { type = "BODY", text = e.Body }, new { type = "FOOTER", text = "Si no deseas recibir estos mensajes, responde BAJA." } } }) }); }
         using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
         var template = body.RootElement.GetProperty("template");
         lock (sends) sends.Add((template.GetProperty("name").GetString()!, template.GetProperty("components")[0].GetProperty("parameters").EnumerateArray().Select(p => p.GetProperty("parameter_name").GetString() + "=" + p.GetProperty("text").GetString()).ToArray()));
@@ -342,7 +342,6 @@ public sealed class AppointmentNoticeTests : IAsyncLifetime
     // ---------------- AVC-11 ----------------
     [Theory]
     [InlineData("no consent")]
-    [InlineData("BAJA")]
     [InlineData("channel off")]
     [InlineData("reminders off")]
     [InlineData("send gate off")]
@@ -354,7 +353,7 @@ public sealed class AppointmentNoticeTests : IAsyncLifetime
         var tenant = await h.Db.Tenants.SingleAsync(t => t.Id == h.Scope.Id); var channel = await h.Db.Channels.SingleAsync(c => c.Id == h.Conversation.ChannelId);
         switch (condition)
         {
-            case "no consent": case "BAJA": h.Contact.ReminderConsentAt = null; break;
+            case "no consent": h.Contact.ReminderConsentAt = null; break;
             case "channel off": channel.Enabled = false; break;
             case "reminders off": tenant.RemindersEnabled = false; break;
             case "switch off": tenant.ChangeNoticesEnabled = false; break;
@@ -451,6 +450,9 @@ public sealed class AppointmentNoticeTests : IAsyncLifetime
         Assert.Equal(status, Assert.Single(await Notices()).Status);
         await using var read = h.NewContext();
         Assert.True(await read.Activities.AnyAsync(a => a.Kind == "delivery" && a.ConversationId == h.Conversation.Id));
+        // The patient may not know the appointment changed: the conversation surfaces in the inbox, open and high (review of round 1).
+        var conversation = await read.Conversations.AsNoTracking().SingleAsync(c => c.Id == h.Conversation.Id);
+        Assert.Equal(("open", "high"), (conversation.State, conversation.Priority));
     }
     [Theory]
     [InlineData(500)]
@@ -468,5 +470,72 @@ public sealed class AppointmentNoticeTests : IAsyncLifetime
 
         Assert.Single(sends);
         Assert.Equal("sent", (await Notices()).Single().Status);
+    }
+
+    // ---------------- Review of round 1 (minors) ----------------
+    /// <summary>A service account Hospital does not accept (badly provisioned, a token it rejects) is not «the appointment is no longer to call»:
+    /// nothing is marked as recorded, the reason says what happened, and the next pass records it once Hospital accepts.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    public async Task A_service_account_hospital_refuses_is_retried_and_never_noted_as_no_longer_to_call(HttpStatusCode code)
+    {
+        rows = [Row(s1, "cancelled-by-clinic", "to-call")]; await Pass();
+        await Delivery(await SentNoticeExternalId(), "delivered");
+        hospitalAnswer = r => r.RequestUri!.AbsolutePath.EndsWith("/notice") ? new HttpResponseMessage(code) : null;
+        await Pass();
+        var notice = Assert.Single(await Notices());
+        Assert.Null(notice.HospitalNoticeAt);
+        Assert.Equal("Hospital no aceptó la cuenta de servicio de Recepción al registrar el aviso; se reintentará.", notice.Reason);
+
+        hospitalAnswer = null; await Pass();
+
+        Assert.Single(notices);
+        Assert.NotNull(Assert.Single(await Notices()).HospitalNoticeAt);
+    }
+
+    /// <summary>No baseline yet; a pass adopts Recepción's provisional row while Hospital is asked, and Hospital then refuses the move for good.
+    /// The expectation goes with the refusal: when the clinic later moves the appointment to exactly that start, the patient is told.</summary>
+    [Fact]
+    public async Task A_refused_move_leaves_no_expectation_even_after_a_pass_adopted_the_provisional_row()
+    {
+        rows = [Row(s1)];
+        await using var worker = h.NewContext();
+
+        await Assert.ThrowsAsync<HospitalIntegrationException>(() => AppointmentNotices.RescheduleFromRecepcion(h.Db, h.Scope, appointment, s2, async () =>
+        { await Pass(service: Service(worker)); throw new HospitalIntegrationException("hospital.http_409", HttpStatusCode.Conflict); }));
+
+        await using (var read = h.NewContext()) Assert.Null((await read.AppointmentBaselines.AsNoTracking().SingleAsync(b => b.AppointmentId == appointment)).ExpectedStartsAt);
+        rows = [Row(s2)]; await Pass();
+        Assert.Equal(TemplateCatalog.Movida.Name, Assert.Single(sends).Name);
+    }
+
+    /// <summary>While the templates wait for Meta, a pass with several pending notices lists the WABA's templates once, not once per notice.</summary>
+    [Fact]
+    public async Task One_template_listing_per_pass_whatever_the_number_of_pending_notices()
+    {
+        rows = [Row(s1, "cancelled-by-clinic", "to-call"), Row(s2, "cancelled-by-clinic", "to-call", Guid.NewGuid()), Row(s3, "cancelled-by-clinic", "to-call", Guid.NewGuid())];
+        templateStatus = "PENDING";
+
+        await Pass();
+
+        Assert.Equal(3, (await Notices()).Count(n => n.Status == "pending"));
+        Assert.Equal(1, templateReads);
+    }
+
+    /// <summary>AVC-11 «BAJA» through the real webhook (as RCT-6): a notice already pending is withdrawn with the consent, and nothing goes out.</summary>
+    [Fact]
+    public async Task BAJA_through_the_webhook_withdraws_a_pending_notice()
+    {
+        rows = [Row(s1, "cancelled-by-clinic", "to-call")]; templateStatus = "PENDING";
+        await Pass();
+        Assert.Equal("pending", Assert.Single(await Notices()).Status);
+
+        await h.Webhook("BAJA");
+        templateStatus = "APPROVED"; await Pass();
+
+        await using (var read = h.NewContext()) Assert.Null((await read.Contacts.AsNoTracking().SingleAsync(c => c.Id == h.Contact.Id)).ReminderConsentAt);
+        Assert.Empty(sends);
+        Assert.Equal("cancelled", Assert.Single(await Notices()).Status);
     }
 }

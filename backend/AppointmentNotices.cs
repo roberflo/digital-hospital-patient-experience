@@ -35,8 +35,10 @@ public static class AppointmentNotices
         {
             // Nothing was applied: the expectation goes. In doubt it stays, and Sync adopts the start if Hospital did apply it. A provisional row
             // in either case goes too: the next Sync takes the start Hospital shows as a first sight, whichever it is.
-            if (version == Provisional) await db.AppointmentBaselines.Where(x => x.Id == row.Id && x.Version == Provisional).ExecuteDeleteAsync(CancellationToken.None);
-            else if (Definitive(ex)) await db.AppointmentBaselines.Where(x => x.Id == row.Id && x.ExpectedStartsAt == start).ExecuteUpdateAsync(s => s.SetProperty(x => x.ExpectedStartsAt, (DateTimeOffset?)null), CancellationToken.None);
+            // A Sync may have adopted the provisional row meanwhile (it is version 0 now): a definitive refusal still takes the expectation away,
+            // or a later move by the clinic to exactly that start would be adopted silently.
+            var deleted = version == Provisional ? await db.AppointmentBaselines.Where(x => x.Id == row.Id && x.Version == Provisional).ExecuteDeleteAsync(CancellationToken.None) : 0;
+            if (deleted == 0 && Definitive(ex)) await db.AppointmentBaselines.Where(x => x.Id == row.Id && x.ExpectedStartsAt == start).ExecuteUpdateAsync(s => s.SetProperty(x => x.ExpectedStartsAt, (DateTimeOffset?)null), CancellationToken.None);
             throw;
         }
         // Applied. A Sync that already adopted it changed the version, and then nothing is left to do here.
@@ -60,6 +62,8 @@ public sealed partial class AppointmentReminderService
 {
     /// <summary>Set by <see cref="AsUser"/>: a person's sync never records anything in Hospital in their name (INV-HD5-2, plan §D-5 c).</summary>
     public bool Person { get; init; }
+    /// <summary>The templates Kapso listed for each number during this pass (the service lives for one tenant's pass).</summary>
+    readonly Dictionary<string, IReadOnlyList<JsonElement>> listedTemplates = [];
 
     /// <summary>§D-5 (b) and (c), for one contact, from the rows of the same read the reminders used. The baseline is read now, after Hospital,
     /// without the context's cache (§D-6). Notices are written with ON CONFLICT DO NOTHING: the unique index is what forbids a second one.</summary>
@@ -123,7 +127,10 @@ public sealed partial class AppointmentReminderService
             && db.Messages.Any(m => m.Id == n.MessageId && (m.Status == "delivered" || m.Status == "read"))).ToListAsync(ct);
         foreach (var notice in delivered)
         {
-            try { await hospital.RecordNoticeAsync(scope.Id, notice.AppointmentId, ct: ct); notice.HospitalNoticeAt = DateTimeOffset.UtcNow; notice.Reason = "Hospital registró que el paciente fue avisado."; }
+            try { await hospital.RecordNoticeAsync(scope.Id, notice.AppointmentId, ct); notice.HospitalNoticeAt = DateTimeOffset.UtcNow; notice.Reason = "Hospital registró que el paciente fue avisado."; }
+            // The service account itself refused (not provisioned, a token Hospital rejects): nothing about the appointment; said, and retried next pass.
+            catch (HospitalIntegrationException ex) when (ex.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+            { notice.Reason = "Hospital no aceptó la cuenta de servicio de Recepción al registrar el aviso; se reintentará."; }
             // Refused for good (the appointment is no longer to call): noted, never sent again. In doubt, the next pass reads Hospital again first.
             catch (HospitalIntegrationException ex) when (ex.StatusCode is >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError and not HttpStatusCode.RequestTimeout && ex.Code != "hospital.timeout")
             { notice.HospitalNoticeAt = DateTimeOffset.UtcNow; notice.Reason = "Hospital no registró el aviso: la cita ya no estaba por avisar."; }
@@ -156,7 +163,9 @@ public sealed partial class AppointmentReminderService
             : current.Any(a => ReminderRules.Booked(a.GetProperty("status").GetString()));
         if (!still) { await Stop("cancelled", row.Kind == "cancelled" ? "La cita ya no está por avisar en Hospital." : "La cita cambió otra vez o ya no está programada en Hospital."); return; }
         var entry = AppointmentNotices.Template(row.Kind);
-        var template = KapsoClient.Find(await kapso.Templates(channel.PhoneNumberId, ct), entry, tenant.ReminderLanguage);
+        // One listing per number and pass: with 500 hospitals waiting for Meta (OQ-D5-1), one read per pending notice a minute adds up.
+        if (!listedTemplates.TryGetValue(channel.PhoneNumberId, out var listed)) listedTemplates[channel.PhoneNumberId] = listed = await kapso.Templates(channel.PhoneNumberId, ct);
+        var template = KapsoClient.Find(listed, entry, tenant.ReminderLanguage);
         if (!KapsoClient.CatalogTemplate(template, entry)) { row.Reason = "Plantilla pendiente de aprobación."; await db.SaveChangesAsync(ct); return; }
         var conv = await db.Conversations.SingleOrDefaultAsync(c => c.ContactId == contact.Id && c.ChannelId == channel.Id, ct);
         if (conv is null) { conv = new() { TenantId = scope.Id, ContactId = contact.Id, ChannelId = channel.Id, Status = "human" }; db.Add(conv); await db.SaveChangesAsync(ct); }
@@ -180,6 +189,8 @@ public sealed partial class AppointmentReminderService
             message.Status = refused || ex is ArgumentException ? "failed" : "uncertain"; row.Status = message.Status;
             row.Reason = refused ? "WhatsApp rechazó el envío; no se entregó. Avisa al paciente por otra vía." : "Entrega sin confirmar. Revisa WhatsApp antes de avisar de nuevo.";
             db.Activities.Add(new() { TenantId = scope.Id, ContactId = contact.Id, ConversationId = conv.Id, MessageId = message.Id, Actor = "Avisos", ActorRole = "system", Kind = "delivery", Body = row.Reason });
+            // The patient may not know their appointment changed: the conversation comes up in the inbox for someone to tell them another way.
+            InboxWorkflow.SetState(conv, "open"); if (conv.Priority is "low" or "normal") conv.Priority = "high";
         }
         conv.LastMessage = body.Length > 160 ? body[..160] : body; conv.UpdatedAt = now; conv.Revision++;
         await db.SaveChangesAsync(CancellationToken.None);

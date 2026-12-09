@@ -211,11 +211,12 @@ public sealed partial class HospitalClient(HttpClient http, IConfiguration confi
 
     /// <summary>D5 (AVC-10, HD5-2): Hospital's «por avisar» list learns that the patient got the clinic's cancellation. Always the service account:
     /// the worker calls it, never a person (INV-HD5-2). Hospital refuses an appointment no longer cancelled by the clinic with
-    /// <c>scheduling.notice_requires_clinic_cancellation</c> (400).</summary>
-    public async Task RecordNoticeAsync(Guid tenantId, Guid appointmentId, string state = "notified", CancellationToken ct = default)
+    /// <c>scheduling.notice_requires_clinic_cancellation</c> (400).
+    /// Only «notified»: Hospital lets the service account write any state there (matrix HD5-2), so Recepción never names another (INV-HD5-2).</summary>
+    public async Task RecordNoticeAsync(Guid tenantId, Guid appointmentId, CancellationToken ct = default)
     {
         if (userBearer is not null) throw new InvalidOperationException("Hospital's notice is recorded by the service account, never by a person.");
-        using var response = await SendAsync(tenantId, HttpMethod.Post, $"v1/agenda/{appointmentId:D}/notice", new { state }, ct);
+        using var response = await SendAsync(tenantId, HttpMethod.Post, $"v1/agenda/{appointmentId:D}/notice", new { state = "notified" }, ct);
     }
 
     public async Task CancelAppointmentAsync(Guid tenantId, Guid patientId, string senderPhone,

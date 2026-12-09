@@ -33,13 +33,15 @@ public static class WhatsAppEndpoints
     /// <summary>D5 (RCT-13): the inbox's outreach gate. Its own, never SEND_ENABLED or REMINDERS_SEND_ENABLED: switching those on does not open it.</summary>
     public static bool OutreachEnabled(IConfiguration config) => config["TEMPLATE_OUTREACH_ENABLED"] == "true";
     static readonly string[] Recontactable = ["booked", "cancelled-by-clinic"];
-    /// <summary>The patient's future appointments a «novedad de cita» may name (RCT-4), read with the person's token after the phone check, soonest first.</summary>
-    static async Task<List<(Guid Id, DateTimeOffset StartsAt)>> FutureAppointments(HospitalClient hospital, Guid tenant, Contact contact, string zone, DateTimeOffset now, CancellationToken ct)
+    /// <summary>The patient's future appointments a «novedad de cita» may name (RCT-4), read with the person's token after the phone check, soonest first,
+    /// with their state and service so the desk tells a cancelled one from the one that replaced it.</summary>
+    static async Task<List<(Guid Id, DateTimeOffset StartsAt, string Status, string? Service)>> FutureAppointments(HospitalClient hospital, Guid tenant, Contact contact, string zone, DateTimeOffset now, CancellationToken ct)
     {
         var day = HospitalClient.ClinicalDay(now, zone);
         var agenda = await hospital.GetPatientAppointmentRangeAsync(tenant, contact.PatientId!.Value, contact.Phone, day, day.AddDays(30), ct);
         return agenda.GetProperty("rows").EnumerateArray().Where(a => Recontactable.Contains(Get(a, "status")))
-            .Select(a => (a.GetProperty("appointmentId").GetGuid(), a.GetProperty("scheduledStart").GetDateTimeOffset())).Where(a => a.Item2 > now).OrderBy(a => a.Item2).ToList();
+            .Select(a => (a.GetProperty("appointmentId").GetGuid(), a.GetProperty("scheduledStart").GetDateTimeOffset(), Get(a, "status")!,
+                a.TryGetProperty("service", out var service) && service.ValueKind == JsonValueKind.Object ? Get(service, "name") : null)).Where(a => a.Item2 > now).OrderBy(a => a.Item2).ToList();
     }
     static string StatusLabel(string status) => status switch
     {
@@ -59,24 +61,33 @@ public static class WhatsAppEndpoints
         if (!OutreachEnabled(config)) return Results.Ok(new { enabled = false, consent, templates = Array.Empty<object>(), appointments = Array.Empty<object>() });
         var tenant = await db.Tenants.AsNoTracking().SingleAsync(x => x.Id == t.Id, ct);
         var channel = await db.Channels.AsNoTracking().SingleAsync(x => x.Id == conv.ChannelId, ct);
-        var listed = await kapso.Templates(channel.PhoneNumberId, ct);
+        IReadOnlyList<JsonElement> listed;
+        // Meta not answering is a line on screen, not an error that hides the section (review of round 1).
+        try { listed = await kapso.Templates(channel.PhoneNumberId, ct); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or ArgumentException or JsonException)
+        { return Results.Ok(new { enabled = true, consent, templates = Array.Empty<object>(), appointments = Array.Empty<object>(), templatesError = "No se pudieron consultar las plantillas en Meta. Inténtalo de nuevo en unos minutos.", waiting = false }); }
         var appointments = new List<object>(); string? appointmentsError = null;
         if (contact.PatientId is null) appointmentsError = "El contacto no está vinculado a un paciente de Hospital.";
         else
             try
             {
-                foreach (var (appointmentId, startsAt) in await FutureAppointments(hospital.AsUser(Identity.Bearer(ctx)), t.Id, contact, tenant.TimeZone, DateTimeOffset.UtcNow, ct))
-                { var (fecha, hora) = ReminderRules.Local(startsAt, tenant.TimeZone); appointments.Add(new { appointmentId, startsAt, fecha, hora }); }
+                foreach (var (appointmentId, startsAt, status, service) in await FutureAppointments(hospital.AsUser(Identity.Bearer(ctx)), t.Id, contact, tenant.TimeZone, DateTimeOffset.UtcNow, ct))
+                { var (fecha, hora) = ReminderRules.Local(startsAt, tenant.TimeZone); appointments.Add(new { appointmentId, startsAt, fecha, hora, status, service }); }
             }
-            catch (HospitalIntegrationException ex) when (ex.Code is not ("hospital.user_forbidden" or "hospital.user_token_rejected")) { appointmentsError = "No se pudieron leer las citas del paciente en Hospital."; }
+            // Only «novedad de cita» needs Hospital: a refusal of the person's token is said there, and the other templates stay offered.
+            catch (HospitalIntegrationException ex) when (ex.Code == "hospital.user_forbidden") { appointmentsError = "Tu usuario no tiene permiso para consultar las citas en Hospital."; }
+            catch (HospitalIntegrationException ex) when (ex.Code != "hospital.user_token_rejected") { appointmentsError = "No se pudieron leer las citas del paciente en Hospital."; }
         var templates = TemplateCatalog.Outreach.Select(entry =>
         {
             var template = KapsoClient.Find(listed, entry, tenant.ReminderLanguage);
             var status = template.ValueKind == JsonValueKind.Object ? Get(template, "status") ?? "UNKNOWN" : "NOT_FOUND";
             return new { name = entry.Name, purpose = entry.Purpose, status, ready = KapsoClient.CatalogTemplate(template, entry), needsAppointment = entry.Parameters.Contains("fecha"),
-                preview = KapsoClient.Preview(template, entry, new Dictionary<string, string> { ["hospital"] = tenant.Name }) };
+                preview = KapsoClient.Preview(template, entry, new Dictionary<string, string> { ["hospital"] = tenant.Name }), footer = KapsoClient.Footer(template) };
         }).ToList();
-        return Results.Ok(new { enabled = true, consent, templates, appointments, appointmentsError });
+        // RCT-11: a template today still unanswered. The inbox says it is waiting instead of offering a send that would be refused.
+        var since = DateTimeOffset.UtcNow.AddHours(-24);
+        var waiting = await db.Messages.AnyAsync(m => m.ConversationId == id && m.Sender == "human" && m.Type == "template" && m.Status != "failed" && m.CreatedAt > since && (conv.LastInboundAt == null || m.CreatedAt > conv.LastInboundAt), ct);
+        return Results.Ok(new { enabled = true, consent, templates, appointments, appointmentsError, waiting });
     }
     /// <summary>D5 (RCT-3…13): a person sends one catalogue template from a conversation whose window is closed. Every refusal comes before any effect
     /// (INV-RCT-4): gate, key, replay, permission, window, consent, insistence, catalogue and appointment, Meta re-read; then the conversation is
@@ -114,7 +125,7 @@ public static class WhatsAppEndpoints
         {
             var contact = await db.Contacts.AsNoTracking().SingleAsync(x => x.Id == conv.ContactId, ct);
             if (contact.PatientId is null) throw new ArgumentException("Vincula el contacto a un paciente de Hospital antes de nombrar una cita.");
-            List<(Guid Id, DateTimeOffset StartsAt)> future;
+            List<(Guid Id, DateTimeOffset StartsAt, string Status, string? Service)> future;
             try { future = await FutureAppointments(hospital.AsUser(Identity.Bearer(ctx)), t.Id, contact, tenant.TimeZone, now, ct); }
             catch (HospitalIntegrationException ex) when (ex.Code == "hospital.patient_phone_mismatch") { throw new ArgumentException("La cita no corresponde a este paciente."); }
             var appointment = future.FirstOrDefault(a => a.Id == appointmentId);

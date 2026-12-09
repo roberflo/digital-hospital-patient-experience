@@ -271,24 +271,7 @@ public sealed class TemplateOutreachTests : IAsyncLifetime
         Assert.Equal(before, await Effects());
         Assert.False(JsonSerializer.SerializeToElement(((IValueHttpResult)await Get(k)).Value).GetProperty("consent").GetBoolean());
     }
-    async Task Webhook(string text)
-    {
-        const string hashKey = "synthetic-phone-hash-key", secret = "synthetic-webhook-secret";
-        h.Contact.PhoneHash = Rules.PhoneHash(h.Contact.Phone, hashKey); await h.Db.SaveChangesAsync();
-        var channel = await h.Db.Channels.AsNoTracking().SingleAsync(c => c.Id == h.Conversation.ChannelId);
-        var id = "wamid.synthetic-" + Guid.NewGuid().ToString("N");
-        var body = JsonSerializer.SerializeToUtf8Bytes(new
-        {
-            phone_number_id = channel.PhoneNumberId,
-            conversation = new { id = "conv-synthetic", phone_number = h.Contact.Phone, contact_name = "Paciente Sintético" },
-            message = new { id, from = h.Contact.Phone, timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture), type = "text", text = new { body = text }, kapso = new { direction = "inbound", status = "received", origin = "cloud_api", has_media = false, content = text } },
-        });
-        var ctx = new DefaultHttpContext(); ctx.Request.Body = new MemoryStream(body); ctx.Request.ContentLength = body.Length;
-        ctx.Request.Headers["X-Webhook-Signature"] = Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), body)).ToLowerInvariant();
-        ctx.Request.Headers["X-Webhook-Event"] = "whatsapp.message.received"; ctx.Request.Headers["X-Idempotency-Key"] = id;
-        await using var webhook = h.NewContext();
-        await WhatsAppEndpoints.Receive(ctx, webhook, h.Scope, h.Config(new() { ["KAPSO_WEBHOOK_SECRET"] = secret, ["PHONE_HASH_KEY"] = hashKey }), Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
-    }
+    Task Webhook(string text) => h.Webhook(text);
 
     // ---------------- RCT-7 ----------------
     [Fact]
@@ -368,7 +351,7 @@ public sealed class TemplateOutreachTests : IAsyncLifetime
         Assert.Equal([(true, true, preview, "human/template")], seen);
         Assert.Equal(("sent", "wamid.out-1", key), (message.Status, message.ExternalId, message.RequestKey));
         await using var read = h.NewContext();
-        Assert.Equal("Plantilla «Seguimiento» enviada por WhatsApp.", (await read.Activities.AsNoTracking().SingleAsync(x => x.MessageId == message.Id && x.Kind == "response")).Body);
+        Assert.Equal("Plantilla «Retomar conversación» enviada por WhatsApp.", (await read.Activities.AsNoTracking().SingleAsync(x => x.MessageId == message.Id && x.Kind == "response")).Body);
         var conv = await h.Fresh();
         Assert.Equal(("human", "staff-1"), (conv.Status, conv.AssignedTo)); // RCT-12: sending takes the conversation, as replying does
         Assert.False(Rules.WithinWindow(conv.LastInboundAt, DateTimeOffset.UtcNow)); // and the window stays closed
@@ -474,5 +457,63 @@ public sealed class TemplateOutreachTests : IAsyncLifetime
         Assert.Equal((409, "El envío de plantillas está en pausa."), (Code(result), Title(result)));
         Assert.False(listing.GetProperty("enabled").GetBoolean());
         Assert.Equal((0, 0, before), (k.Posts, k.TemplateReads.Count, await Effects()));
+    }
+
+    // ---------------- Review of round 1 (UX): what the inbox can tell apart ----------------
+    /// <summary>A cancelled appointment and the one that replaced it are told apart by their state and service; the footer the patient reads is
+    /// in the answer, so the preview can be literal.</summary>
+    [Fact]
+    public async Task Each_appointment_comes_with_its_state_and_service_and_each_template_with_its_footer()
+    {
+        var k = NewKapso(); await Waba(k);
+        var cancelled = Guid.NewGuid(); var booked = Guid.NewGuid();
+        var monday = new DateTimeOffset(DateTime.UtcNow.Date.AddDays(3).AddHours(16), TimeSpan.Zero);
+        object[] rows = [new { appointmentId = cancelled, scheduledStart = monday, durationMinutes = 30, clinicianName = "Dra. Sintética", status = "cancelled-by-clinic", visitKind = "follow-up", service = new { serviceId = Guid.NewGuid(), serviceVersion = 1, name = "Profilaxis (limpieza dental)" } },
+            Row(booked, monday.AddDays(3))];
+
+        var answer = JsonSerializer.SerializeToElement(((IValueHttpResult)await Get(k, Hospital(rows))).Value);
+
+        var listed = answer.GetProperty("appointments").EnumerateArray().Select(a => (a.GetProperty("appointmentId").GetGuid(), a.GetProperty("status").GetString(), a.GetProperty("service").ValueKind == JsonValueKind.String ? a.GetProperty("service").GetString() : null)).ToList();
+        Assert.Equal([(cancelled, "cancelled-by-clinic", "Profilaxis (limpieza dental)"), (booked, "booked", null)], listed);
+        Assert.All(answer.GetProperty("templates").EnumerateArray(), t => Assert.Equal("Si no deseas recibir estos mensajes, responde BAJA.", t.GetProperty("footer").GetString()));
+    }
+
+    [Fact]
+    public async Task Meta_not_answering_is_a_reason_on_screen_not_an_error()
+    {
+        var k = NewKapso(); await Waba(k); k.Listed = _ => throw new HttpRequestException("Kapso down", null, HttpStatusCode.BadGateway);
+
+        var result = await Get(k);
+
+        Assert.Equal(200, Code(result));
+        var answer = JsonSerializer.SerializeToElement(((IValueHttpResult)result).Value);
+        Assert.Equal("No se pudieron consultar las plantillas en Meta. Inténtalo de nuevo en unos minutos.", answer.GetProperty("templatesError").GetString());
+        Assert.Empty(answer.GetProperty("templates").EnumerateArray());
+    }
+
+    /// <summary>Hospital refusing the person's token for the appointments only affects «novedad de cita»: the other templates stay offered.</summary>
+    [Fact]
+    public async Task Hospital_refusing_the_person_only_affects_the_appointment_template()
+    {
+        var k = NewKapso(); await Waba(k);
+        var forbidden = new AgentHarness.Fake(request => Task.FromResult(request.RequestUri!.AbsolutePath.StartsWith("/v1/patients/")
+            ? AgentHarness.Json(new { patientId = h.Contact.PatientId, givenNames = "Paciente", familyNames = "Sintético", phone = h.Contact.Phone }) : new HttpResponseMessage(HttpStatusCode.Forbidden)));
+
+        var answer = JsonSerializer.SerializeToElement(((IValueHttpResult)await Get(k, forbidden)).Value);
+
+        Assert.Equal("Tu usuario no tiene permiso para consultar las citas en Hospital.", answer.GetProperty("appointmentsError").GetString());
+        Assert.Contains(answer.GetProperty("templates").EnumerateArray(), t => t.GetProperty("name").GetString() == TemplateCatalog.Seguimiento.Name && t.GetProperty("ready").GetBoolean());
+    }
+
+    /// <summary>After a template today, the inbox says it is waiting for the patient instead of offering a send that RCT-11 would refuse.</summary>
+    [Fact]
+    public async Task After_a_template_today_the_listing_says_it_waits_for_the_answer()
+    {
+        var k = NewKapso(); await Waba(k);
+        Assert.False(JsonSerializer.SerializeToElement(((IValueHttpResult)await Get(k)).Value).GetProperty("waiting").GetBoolean());
+
+        Assert.Equal(200, Code(await Post(k, "wait-" + Guid.NewGuid(), TemplateCatalog.Seguimiento.Name)));
+
+        Assert.True(JsonSerializer.SerializeToElement(((IValueHttpResult)await Get(k)).Value).GetProperty("waiting").GetBoolean());
     }
 }
