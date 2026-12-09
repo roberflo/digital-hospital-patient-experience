@@ -28,6 +28,9 @@ public sealed record Attention(string Symptoms = "ask", string NoSlotSoon = "ask
         try { return JsonSerializer.Deserialize<Attention>(stored, Json)?.Checked() ?? Recommended; }
         catch (Exception ex) when (ex is JsonException or ArgumentException) { return Recommended; }
     }
+    /// <summary>What the hospital chose on «Cómo atiende mi recepción», over what is <paramref name="stored"/>. <see cref="Dependents"/> is not
+    /// the hospital's choice: it keeps the stored value, which only the owner changes once D4's exit criterion is met (docs/agent-menores.md).</summary>
+    public Attention Over(Attention stored) => Checked() with { Dependents = stored.Dependents };
     public string Write() => JsonSerializer.Serialize(Checked(), Json);
 
     public Attention Checked()

@@ -448,4 +448,33 @@ public sealed class AgentDependentsTests : IAsyncLifetime
         await h.Say("patient", "no, mejor para mí");
         Assert.StartsWith("Cita para usted, *Marta*: ", await Tap(Slot));
     }
+
+    // Revisión ronda final (Important): with the switch off, a child named in words the «para mi hijo» pattern did not catch got the writer's own
+    // card, and CONFIRMAR booked the child on the writer's record. Any sign of a child in the session now hands over, linked or not, at every close.
+    [Theory]
+    [InlineData("Necesito una consulta para mi hijo", true)]
+    [InlineData("Mi hijo necesita una cita", true)]
+    [InlineData("Quiero una cita para Luis", true)]
+    [InlineData("cita para mi hijito", true)]
+    [InlineData("Necesito una consulta para mi hijo", false)]
+    [InlineData("cita para mi hijito", false)]
+    public async Task SwitchOff_AChildInOtherWordsGoesToReceptionWhenTheHourIsTapped(string asked, bool linked)
+    {
+        if (linked) await LinkChild();
+        await Switch(false);
+        await h.Say("patient", asked);
+        await AssertHandedToReception(await Tap(Slot));
+    }
+
+    [Theory]
+    [InlineData("Mi hijo necesita una cita")]
+    [InlineData("Quiero una cita para Luis")]
+    [InlineData("cita para mi hijito")]
+    public async Task SwitchOff_AChildInOtherWordsGoesToReceptionWhenTheModelProposes(string asked)
+    {
+        await LinkChild(); await Switch(false);
+        await h.Say("patient", asked);
+        var model = h.Model(AgentHarness.ToolCall("propose_action", new { action = "create", doctorId = doctor.ToString(), startsAt = start.ToString("O"), durationMinutes = 30, forKey = "YO" }), AgentHarness.Reply("Listo"));
+        await AssertHandedToReception(await Tap("el jueves a las 9", model));
+    }
 }

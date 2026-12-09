@@ -151,7 +151,7 @@ public static class CrmEndpoints
         });
         api.MapPut("/settings/attention", async (Attention b, CrmDb db, TenantScope t, CurrentUser u) =>
         {
-            u.RequireAdmin(); var chosen = b.Checked(); var tenant = await db.Tenants.SingleAsync(x => x.Id == t.Id);
+            u.RequireAdmin(); var tenant = await db.Tenants.SingleAsync(x => x.Id == t.Id); var chosen = b.Over(Attention.Read(tenant.Attention));
             tenant.Attention = chosen.Equals(Attention.Recommended) ? null : chosen.Write();
             Audit(db, t, u, "attention.updated", t.Id); await db.SaveChangesAsync(); return Results.Ok(chosen);
         });

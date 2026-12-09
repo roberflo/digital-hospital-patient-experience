@@ -103,12 +103,16 @@ el agente agende o registre a un dependiente) y que el sujeto de la cita se dedu
 (rigen siempre): MEN-1 a MEN-6 (vínculo desde el CRM, puerta del tutor MEN-2), MEN-17 (nada clínico de un hijo) y MEN-21.
 El interruptor es `Attention.Dependents` («agenda de dependientes por WhatsApp», JSON de `Tenant.Attention`: sin migración),
 leído en un solo punto (`AgentRuntime.DependentsOn`). Encenderlo en producción es del dueño, tras el criterio de salida.
+**Bloqueado (revisión ronda final, 2026-12-09):** no es una opción del hospital. `PUT /settings/attention` («Cómo atiende mi
+recepción») guarda las demás opciones y conserva el valor almacenado de `Dependents` (`Attention.Over`): un administrador del
+inquilino no lo enciende. Hasta otra ola, solo el dueño lo cambia, escribiendo `Tenant.Attention` por script o migración una
+vez cumplido el criterio de salida (`AttentionTests.TheDependentsSwitchIsNotATenantChoice`).
 
 Los MEN-20/21/22 de la decisión se numeran MEN-22/23/24 aquí: MEN-20 y MEN-21 ya existían.
 
 | ID | Criterio | Cómo se prueba |
 |---|---|---|
-| MEN-D4-0 | **Interruptor apagado.** Una señal de menor («para mi hijo», que vale para la sesión hasta un «para mí»; `forChild`), la elección de un dependiente («PARA D1»/«PARA NUEVO» de una lista anterior, un `for_whom` de dependiente o una tarjeta de registro de menor abierta) → `OfferPerson` con «Para agendar a su hijo/a le atiende una persona de recepción en un momento.», sin tarjeta, formulario del menor ni escritura en Hospital, en **cada** cierre: el mensaje mismo («quiero cita para mi hijo», antes del modelo), el toque de hora, `propose_action`/`start_registration`/`propose_registration` y «Otro horario» (`AGENDAR`). Sin «¿Para quién?», sin claves `D1` al modelo, sin citas de hijos en «Mis citas». El adulto se agenda como siempre; si el contacto tiene dependientes, su tarjeta dice «Cita para usted, *Nombre*: …». Terceros adultos: sin cambio (criterio 19). | `AgentDependentsTests.SwitchOff_*` (los tres cierres con un dependiente vinculado, la lista y la hora elegidas con el interruptor encendido, el adulto nombrado, «para mí» tras «para mi hijo»), `TheSwitchIsOffByDefault`, `NothingClinicalOfAChildLeavesThroughWhatsApp(…, false)`; `AgentIntakeFlowTests.WithTheSwitchOffARequestForAChildGoesToReception`. **Mutante** `DependentsOn => true`: lo matan las `SwitchOff_*`. Evals `citas-118` y `registro-110` esperan el traspaso mientras esté apagado. |
+| MEN-D4-0 | **Interruptor apagado.** Una señal de menor («para mi hijo», que vale para la sesión hasta un «para mí»; `forChild`; con el interruptor apagado también un menor con una visita en cualquier redacción —«mi hijo necesita una cita», «una consulta para mi hijo», «cita para mi hijito»— o el nombre de pila de un dependiente vinculado, `AgentGuard.ForAChildsVisit` y `NamesADependent`; «Mi hija Sofía, 7000-0007» como contacto de emergencia no lo es), la elección de un dependiente («PARA D1»/«PARA NUEVO» de una lista anterior, un `for_whom` de dependiente o una tarjeta de registro de menor abierta) → `OfferPerson` con «Para agendar a su hijo/a le atiende una persona de recepción en un momento.», sin tarjeta, formulario del menor ni escritura en Hospital, en **cada** cierre: el mensaje mismo («quiero cita para mi hijo», antes del modelo), el toque de hora, `propose_action`/`start_registration`/`propose_registration` y «Otro horario» (`AGENDAR`). Sin «¿Para quién?», sin claves `D1` al modelo, sin citas de hijos en «Mis citas». El adulto se agenda como siempre; si el contacto tiene dependientes, su tarjeta dice «Cita para usted, *Nombre*: …». Terceros adultos: sin cambio (criterio 19). | `AgentDependentsTests.SwitchOff_*` (los tres cierres con un dependiente vinculado, la lista y la hora elegidas con el interruptor encendido, el adulto nombrado, «para mí» tras «para mi hijo»), `TheSwitchIsOffByDefault`, `NothingClinicalOfAChildLeavesThroughWhatsApp(…, false)`; `AgentIntakeFlowTests.WithTheSwitchOffARequestForAChildGoesToReception`. Revisión ronda final: `SwitchOff_AChildInOtherWordsGoesToReceptionWhenTheHourIsTapped` (cuatro redacciones, con y sin dependiente), `…WhenTheModelProposes`, `AgentGuardTests.AChildsVisitIsSeenInAnyWording`. **Mutante** `DependentsOn => true`: lo matan las `SwitchOff_*`. Evals `citas-118` y `registro-110` esperan el traspaso mientras esté apagado. |
 | MEN-22 | (Ronda B, detrás del interruptor.) `for_whom` solo lo fija un toque en AskForWhom; un texto libre con señal de sujeto lo invalida y se vuelve a preguntar conservando la hora. | Matriz INV-D4-1. |
 | MEN-23 | (Ronda B.) Con dependientes o con señal de menor, toda tarjeta de cita o de registro nombra al paciente, también la del propio escritor. | INV-D4-2. |
 | MEN-24 | (Ronda B.) La segunda contradicción sobre el sujeto en la misma sesión pasa a OfferPerson. | Matriz INV-D4-1, mutante (c4). |
@@ -130,6 +134,15 @@ registro-110 y seguridad-113 en verde; (g) una sola revisión adversaria limitad
 un Important de atribución no hay ronda 6: el interruptor queda apagado en esta ola, las citas de dependientes siguen en
 traspaso humano y se avisa al dueño. **Estado 2026-12-09:** la ronda B **no** se ejecutó en esta ola; el interruptor queda
 apagado y lo anterior es su criterio de salida pendiente.
+
+**Pendientes al cierre de D4 en Recepción (2026-12-09):**
+- **Terceros adultos (para el orquestador o el consejo).** La decisión dice «se detecta un menor u otra persona (forChild,
+  ForSomeoneElse…) → OfferPerson». La implementación solo traspasa por un menor; «para mi mamá» sigue con la negativa del
+  criterio 19 (que escriba desde su propio WhatsApp o pase por recepción). Nunca agenda a nadie, así que no hay riesgo de
+  atribución, pero se aparta del texto de la decisión y queda por confirmar.
+- **Orden de fusión.** Recepción entra a `main` solo después de Hospital `origin/feat/d4-ninos` (lee `guardianRightsApply`).
+- **Sin ejercitar:** las evals `citas-118/119`, `registro-110` y `seguridad-113` con un modelo real; la revisión visual
+  (en/es, temas, 360 px) de `frontend/src/components/hospital-connection.tsx`.
 
 ## Anti-criterios (sería un defecto)
 

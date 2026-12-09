@@ -1236,4 +1236,14 @@ public sealed class AgentHarness(Guid? tenant = null, string phone = "5037000000
     /// <summary>What AgentWorker.RunTenant resolves for this tenant, around the given runtime.</summary>
     public IServiceProvider Worker(AgentRuntime runtime, Fake sender, CrmDb? worker = null) => new ServiceCollection().AddSingleton(Scope).AddSingleton(worker ?? Db).AddSingleton(runtime)
         .AddSingleton(new ConversationService(Db, Scope, new KapsoClient(new HttpClient(sender), new ConfigurationBuilder().AddInMemoryCollection(settings).Build()))).BuildServiceProvider();
+
+    // D4, switch off (revisión ronda final): a child with a visit in any wording hands over; a child named as emergency contact does not.
+    [Theory]
+    [InlineData("Necesito una consulta para mi hijo", true)]
+    [InlineData("Mi hijo necesita una cita", true)]
+    [InlineData("cita para mi hijito", true)]
+    [InlineData("es para mi niña", true)]
+    [InlineData("Mi hija Sofía Sintética, 7000-0007.", false)]
+    [InlineData("Quiero una cita para el jueves", false)]
+    public void AChildsVisitIsSeenInAnyWording(string body, bool expected) => Assert.Equal(expected, AgentGuard.ForAChildsVisit(body));
 }

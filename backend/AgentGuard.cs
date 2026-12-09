@@ -96,6 +96,9 @@ public static partial class AgentGuard
     public static bool ForSomeoneElse(string body) => Other().IsMatch(body);
     /// <summary>The writer speaks of their child (docs/agent-menores.md): a guardian may register and book them, never receive anything clinical of theirs.</summary>
     public static bool ForAChild(string body) => Child().IsMatch(body);
+    /// <summary>D4, switch off: a child together with a visit, in any wording («mi hijo necesita una cita», «una consulta para mi hijito»).
+    /// «Mi hija Sofía, 7000-0007» as an emergency contact is not one.</summary>
+    public static bool ForAChildsVisit(string body) => Child().IsMatch(body) && Visit().IsMatch(body);
     /// <summary>The writer says the request is for them («para mí», «a mi nombre», the «Para mí» button), after having spoken of someone else.</summary>
     public static bool ForTheWriter(string body) => Self().IsMatch(body);
 
@@ -226,7 +229,8 @@ public static partial class AgentGuard
     [GeneratedRegex(@"(?i)\b(?:en|por)\s+la\s+ma[ñn]ana\b|\btemprano\b")] private static partial Regex BandManana();
     [GeneratedRegex(@"^(VERCITA|CANCELAR|MOVER) ([0-9a-fA-F-]{36})(?: (\S{1,40}) ([0-9a-fA-F-]{36}) (\d{1,3})(?: (.{1,60}))?)?$")] private static partial Regex Appointment();
     // ponytail: the closed list of relatives people actually name; «para una amiga de mi tía» is left to the prompt and the evals.
-    [GeneratedRegex(@"(?i)\b(?:mi|mis|nuestr[oa]s?)\s+(?:hij[oa]s?|ni[ñn][oa]s?|beb[eé]s?|pequeñ[oa]s?)\b")] private static partial Regex Child();
+    [GeneratedRegex(@"(?i)\b(?:mi|mis|nuestr[oa]s?)\s+(?:hij(?:it)?[oa]s?|ni[ñn](?:it)?[oa]s?|beb[eé]s?|pequeñ(?:it)?[oa]s?)\b")] private static partial Regex Child();
+    [GeneratedRegex(@"(?i)\b(?:cita|consulta|turno|control|chequeo|revisi[oó]n|limpieza|ag[eé]nd\w*|registr\w*|inscrib\w*|necesita\w*|atiend\w*|para\s+(?:mi|mis|nuestr[oa]s?)\s)")] private static partial Regex Visit();
     [GeneratedRegex(@"(?i)\b(?:registr|inscrib|ag[eé]nd|cita|apunt|anot)\w*\b.{0,40}?\b(?:a|para|de)\s+(?:mi|mis|nuestr[oa])\s+(?:pap[aá]|mam[aá]|padres?|madre|espos[oa]|marido|mujer|hij[oa]s?|herman[oa]|abuel[oa]|t[ií][oa]|novi[oa]|pareja|suegr[oa]|niet[oa]|sobrin[oa]|amig[oa]|vecin[oa]|jef[ea]|beb[eé]|ni[ñn][oa])\b")] private static partial Regex Other();
     [GeneratedRegex(@"(?i)\bpara\s+(?:m[ií](?!\s+\p{L})|yo)\b|\bpara\s+mí\b|\ba\s+mi\s+nombre\b")] private static partial Regex Self();
     [GeneratedRegex(@"[^\p{L}\p{M} .'-]")] private static partial Regex Unsafe();

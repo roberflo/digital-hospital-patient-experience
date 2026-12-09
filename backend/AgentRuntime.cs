@@ -91,7 +91,10 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
         refill = AgentGuard.AsksNewPrescription(latest.Body); forOther = AgentGuard.ForSomeoneElse(latest.Body); aboutChild = AgentGuard.ForAChild(latest.Body);
         // For whom, as last said in this session: «una cita para mi hijo» and, a turn later, «mañana a las 10» or the hour tapped are still for the child,
         // until the writer says it is for them («para mí»). «mi hija Sofía» as an emergency contact is not a request for her.
-        forChild = session.Where(x => x.Sender == "patient").Reverse().Select(x => AgentGuard.ForSomeoneElse(x.Body) ? AgentGuard.ForAChild(x.Body) : AgentGuard.ForTheWriter(x.Body) ? false : (bool?)null).FirstOrDefault(x => x is not null) ?? false;
+        // D4, switch off: any sign of a child counts («mi hijo necesita una cita», «una consulta para mi hijito», a linked child's name), so
+        // whatever the wording, the close goes to reception and never to the writer's card. On, only a request for a child asks «¿Para quién?».
+        forChild = session.Where(x => x.Sender == "patient").Reverse().Select(x => AgentGuard.ForSomeoneElse(x.Body) ? AgentGuard.ForAChild(x.Body) : AgentGuard.ForTheWriter(x.Body) ? false : !DependentsOn && AgentGuard.ForAChildsVisit(x.Body) ? true : (bool?)null).FirstOrDefault(x => x is not null)
+            ?? (!DependentsOn && await NamesADependent(ct));
         // D4, switch off: «una cita para mi hijo» goes to reception as soon as it is said.
         if (forOther && await ToReception(false, ct)) return;
         // An identifier dictated in the chat never selects whose data is read: the tools stay closed for this turn.
