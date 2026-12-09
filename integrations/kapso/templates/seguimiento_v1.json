@@ -1,0 +1,24 @@
+{
+  "name": "recepcion_seguimiento_v1",
+  "language": "es",
+  "category": "UTILITY",
+  "parameter_format": "NAMED",
+  "components": [
+    {
+      "type": "BODY",
+      "text": "Hola, te escribimos de *{{hospital}}* para dar seguimiento a tu mensaje. Responde aquí cuando puedas y seguimos la conversación.",
+      "example": {
+        "body_text_named_params": [
+          {
+            "param_name": "hospital",
+            "example": "Clínica de ejemplo"
+          }
+        ]
+      }
+    },
+    {
+      "type": "FOOTER",
+      "text": "Si no deseas recibir estos mensajes, responde BAJA."
+    }
+  ]
+}

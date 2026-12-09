@@ -1,0 +1,32 @@
+{
+  "name": "recepcion_cita_novedad_v1",
+  "language": "es",
+  "category": "UTILITY",
+  "parameter_format": "NAMED",
+  "components": [
+    {
+      "type": "BODY",
+      "text": "Hola, hay una novedad sobre tu cita en *{{hospital}}* del {{fecha}} a las {{hora}}. Responde a este mensaje para coordinar.",
+      "example": {
+        "body_text_named_params": [
+          {
+            "param_name": "hospital",
+            "example": "Clínica de ejemplo"
+          },
+          {
+            "param_name": "fecha",
+            "example": "05/10/2026"
+          },
+          {
+            "param_name": "hora",
+            "example": "10:30"
+          }
+        ]
+      }
+    },
+    {
+      "type": "FOOTER",
+      "text": "Si no deseas recibir estos mensajes, responde BAJA."
+    }
+  ]
+}

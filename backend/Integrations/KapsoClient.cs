@@ -60,15 +60,61 @@ public sealed class KapsoClient(HttpClient http, IConfiguration config)
     }
     public async Task<JsonElement> ReminderTemplate(string number, string name, string language, CancellationToken ct = default, bool general = false)
     {
-        var raw = await Platform(HttpMethod.Get, "whatsapp/phone_numbers/" + Uri.EscapeDataString(number), ct: ct, general: general);
-        var data = raw.TryGetProperty("data", out var d) ? d : raw;
-        // A number Kapso reports without its WhatsApp Business account is the provider's error, said on the screen (400), never a 500 (review minor 5).
-        var waba = data.ValueKind == JsonValueKind.Object && data.TryGetProperty("business_account_id", out var account) && account.ValueKind == JsonValueKind.String && account.GetString() is { Length: > 0 } value
-            ? value : throw new ArgumentException("Kapso no reporta la cuenta de WhatsApp Business de este número; revisa su conexión en Kapso.");
+        var waba = await Waba(number, general, ct);
         using var req = Request(HttpMethod.Get, general, Uri.EscapeDataString(waba) + "/message_templates?name=" + Uri.EscapeDataString(name) + "&limit=100");
         using var res = await http.SendAsync(req, ct); res.EnsureSuccessStatusCode();
         var payload = await res.Content.ReadFromJsonAsync<JsonElement>(ct);
         return payload.GetProperty("data").EnumerateArray().FirstOrDefault(t => t.GetProperty("name").GetString() == name && t.GetProperty("language").GetString() == language);
+    }
+    async Task<string> Waba(string number, bool general, CancellationToken ct)
+    {
+        var raw = await Platform(HttpMethod.Get, "whatsapp/phone_numbers/" + Uri.EscapeDataString(number), ct: ct, general: general);
+        var data = raw.TryGetProperty("data", out var d) ? d : raw;
+        // A number Kapso reports without its WhatsApp Business account is the provider's error, said on the screen (400), never a 500 (review minor 5).
+        return data.ValueKind == JsonValueKind.Object && data.TryGetProperty("business_account_id", out var account) && account.ValueKind == JsonValueKind.String && account.GetString() is { Length: > 0 } value
+            ? value : throw new ArgumentException("Kapso no reporta la cuenta de WhatsApp Business de este número; revisa su conexión en Kapso.");
+    }
+    /// <summary>D5 (RCT-2): every template of the number's WhatsApp Business account, in one listing (Kapso pages it by <c>paging.cursors.after</c>,
+    /// like <see cref="Inbound"/>). The caller picks the catalogue's by name and language.</summary>
+    public async Task<IReadOnlyList<JsonElement>> Templates(string number, CancellationToken ct = default)
+    {
+        var waba = Uri.EscapeDataString(await Waba(number, false, ct)); var all = new List<JsonElement>(); string? after = null;
+        // ponytail: ten pages (1000 templates) at most; a WABA with more is not a clinic's.
+        for (var page = 0; page < 10; page++)
+        {
+            using var req = Request(HttpMethod.Get, waba + "/message_templates?limit=100" + (after is null ? "" : "&after=" + Uri.EscapeDataString(after)));
+            using var res = await http.SendAsync(req, ct); res.EnsureSuccessStatusCode();
+            var payload = await res.Content.ReadFromJsonAsync<JsonElement>(ct);
+            if (payload.ValueKind != JsonValueKind.Object || !payload.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) throw new HttpRequestException("Kapso listed templates without data");
+            all.AddRange(data.EnumerateArray().Select(x => x.Clone()));
+            after = payload.TryGetProperty("paging", out var paging) && paging.ValueKind == JsonValueKind.Object && paging.TryGetProperty("cursors", out var cursors) && cursors.ValueKind == JsonValueKind.Object
+                && cursors.TryGetProperty("after", out var next) && next.ValueKind == JsonValueKind.String && next.GetString() is { Length: > 0 } value && paging.TryGetProperty("next", out _) ? value : null; // Graph keeps the cursor on the last page; only «next» says there is another
+            if (after is null) break;
+        }
+        return all;
+    }
+    /// <summary>The catalogue template named <paramref name="entry"/> as Meta lists it in <paramref name="templates"/> for <paramref name="language"/>; default when absent.</summary>
+    public static JsonElement Find(IEnumerable<JsonElement> templates, CatalogEntry entry, string language) =>
+        templates.FirstOrDefault(t => t.ValueKind == JsonValueKind.Object && WhatsAppEndpoints.Get(t, "name") == entry.Name && WhatsAppEndpoints.Get(t, "language") == language);
+    /// <summary>D5 (RCT-1, AVC-1): the one shape a catalogue template may have when it is sent: APPROVED, UTILITY, NAMED; a BODY with exactly the
+    /// entry's parameters and a FOOTER that offers BAJA; nothing else (no header, buttons or URL). <see cref="ReminderLabels"/> stays the reminders'.</summary>
+    public static bool CatalogTemplate(JsonElement template, CatalogEntry entry)
+    {
+        if (template.ValueKind != JsonValueKind.Object || WhatsAppEndpoints.Get(template, "status") != "APPROVED" || WhatsAppEndpoints.Get(template, "category") != "UTILITY"
+            || WhatsAppEndpoints.Get(template, "parameter_format") != "NAMED" || !template.TryGetProperty("components", out var components) || components.ValueKind != JsonValueKind.Array) return false;
+        var parts = components.EnumerateArray().ToArray();
+        if (parts.Length != 2 || parts.Any(c => c.ValueKind != JsonValueKind.Object) || WhatsAppEndpoints.Get(parts[0], "type") != "BODY" || WhatsAppEndpoints.Get(parts[1], "type") != "FOOTER") return false;
+        var body = WhatsAppEndpoints.Get(parts[0], "text") ?? ""; var footer = WhatsAppEndpoints.Get(parts[1], "text") ?? "";
+        if ((body + footer).Contains("http", StringComparison.OrdinalIgnoreCase) || (body + footer).Contains("www.", StringComparison.OrdinalIgnoreCase) || !footer.Contains("BAJA", StringComparison.Ordinal)) return false;
+        return System.Text.RegularExpressions.Regex.Matches(body, @"\{\{([a-z_]+)\}\}").Select(m => m.Groups[1].Value).Order().SequenceEqual(entry.Parameters.Order())
+            && !System.Text.RegularExpressions.Regex.IsMatch(System.Text.RegularExpressions.Regex.Replace(body, @"\{\{[a-z_]+\}\}", ""), @"\{\{|\}\}");
+    }
+    /// <summary>The text the patient reads: the template's BODY (Meta's when listed, else the catalogue's) with <paramref name="values"/> in place.</summary>
+    public static string Preview(JsonElement template, CatalogEntry entry, IReadOnlyDictionary<string, string> values)
+    {
+        var body = template.ValueKind == JsonValueKind.Object && template.TryGetProperty("components", out var c) && c.ValueKind == JsonValueKind.Array
+            && c.EnumerateArray().FirstOrDefault(x => WhatsAppEndpoints.Get(x, "type") == "BODY") is { ValueKind: JsonValueKind.Object } b && WhatsAppEndpoints.Get(b, "text") is { } text ? text : entry.Body;
+        return System.Text.RegularExpressions.Regex.Replace(body, @"\{\{([a-z_]+)\}\}", m => values.TryGetValue(m.Groups[1].Value, out var v) ? v : m.Value);
     }
     /// <summary>The general number's windows (S3): its own templates, with the clinic's phone; the day before has one «Cancelar cita» (A13, A-P1).</summary>
     public const string GeneralDayWindow="general_day_before", GeneralHourWindow="general_hour_before";
@@ -115,12 +161,19 @@ public sealed class KapsoClient(HttpClient http, IConfiguration config)
     /// <summary>Sends an approved reminder. <paramref name="buttons"/> are the quick-reply payloads, in the template's button order; the caller composes them.
     /// <paramref name="general"/>: from the platform's account (criterio 39), never a clinic's key; <paramref name="phoneOfClinic"/> fills {{telefono}}.
     /// Returns the message id and, when it came back, <c>contacts[0].wa_id</c> (TEL-1 criterios 21–22, measured 2026-10-25).</summary>
-    public async Task<(string Id, string? WaId)> SendReminder(string number,string phone,string name,string language,string hospital,string date,string time,CancellationToken ct=default,IReadOnlyList<string>? buttons=null,bool general=false,string? phoneOfClinic=null)
+    public Task<(string Id, string? WaId)> SendReminder(string number,string phone,string name,string language,string hospital,string date,string time,CancellationToken ct=default,IReadOnlyList<string>? buttons=null,bool general=false,string? phoneOfClinic=null)
     {
         if(config["REMINDERS_SEND_ENABLED"]!="true")throw new ArgumentException("Recordatorios en pausa");
+        var values=new List<(string,string)>{("hospital",hospital),("fecha",date),("hora",time)};
+        if(phoneOfClinic is not null)values.Add(("telefono",phoneOfClinic));
+        return SendTemplate(number,phone,name,language,values,ct,buttons,general);
+    }
+    /// <summary>D5 (D-2): a template send with named body parameters, without any gate of its own: the reminders, the inbox's outreach and the
+    /// change notices each check theirs (REMINDERS_SEND_ENABLED, TEMPLATE_OUTREACH_ENABLED, ChangeNoticesEnabled) before calling it.</summary>
+    public async Task<(string Id, string? WaId)> SendTemplate(string number,string phone,string name,string language,IReadOnlyList<(string Name,string Value)> parameters,CancellationToken ct=default,IReadOnlyList<string>? buttons=null,bool general=false)
+    {
         using var req=Request(HttpMethod.Post,general,$"{number}/messages");
-        var values=new List<object>{new{type="text",parameter_name="hospital",text=hospital},new{type="text",parameter_name="fecha",text=date},new{type="text",parameter_name="hora",text=time}};
-        if(phoneOfClinic is not null)values.Add(new{type="text",parameter_name="telefono",text=phoneOfClinic});
+        var values=parameters.Select(p=>new{type="text",parameter_name=p.Name,text=p.Value}).ToList();
         var components=new List<object>{new{type="body",parameters=values}};
         components.AddRange((buttons??[]).Select((payload,i)=>new{type="button",sub_type="quick_reply",index=i.ToString(System.Globalization.CultureInfo.InvariantCulture),parameters=new[]{new{type="payload",payload}}}));
         req.Content=JsonContent.Create(new{messaging_product="whatsapp",to=Rules.WhatsAppTo(phone),type="template",template=new{name,language=new{code=language},components}});
@@ -153,6 +206,9 @@ public sealed class KapsoClient(HttpClient http, IConfiguration config)
         using var req = Request(HttpMethod.Post, $"{number}/messages"); req.Content = JsonContent.Create(new { messaging_product = "whatsapp", status = "read", message_id = messageId, typing_indicator = new { type = "text" } });
         using var res = await http.SendAsync(req, ct); res.EnsureSuccessStatusCode();
     }
+    /// <summary>RCT-18: the agent's notice that it is an automatic assistant. On unless the installation says <c>AGENT_DISCLOSURE=off</c>, which only the
+    /// tests that predate it use so their texts stay as written; AgentDisclosureTests and the evals run with it on.</summary>
+    public bool DisclosesAgent => config["AGENT_DISCLOSURE"] != "off";
     public bool CanSend(bool manual) => config["SEND_ENABLED"] == "true" || (manual && config["KAPSO_MANUAL_SEND_ENABLED"] == "true");
     public void RequireSending(bool manual)
     {
@@ -186,3 +242,25 @@ public sealed class KapsoClient(HttpClient http, IConfiguration config)
     HttpRequestMessage Request(HttpMethod method, string path) => Request(method, false, path);
     HttpRequestMessage Request(HttpMethod method, bool general, string path) { var r = new HttpRequestMessage(method, "https://api.kapso.ai/meta/whatsapp/v24.0/" + path); r.Headers.Add("X-API-Key", general ? GeneralKey() : config["KAPSO_API_KEY"]); return r; }
 }
+/// <summary>D5 (D-2): one template of the closed catalogue. <see cref="Body"/> is the text versioned in integrations/kapso/templates/<see cref="File"/>,
+/// used for the preview only when Meta does not list it yet.</summary>
+public sealed record CatalogEntry(string Name, string Purpose, string[] Parameters, string File, string Body);
+public static class TemplateCatalog
+{
+    public static readonly CatalogEntry Seguimiento = new("recepcion_seguimiento_v1", "Seguimiento", ["hospital"], "seguimiento_v1.json",
+        "Hola, te escribimos de *{{hospital}}* para dar seguimiento a tu mensaje. Responde aquí cuando puedas y seguimos la conversación.");
+    public static readonly CatalogEntry Presupuesto = new("recepcion_presupuesto_listo_v1", "Presupuesto listo", ["hospital"], "presupuesto_listo_v1.json",
+        "Hola, tu presupuesto de *{{hospital}}* está listo. Responde a este mensaje y te lo enviamos por aquí.");
+    public static readonly CatalogEntry Novedad = new("recepcion_cita_novedad_v1", "Novedad de cita", ["hospital", "fecha", "hora"], "cita_novedad_v1.json",
+        "Hola, hay una novedad sobre tu cita en *{{hospital}}* del {{fecha}} a las {{hora}}. Responde a este mensaje para coordinar.");
+    public static readonly CatalogEntry Cancelada = new("recepcion_cita_cancelada_v1", "Cita cancelada por la clínica", ["hospital", "fecha", "hora"], "cita_cancelada_v1.json",
+        "Hola, tu cita en *{{hospital}}* del {{fecha}} a las {{hora}} fue cancelada por la clínica. Responde a este mensaje para elegir otra fecha.");
+    public static readonly CatalogEntry Movida = new("recepcion_cita_movida_v1", "Cita movida por la clínica", ["hospital", "fecha", "hora"], "cita_movida_v1.json",
+        "Hola, tu cita en *{{hospital}}* cambió. Ahora es el {{fecha}} a las {{hora}}. Si no te queda bien, responde a este mensaje.");
+    /// <summary>What a person may send from the inbox (RCT).</summary>
+    public static readonly CatalogEntry[] Outreach = [Seguimiento, Presupuesto, Novedad];
+    /// <summary>What the worker sends on a clinic's change (AVC).</summary>
+    public static readonly CatalogEntry[] Notices = [Cancelada, Movida];
+    public static readonly CatalogEntry[] All = [.. Outreach, .. Notices];
+}
+

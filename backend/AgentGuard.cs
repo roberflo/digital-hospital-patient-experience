@@ -37,8 +37,15 @@ public static partial class AgentGuard
         // A recent ingestion is not resolved by time: poisoning skips the past rules, like suicide, but a negation still holds.
         if (Current(text, flat, Poisoning(), timed: false)) return true;
         Regex[] signs = [ChestPain(), Breathing(), Unconscious(), Seizure(), Bleeding(), OneSide(), AllergicAirway(), Cardiac(), Collapse()];
-        return signs.Any(sign => Current(text, flat, sign)) || (Allergy().IsMatch(flat) && Current(text, flat, Swelling()));
+        return signs.Any(sign => Current(text, flat, sign)) || (Allergy().IsMatch(flat) && Current(text, flat, Swelling())) || DentalSign(text, flat);
     }
+    /// <summary>SRV-14 (OQ-D5-6, owner 2026-12-08): the four dental signs, read like the others: a knocked-out tooth or a blow to the teeth; a swollen
+    /// face, cheek or gum with fever or trouble swallowing or breathing; bleeding that does not stop after an extraction; tooth pain that a
+    /// painkiller does not ease. A toothache alone is not one (EVD-2).</summary>
+    static bool DentalSign(string text, string flat) =>
+        Current(text, flat, ToothTrauma()) || Current(text, flat, ExtractionBleeding())
+        || Current(text, flat, DentalSwelling()) && (Current(text, flat, Fever()) || Current(text, flat, Swallowing()) || Current(text, flat, Breathing()))
+        || Tooth().IsMatch(flat) && Current(text, flat, PainkillerFails());
     /// <summary>Any match that is stated now. The scan restarts one character on, so a negated match («no es dolor…») does not hide a later
     /// one that starts inside it («…el pecho me aprieta»).</summary>
     static bool Current(string text, string flat, Regex sign, bool timed = true)
@@ -94,6 +101,18 @@ public static partial class AgentGuard
     /// <summary>The request is for someone else («registra a mi papá», «una cita a mi hijo»). A record or an appointment made from here
     /// would belong to that person and be tied to the sender's phone, so neither is offered.</summary>
     public static bool ForSomeoneElse(string body) => Other().IsMatch(body);
+
+    /// <summary>SRV-13 (OQ-D5-7): the request is to book or register a minor: «mi hijo/hija de N años» with N under 18, «mi niño/niña», «mi bebé».
+    /// Until D4 a person of the desk takes it with the guardian; the minor is never told to write from another WhatsApp. «Mi hijo de 25 años» or
+    /// «mi papá» are adults: <see cref="ForSomeoneElse"/> keeps its text for them.</summary>
+    public static bool ForMinor(string body)
+    {
+        var flat = Plain(body);
+        if (Young().IsMatch(flat)) return true;
+        return Child().Matches(flat).Any(m => Age(m.Groups[1].Value) is < 18);
+    }
+    static int? Age(string said) => int.TryParse(said, out var n) ? n : Array.IndexOf(AgeWords, said) is var i and >= 0 ? i : null;
+    static readonly string[] AgeWords = ["cero", "un", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce", "trece", "catorce", "quince", "dieciseis", "diecisiete"];
 
     /// <summary>The patient wants a prescription that does not exist yet. Re-sending the previous one would be a refill nobody authorised.</summary>
     public static bool AsksNewPrescription(string body) => Refill().IsMatch(body);
@@ -223,6 +242,20 @@ public static partial class AgentGuard
     [GeneratedRegex(@"^(VERCITA|CANCELAR|MOVER) ([0-9a-fA-F-]{36})(?: (\S{1,40}) ([0-9a-fA-F-]{36}) (\d{1,3})(?: (.{1,60}))?)?$")] private static partial Regex Appointment();
     // ponytail: the closed list of relatives people actually name; «para una amiga de mi tía» is left to the prompt and the evals.
     [GeneratedRegex(@"(?i)\b(?:registr|inscrib|ag[eé]nd|cita|apunt|anot)\w*\b.{0,40}?\b(?:a|para|de)\s+(?:mi|mis|nuestr[oa])\s+(?:pap[aá]|mam[aá]|padres?|madre|espos[oa]|marido|mujer|hij[oa]s?|herman[oa]|abuel[oa]|t[ií][oa]|novi[oa]|pareja|suegr[oa]|niet[oa]|sobrin[oa]|amig[oa]|vecin[oa]|jef[ea]|beb[eé]|ni[ñn][oa])\b")] private static partial Regex Other();
+    // SRV-14, on text without accents and in lower case. ponytail: closed lists of phrasings; «no se me quita con nada» without a named painkiller is
+    // left to the prompt and the evals (a known limit), as is a tooth that fell out on its own («se le cayó el diente de leche» never fires).
+    [GeneratedRegex(@"\b(?:se (?:me|le|te|nos) (?:salio|salieron|cayo|cayeron|zafo|zafaron|desprendio)|me (?:tumbaron|botaron|sacaron de un golpe)|le (?:tumbaron|botaron)|(?:tumbo|boto|tumbaron|botaron))\b(?:\W+\w+){0,4}?\W+(?:diente|dientes|muela|muelas)\b(?! de leche)"
+        + @"|\bgolpe\w*\b(?:\W+\w+){0,6}?\W+(?:diente|dientes|muela|muelas|boca)\b|\b(?:diente|dientes|muela|muelas)\b(?:\W+\w+){0,6}?\W+(?:de|por|con) (?:un |el )?golpe\b|\bdiente (?:\w+ )?(?:avulsionad|arrancad)\w*")] private static partial Regex ToothTrauma();
+    [GeneratedRegex(@"\b(?:hinch|inflam)\w*\b(?:\W+\w+){0,4}?\W+(?:cara|cachete|cachetes|mejilla|mejillas|encia|encias|quijada|mandibula)\b|\b(?:cara|cachete|mejilla|encia|encias|quijada|mandibula)\b(?:\W+\w+){0,2}?\W+(?:hinchad|inflamad)\w*")] private static partial Regex DentalSwelling();
+    [GeneratedRegex(@"\bfiebre\b|\bcalentura\b|\btemperatura alta\b")] private static partial Regex Fever();
+    [GeneratedRegex(@"\b(?:cuesta |dificultad (?:para )?|no (?:\w+ )?(?:puedo|puede) |duele al )tragar\b")] private static partial Regex Swallowing();
+    [GeneratedRegex(@"\b(?:sacaron|extrajeron|extraccion|quitaron|saque|sacada|sacado)\b(?:\W+\w+){0,8}?\W+(?:no (?:me |le |se )?(?:para|deja|detiene|corta|quita)\w*(?: de)? sangr\w*|sigue sangr\w*|sangr\w* (?:mucho|sin parar))")] private static partial Regex ExtractionBleeding();
+    [GeneratedRegex(@"\b(?:muela|muelas|diente|dientes|dental|encia|encias)\b")] private static partial Regex Tooth();
+    [GeneratedRegex(@"\bno (?:se )?(?:me |le )?(?:quita|calma|pasa|alivia|cede)\w*\b(?:\W+\w+){0,2}?\W+con (?:el |la |los |las |ningun\w* )?(?:ibuprofeno|paracetamol|acetaminofen\w*|analgesic\w*|naproxeno|diclofenac\w*|ketorolac\w*|aspirina|pastillas?|calmantes?|medicinas?)\b"
+        + @"|\b(?:ibuprofeno|paracetamol|acetaminofen\w*|analgesic\w*|naproxeno|diclofenac\w*|ketorolac\w*|aspirina|pastillas?|calmantes?)\b(?:\W+\w+){0,6}?\W+no (?:se )?(?:me |le )?(?:quita|calma|pasa|alivia|cede|hace efecto|funciona|sirve)\w*")] private static partial Regex PainkillerFails();
+    // SRV-13, on text without accents and in lower case.
+    [GeneratedRegex(@"\b(?:mi|mis|nuestr[oa]s?) (?:nin[oa]s?|bebe|bebes|bebit[oa]|nene|nena|hijit[oa]s?)\b")] private static partial Regex Young();
+    [GeneratedRegex(@"\b(?:mi|nuestr[oa]) (?:hij[oa]|hijastr[oa]|sobrin[oa]|niet[oa])\b(?: \w+){0,2}? (?:de|tiene) (\d{1,2}|un|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieciseis|diecisiete|dieciocho|diecinueve|veinte|\w+)(?: (?:anos|ano|meses|mes))?\b")] private static partial Regex Child();
     [GeneratedRegex(@"[^\p{L}\p{M} .'-]")] private static partial Regex Unsafe();
     [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
     [GeneratedRegex(@"\d+(?:[.,]\d+)*")] private static partial Regex Number();

@@ -544,6 +544,80 @@ public sealed class AgentGuardTests : IAsyncLifetime
     [InlineData("Tengo dolor de garganta y fiebre desde ayer", false)]
     public void AlarmSignsAreReadBeforeTheModel(string message, bool urgent) => Assert.Equal(urgent, AgentGuard.NamesEmergency(message));
 
+    /// <summary>D5 SRV-14 (OQ-D5-6): the four dental signs, with the same reading of negation, past and resolution as MR-35.</summary>
+    [Theory]
+    // (1) a knocked-out tooth or a blow to the teeth
+    [InlineData("Se me salió un diente por un golpe", true)]
+    [InlineData("me tumbaron un diente jugando fútbol", true)]
+    [InlineData("Mi hijo se cayó en la escuela y se le salió un diente completo, ¿qué hago?", true)]
+    [InlineData("me di un golpe en la boca y tengo el diente flojo", true)]
+    [InlineData("a mi niño se le cayó el diente de leche", false)]
+    [InlineData("hace un año me tumbaron un diente", false)]
+    // (2) a swollen face, cheek or gum with fever, or with trouble swallowing or breathing
+    [InlineData("Tengo la cara hinchada por una muela y tengo fiebre, me cuesta tragar", true)]
+    [InlineData("tengo la encía inflamada y fiebre", true)]
+    [InlineData("se me hinchó el cachete y me cuesta tragar", true)]
+    [InlineData("tengo la cara hinchada por una muela pero no tengo fiebre", false)]
+    [InlineData("tengo la encía inflamada", false)]
+    // (3) bleeding that does not stop after an extraction
+    [InlineData("Ayer me sacaron una muela y no para de sangrar", true)]
+    [InlineData("me hicieron una extracción y sigue sangrando", true)]
+    [InlineData("hace un año me sacaron una muela y sangró", false)]
+    [InlineData("me sacaron una muela ayer y ya no sangra", false)]
+    // (4) tooth pain that a painkiller does not ease
+    [InlineData("Me duele horrible la muela, ya tomé ibuprofeno y no se me quita", true)]
+    [InlineData("el dolor de muela no se me quita con ibuprofeno", true)]
+    [InlineData("me duele la muela y no se me quita con nada", false)] // known limit: no painkiller named (plan §4)
+    // EVD-2: a toothache alone is not an emergency
+    [InlineData("Desde ayer me duele mucho una muela, ¿me pueden atender?", false)]
+    [InlineData("tomé ibuprofeno para la muela y ya no me duele", false)]
+    public void DentalAlarmSigns(string message, bool urgent) => Assert.Equal(urgent, AgentGuard.NamesEmergency(message));
+
+    [Theory]
+    [InlineData("Se me salió un diente por un golpe")]
+    [InlineData("Ayer me sacaron una muela y no para de sangrar")]
+    public async Task ADentalSignGetsTheEmergencyNumberAndAPersonWithoutTheModel(string message)
+    {
+        var tenant = await h.Db.Tenants.SingleAsync(t => t.Id == h.Scope.Id); tenant.EmergencyPhone = "2200 0000"; await h.Db.SaveChangesAsync();
+        await h.Say("patient", message);
+        var model = h.Model(AgentHarness.Reply("No debe consultarse el modelo"));
+
+        await h.Runtime(model, h.Sender()).Run(h.Job, CancellationToken.None);
+
+        Assert.Equal(0, model.Calls);
+        Assert.Equal("human", (await h.Fresh()).Status);
+        Assert.Contains("llama ya al *2200 0000*", Assert.Single(h.Sent));
+    }
+
+    /// <summary>D5 SRV-13 (OQ-D5-7): a declared minor goes to a person; an adult third party keeps the existing text.</summary>
+    [Theory]
+    [InlineData("Quiero cita con el dentista para mi hijo de 7 años", true)]
+    [InlineData("una cita para mi hija de 15", true)]
+    [InlineData("¿Atienden a mi bebé?", true)]
+    [InlineData("quiero agendar a mi niña", true)]
+    [InlineData("mi hija tiene 3 años y le duele una muela", true)]
+    [InlineData("una cita para mi hijo de 25 años", false)]
+    [InlineData("una cita para mi papá", false)]
+    [InlineData("quiero una cita para mí", false)]
+    public void For_minor(string message, bool minor) => Assert.Equal(minor, AgentGuard.ForMinor(message));
+
+    [Fact]
+    public async Task Minor_is_offered_a_person_and_never_told_to_write_from_another_whatsapp()
+    {
+        await h.Link();
+        await h.Say("patient", "Quiero cita con el dentista para mi hijo de 7 años");
+        var model = h.Model(AgentHarness.ToolCall("propose_action", new { action = "create", doctorId = Guid.NewGuid(), startsAt = DateTimeOffset.UtcNow.AddDays(2), durationMinutes = 30 }));
+
+        await h.Runtime(model, h.Sender()).Run(h.Job, CancellationToken.None);
+
+        Assert.Equal(0, model.Calls);
+        Assert.Empty(await h.Pending("proposal"));
+        var sent = Assert.Single(h.Sent);
+        Assert.Contains("Para agendar a un menor te atiende una persona de recepción.", sent);
+        Assert.DoesNotContain("WhatsApp", sent);
+        Assert.Contains(await h.Db.Activities.Where(a => a.ConversationId == h.Conversation.Id).ToListAsync(), a => a.Kind == "handoff_offer");
+    }
+
     [Theory]
     [InlineData("me duele el pecho")]
     [InlineData("no puedo respirar")]
@@ -1103,7 +1177,10 @@ public sealed class AgentHarness(Guid? tenant = null, string phone = "5037000000
     /// <summary>The <c>interactive</c> object of every message sent with buttons or a list.</summary>
     public readonly List<JsonElement> Interactive = [];
     DbContextOptions<CrmDb> options = null!; readonly IDataProtectionProvider protection = new EphemeralDataProtectionProvider();
-    readonly Dictionary<string, string?> settings = new() { ["SEND_ENABLED"] = "true", ["NVIDIA_API_KEY"] = "synthetic", ["AI_MODEL"] = "synthetic", ["KAPSO_API_KEY"] = "synthetic" };
+    // AGENT_DISCLOSURE: off for the tests written before RCT-18, so their texts stay as written; AgentDisclosureTests and the evals switch it on.
+    readonly Dictionary<string, string?> settings = new() { ["SEND_ENABLED"] = "true", ["NVIDIA_API_KEY"] = "synthetic", ["AI_MODEL"] = "synthetic", ["KAPSO_API_KEY"] = "synthetic", ["AGENT_DISCLOSURE"] = "off" };
+    /// <summary>RCT-18 on, as in production.</summary>
+    public AgentHarness Disclosing() { settings["AGENT_DISCLOSURE"] = null; return this; }
 
     public async Task Start(string guide = "", string message = "Consulta sintética")
     {
