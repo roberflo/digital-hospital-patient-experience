@@ -165,6 +165,36 @@ public sealed class AppointmentNoticeTests : IAsyncLifetime
         var baseline = await read.AppointmentBaselines.AsNoTracking().SingleAsync(b => b.AppointmentId == appointment);
         Assert.Equal((s2, 1), (baseline.StartsAt, baseline.Version));
     }
+    /// <summary>INV-AVC-1 (D5 ronda 2): the new baseline and its notice are one fact. A transient failure on the notice's INSERT leaves the old
+    /// baseline, so the next pass sees the move again and tells it; adopting first and losing the notice would be silent forever.</summary>
+    [Fact]
+    public async Task A_failed_notice_insert_does_not_adopt_the_move_and_the_next_pass_tells_it()
+    {
+        rows = [Row(s1)]; await Pass();
+        rows = [Row(s2)];
+
+        await using (var failing = h.With(new FailsOnce("INSERT INTO \"AppointmentNotices\""))) await Pass(service: Service(failing));
+        Assert.Empty(await Notices());
+        await using (var read = h.NewContext()) { var kept = await read.AppointmentBaselines.AsNoTracking().SingleAsync(b => b.AppointmentId == appointment); Assert.Equal((s1, 0), (kept.StartsAt, kept.Version)); }
+
+        await Pass();
+
+        var (name, parameters) = Assert.Single(sends);
+        Assert.Equal(TemplateCatalog.Movida.Name, name); Assert.Equal(Expected(s2), parameters);
+        var notice = Assert.Single(await Notices());
+        Assert.Equal(("moved", s1, s2, 0, "sent"), (notice.Kind, notice.PreviousStartsAt, notice.StartsAt, notice.BaselineVersion, notice.Status));
+    }
+    /// <summary>The first command whose text contains <paramref name="sql"/> (every one, unless <paramref name="once"/>) fails before it reaches the
+    /// database, as a dropped connection would.</summary>
+    sealed class FailsOnce(string sql, bool once = true) : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        bool failed;
+        void Fail(System.Data.Common.DbCommand command) { if ((!once || !failed) && command.CommandText.Contains(sql)) { failed = true; throw new DbUpdateException("Fallo simulado."); } }
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> NonQueryExecutingAsync(System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData data, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result, CancellationToken ct = default)
+        { Fail(command); return ValueTask.FromResult(result); }
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData data, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken ct = default)
+        { Fail(command); return ValueTask.FromResult(result); }
+    }
     [Fact]
     public async Task First_sight_records_baseline_and_only_cancellations_notify()
     {
@@ -315,6 +345,20 @@ public sealed class AppointmentNoticeTests : IAsyncLifetime
 
         Assert.Equal(recorded, notices.Count);
         if (recorded == 1) { Assert.StartsWith($"/v1/agenda/{appointment}/notice {{\"state\":\"notified\"}} ", notices[0]); Assert.EndsWith(".synthetic", notices[0]); } // the service account's token
+    }
+    /// <summary>R-5 (D5 ronda 2): a notice whose «notified» cannot be saved stays out of the context, so the pass still saves its own state and
+    /// says the notices failed, instead of failing the whole sync on that same row again.</summary>
+    [Fact]
+    public async Task A_notice_that_cannot_be_saved_never_fails_the_rest_of_the_sync()
+    {
+        rows = [Row(s1, "cancelled-by-clinic", "to-call")]; await Pass();
+        await Delivery(await SentNoticeExternalId(), "delivered");
+
+        await using (var failing = h.With(new FailsOnce("\"HospitalNoticeAt\" = ", once: false))) await Service(failing).Sync(DateTimeOffset.UtcNow);
+
+        await using var read = h.NewContext();
+        Assert.Equal("No se pudieron revisar los avisos de 1 contacto(s). Se volverá a intentar.", (await read.Tenants.AsNoTracking().SingleAsync(t => t.Id == h.Scope.Id)).ReminderSyncError);
+        Assert.Null((await read.AppointmentNotices.AsNoTracking().SingleAsync()).HospitalNoticeAt);
     }
     [Fact]
     public async Task Nothing_is_recorded_once_hospital_no_longer_shows_it_to_call_and_a_refusal_is_noted_once()

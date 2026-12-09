@@ -361,4 +361,3 @@ public sealed record ServiceOffer(Guid Id, string Code, int Version, string Name
 public sealed record HeldService(Guid Id, int Version, int? ConfigurationVersion, int? Minutes, string Name);
 /// <summary>One of the patient's booked appointments; <paramref name="Booked"/> is its service (SRV-7), <paramref name="Minutes"/> its current duration.</summary>
 public sealed record PatientAppointment(Guid Id, DateTimeOffset Start, string Doctor, string? Service, ServiceOffer? Booked, int? Minutes);
-

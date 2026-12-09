@@ -269,4 +269,3 @@ public static class TemplateCatalog
     /// <summary>The FOOTER every catalogue file carries (integrations/kapso/templates).</summary>
     public const string OptOut = "Si no deseas recibir estos mensajes, responde BAJA.";
 }
-

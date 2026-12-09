@@ -399,7 +399,7 @@ public sealed class TemplateOutreachTests : IAsyncLifetime
 
         if (refused)
         {
-            Assert.Equal((409, "Ya enviaste un mensaje hoy; espera la respuesta del paciente."), (Code(second), Title(second)));
+            Assert.Equal((409, "Ya se envió una plantilla hoy; espera la respuesta del paciente."), (Code(second), Title(second)));
             Assert.Equal((1, before), (k.Posts, await Effects()));
         }
         else Assert.Equal(("sent", 2), (Sent(second).Status, k.Posts));

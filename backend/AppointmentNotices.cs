@@ -109,9 +109,12 @@ public sealed partial class AppointmentReminderService
             }
             // A new start. Recepción's own (INV-AVC-3) is adopted silently; any other is one move, told once, under the version it was seen at.
             var ours = baseline.ExpectedStartsAt == start;
+            // INV-AVC-1: the new baseline and its notice commit together; a failure in between leaves the old start, and the next pass tells it.
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
             var adopted = await db.AppointmentBaselines.Where(b => b.Id == baseline.Id && b.Version == baseline.Version).ExecuteUpdateAsync(s => s.SetProperty(b => b.StartsAt, start).SetProperty(b => b.Version, baseline.Version + 1)
                 .SetProperty(b => b.ExpectedStartsAt, ours ? null : baseline.ExpectedStartsAt).SetProperty(b => b.UpdatedAt, now), ct);
             if (adopted == 1 && !ours && active && start > now) await Notice(id, "moved", baseline.Version, baseline.StartsAt, start);
+            await tx.CommitAsync(ct);
         }
         if (!Person) await RecordDelivered(contact, rows, ct);
     }

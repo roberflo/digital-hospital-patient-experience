@@ -89,8 +89,6 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
         }
         if (latest.Body.Trim() is "MENU") { await conversations.Send(conv.Id, "Claro, aquí sigo.\n¿En qué te ayudo?", "agent", "agent:" + job.Id, ct: ct, choices: MenuNow); return; }
         refill = AgentGuard.AsksNewPrescription(latest.Body); forOther = AgentGuard.ForSomeoneElse(latest.Body);
-        // SRV-13 (OQ-D5-7): a minor is booked by the desk with the guardian until D4; nobody tells the child to write from another WhatsApp.
-        if (AgentGuard.ForMinor(latest.Body)) { await OfferPerson("Cita o registro de una persona menor de edad: la atiende recepción con su tutor.", "Para agendar a un menor, te atiende una persona de recepción con su tutor.", ct, "¿Te paso con ella?", "Otra cosa"); return; }
         // An identifier dictated in the chat never selects whose data is read: the tools stay closed for this turn.
         foreignId = System.Text.RegularExpressions.Regex.IsMatch(latest.Body, @"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b");
         // What the agent asks follows what the hospital has set up. With no emergency number there is nothing to send the patient to:
@@ -102,6 +100,9 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
         var answered = prompt is null ? null : await Open("question").FirstOrDefaultAsync(x => x.Code == "emergency" && x.PromptMessageId == prompt, ct);
         if (prompt is not null && AgentGuard.Affirms(latest.Body) && (answered is not null || legacy == "emergency"))
         { if (answered is not null) await Consume(answered, ct); await Handoff(conv, "El paciente indica que es una emergencia.", ct, urgent: true); return; }
+        // SRV-13 (OQ-D5-7): a minor is booked by the desk with the guardian until D4; nobody tells the child to write from another WhatsApp.
+        // After the answer to «¿Es una emergencia?»: «Sí, es mi niña» is an emergency first (the emergency always wins).
+        if (AgentGuard.ForMinor(latest.Body)) { await OfferPerson("Cita o registro de una persona menor de edad: la atiende recepción con su madre, padre o tutor.", "Las citas de menores las agenda una persona de recepción contigo, como su madre, padre o tutor.", ct, "¿Te paso con ella?", "Otra cosa"); return; }
         if (ReminderRules.ConsentCommand(latest.Body) is {} consent)
         {
             await conversations.Send(conv.Id, consent=="on" ? "Registré tu autorización de recordatorios. Cuando tu expediente esté vinculado y el servicio activo, recibirás avisos a las 9:00 del día anterior y una hora antes. Puedes escribir BAJA para desactivarlos." : "Desactivé tus recordatorios y avisos de citas por WhatsApp. Ya no te escribiremos primero; tú puedes escribirnos cuando quieras.", "agent", "consent:"+job.Id, ct:ct);return;

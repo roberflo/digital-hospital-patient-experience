@@ -275,6 +275,15 @@ por aserción) y `d5-r2-web-red.log` (8 rojos de `ui-tests`); verde en `d5-r2-re
 | AVC-11 BAJA | Por el webhook real (`BAJA_through_the_webhook_withdraws_a_pending_notice`); el caso duplicado de la teoría se retiró. La respuesta a BAJA dice que retira recordatorios y avisos. |
 | RCT-10 frente a RCT-12 | Manda RCT-12: quien envía toma la conversación (asignada y agente en pausa) **antes** de Kapso, como `SendMessage`; RCT-10 se lee como «el fallo no añade nada más». Sin cambio de código. |
 | UX de la bandeja | Fallo de Meta como línea visible (`templatesError`); `user_forbidden` de Hospital sólo afecta a «Novedad de cita»; motivo visible con `aria-describedby`; previsualización con negrita y pie; «Aprobada con otra forma: revísala en Meta»; «Enviada hoy · esperando respuesta» (`waiting`); relectura tras enviar o 409; clave nueva al cambiar de cita; «Seguimiento» pasa a «Retomar conversación». |
-| UX del agente | Menores: «Para agendar a un menor, te atiende una persona de recepción con su tutor. ¿Te paso con ella?» con «Otra cosa»; «persona.» y «Persona!» pasan con una persona. |
+| UX del agente | Menores: «Las citas de menores las agenda una persona de recepción contigo, como su madre, padre o tutor. ¿Te paso con ella?» con «Otra cosa»; «persona.» y «Persona!» pasan con una persona. |
 | Cola de avisos | Pendiente por Meta: insignia «Bloqueado: plantilla pendiente»; un aviso fallido o incierto abre la conversación con prioridad alta. |
 
+### Ronda 3 — revisión de la ronda 2
+
+| Hallazgo | Qué cambió |
+|---|---|
+| Emergencia frente a menor (Important, seguridad clínica) | SRV-13 se evalúa **después** de la respuesta a «¿Es una emergencia?»: «Sí, es mi niña» es el traspaso urgente con el número. Regresión `A_yes_to_the_emergency_question_about_a_child_is_the_urgent_handoff` (4 formulaciones). |
+| Aviso `moved` perdido (Important, INV-AVC-1) | La adopción de la línea base y el INSERT del aviso van en una transacción: un fallo deja el inicio anterior y la pasada siguiente avisa. Regresión `A_failed_notice_insert_does_not_adopt_the_move_and_the_next_pass_tells_it`. |
+| ChangeTracker envenenado (R-5) | Un fallo de avisos desprende sus filas del contexto; la pasada guarda su estado y dice «No se pudieron revisar los avisos…». Regresión `A_notice_that_cannot_be_saved_never_fails_the_rest_of_the_sync`. |
+| Textos | Menores: «Las citas de menores las agenda una persona de recepción contigo, como su madre, padre o tutor.»; RCT-11: «Ya se envió una plantilla hoy; espera la respuesta del paciente.». |
+| Sin cambio | `AGENT_DISCLOSURE`, carga contra Hospital mientras Meta no aprueba, página de plantillas dependiente del listado (usa el mismo endpoint de Kapso que ya leía), HD5-2 por la ruta HTTP y política de `state` en `notice` (escalada; Recepción siempre envía «notified»). |

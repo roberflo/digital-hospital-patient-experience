@@ -112,7 +112,7 @@ public static class WhatsAppEndpoints
             // RCT-11 (A-3): one unanswered template a day per conversation; a failed one does not count.
             var since = now.AddHours(-24);
             if (await db.Messages.AnyAsync(m => m.ConversationId == id && m.Sender == "human" && m.Type == "template" && m.Status != "failed" && m.CreatedAt > since && (conv.LastInboundAt == null || m.CreatedAt > conv.LastInboundAt), ct))
-                return Results.Conflict(new { title = "Ya enviaste un mensaje hoy; espera la respuesta del paciente." });
+                return Results.Conflict(new { title = "Ya se envió una plantilla hoy; espera la respuesta del paciente." });
             return null;
         }
         if (await Refusal() is { } refused) return refused;

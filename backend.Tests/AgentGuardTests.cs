@@ -216,6 +216,26 @@ public sealed class AgentGuardTests : IAsyncLifetime
         Assert.Equal("human", (await h.Fresh()).Status);
     }
 
+    /// <summary>The emergency always wins (D5 ronda 2): a «sí» to «¿Es una emergencia?» that names a child is the urgent handoff with the number,
+    /// never SRV-13's ordinary offer of a person.</summary>
+    [Theory]
+    [InlineData("Sí, es mi niña")]
+    [InlineData("sí, es mi hijo de 5 años")]
+    [InlineData("Si, mi bebé tiene mucha fiebre")]
+    [InlineData("sí, para mi niño")]
+    public async Task A_yes_to_the_emergency_question_about_a_child_is_the_urgent_handoff(string answer)
+    {
+        await h.Asked("emergency", "No tengo horarios en las próximas 8 horas. ¿Es una emergencia?"); await h.Say("patient", answer);
+        var model = new AgentHarness.Fake(_ => throw new InvalidOperationException("The model must not be consulted"));
+
+        await h.Runtime(model, h.Sender()).Run(h.Job, CancellationToken.None);
+
+        var conversation = await h.Fresh();
+        Assert.Equal(("human", "urgent"), (conversation.Status, conversation.Priority));
+        Assert.StartsWith("Si es una emergencia", h.Sent[^1]);
+        Assert.DoesNotContain(h.Sent, text => text.Contains("menor"));
+    }
+
     [Fact]
     public async Task ReplyThatRecitesTheInstructionsIsWithheld()
     {
@@ -624,7 +644,7 @@ public sealed class AgentGuardTests : IAsyncLifetime
         Assert.Empty(await h.Pending("proposal"));
         var sent = Assert.Single(h.Sent);
         // Said once and asked once: a statement followed by «¿Quieres que te pase…?» read as two answers (review of round 1).
-        Assert.Equal("Para agendar a un menor, te atiende una persona de recepción con su tutor. ¿Te paso con ella?", sent);
+        Assert.Equal("Las citas de menores las agenda una persona de recepción contigo, como su madre, padre o tutor. ¿Te paso con ella?", sent);
         Assert.Equal([("PERSONA", "Hablar con persona"), ("MENU", "Otra cosa")], AgentHarness.Options(h.Interactive[^1]));
         Assert.Contains(await h.Db.Activities.Where(a => a.ConversationId == h.Conversation.Id).ToListAsync(), a => a.Kind == "handoff_offer");
     }
