@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SWRConfig } from 'swr';
-import { Dependents, age } from '../src/components/hospital-connection.tsx';
+import { Dependents } from '../src/components/hospital-connection.tsx';
 
 const contact = { id: 'k-1', name: 'Marta Sintética', phone: '50370000000', patientId: 'p-1' };
 const render = (rows: object[]) =>
@@ -16,7 +16,7 @@ const render = (rows: object[]) =>
     ),
   );
 
-test('cada dependiente con su nombre de pila, edad e insignia', () => {
+test('cada dependiente con su nombre de pila, fecha de nacimiento e insignia', () => {
   const html = render([
     {
       patientId: 'c-1',
@@ -33,18 +33,16 @@ test('cada dependiente con su nombre de pila, edad e insignia', () => {
       source: 'staff',
     },
   ]);
-  assert.match(html, /Luis · \d+ años/);
+  assert.match(html, /Luis · nació el 03\/05\/2015/); // la fecha que publica Hospital; la edad no se calcula en Recepción
+  assert.doesNotMatch(html, /años/);
   assert.match(html, /Menor · tutor/);
-  assert.match(html, /Cumplió 18: ya no se agenda desde este teléfono/);
+  // false también es tutela retirada o un Hospital que no publica el campo: la insignia no afirma por qué.
+  assert.match(html, /Ya no se agenda desde este teléfono/);
+  assert.doesNotMatch(html, /Cumplió 18/);
   assert.equal(html.match(/Desvincular/g)?.length, 2);
   assert.doesNotMatch(html, /Sintético|Prueba/); // sin apellidos: sólo el nombre de pila
 });
 
 test('sin dependientes no se muestra la sección', () => {
   assert.equal(render([]), '');
-});
-
-test('la edad cuenta el cumpleaños', () => {
-  assert.equal(age('2008-12-09', new Date(2026, 11, 8)), 17);
-  assert.equal(age('2008-12-08', new Date(2026, 11, 8)), 18);
 });

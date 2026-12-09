@@ -10,10 +10,8 @@ Spec: [agent-menores.md](agent-menores.md) (MEN-1…MEN-21). Plan hermano: Hospi
 borrada por el script). Base: **1657/1657**. Cada paso termina en `1657 + nuevas`, todas pasan. Estas pruebas **no se
 saltan sin base**: lanzan «Use scripts/test-backend.sh» (`SecurityTests.cs:258`), así que un verde sin base no existe.
 
-**Co-firma.** La tarea del flujo del 2026-12-08 dice que el dueño co-firmó `ContactDependents`. La spec sigue diciendo
-«Co-firma requerida»; este plan no lo certifica. La migración corre solo en la base temporal del script hasta que la
-co-firma conste escrita en la spec por el dueño. **Escalada al dueño el 2026-12-09** (revisión de la ronda 1, Important):
-la rama no va a `main` hasta entonces.
+**Co-firma.** `ContactDependents` está **co-firmada por el dueño en sesión el 2026-12-08** (registro en memoria
+`ece-cofirma-d3-d5-y-asumir-openmrs-2026-12-08`). La escalada de la ronda 1 queda cerrada (2026-12-09).
 
 **Precondición de secuencia:** MEN-1 (Hospital H2) va antes que cualquier paso de aquí que lea `guardianRightsApply`
 (R2 en adelante). Las pruebas usan un Hospital simulado, así que no necesitan Hospital corriendo, pero **el despliegue
@@ -147,7 +145,6 @@ puede ir en paralelo a R4–R5.
   disparador.
 - **Recordatorios de dependientes** (OQ-M-7, plantilla de Meta), **verificación remota del tutor**, **terceros
   adultos**, **consentimiento por WhatsApp**: fuera de alcance por nombre.
-- **No se certifica la co-firma** desde el texto del flujo.
 - **No se corre `eval-agent.sh` con modelo** como puerta de D4 (es D7).
 
 ## Ejecución (2026-12-08, ronda 1)
@@ -163,7 +160,7 @@ puede ir en paralelo a R4–R5.
   `AMinorIsNoticedAsSoonAsTheBirthDateIsKnown`, `AMinorIsNotMadeAnAdultByTheModelsDate` (añaden el toque «No» antes de sus aserciones) y el caso
   «Agéndele una cita a mi hijo» de `ARequestForSomeoneElseNeverRegistersOrBooksUnderThisPhone` (ahora `ARequestForAChildOpensOnlyTheGuardianForm`).
 - Pendientes: Playwright de MEN-6 (`contacts-dependents.spec.ts`, necesita el stack y un Hospital con menores sembrados; cubierto en
-  `ui-tests/dependents.test.ts`), `scripts/eval-agent.sh` con modelo (D7), co-firma escrita del dueño en la spec.
+  `ui-tests/dependents.test.ts`), `scripts/eval-agent.sh` con modelo (D7).
 
 ## Ejecución (2026-12-09, ronda 2 — hallazgos de la revisión)
 
@@ -182,3 +179,25 @@ puede ir en paralelo a R4–R5.
 - Texto: «Es un dato que pide el hospital para registrarlo» → «Lo pedimos para su expediente.».
 - Suite: **1697/1697** (1687 + 10). Frontend sin cambios: no se repitió. Pendiente: `Dependents()` sigue leyendo Hospital una
   vez por hijo y turno (nit, hasta 8 lecturas).
+
+## Ejecución (2026-12-09, ronda 3 — revisión de la ronda 2)
+
+- **Guarda `ForSomeoneElse` restituida para un hijo (Important):** con «a mi hijo», `propose_action` rechaza `forKey` `YO` o ausente en
+  cualquier acción; sin dependiente vinculado, el error ofrece `start_registration` del menor. Rojo (código de la ronda 2):
+  `AChildsAppointmentIsNeverBookedUnderTheWritersRecord` → «Assert.Equal() Failure: Values differ Expected: 3 Actual: 0».
+- **Desvincular con la tarjeta abierta** (Minor): Confirmar vuelve a mirar el vínculo del CRM, además de Hospital. Rojo:
+  `AChildUnlinkedInTheCrmIsNotBookedFromAnOpenCard` → «Assert.StartsWith() Failure … Expected start: "Para las citas de *Luis*, recepción te ay"».
+- **MEN-16 sin «ya es mayor de edad»** (Minor): «Para las citas de *Luis*, recepción te ayuda.»; el teléfono no sabe por qué. Rojo en
+  `AChildWhoTurnedEighteenIsNoLongerOffered` con el mismo mensaje.
+- **MEN-17 por nombre de pila** (Minor): las herramientas de recetas se cierran también si los últimos mensajes nombran a un dependiente
+  vinculado. Rojo: `NothingClinicalOfAChildLeavesThroughWhatsApp("Mándame la receta de Luis")` y `("la receta de luís porfa")` →
+  «Assert.DoesNotContain() Failure: Filter matched in collection … "/v1/reception/patients/…"».
+- **Tope de 8 bajo candado** (Minor): `RegisterChild` cuenta e inserta con el candado del contacto, como `DependentService.Link`.
+  Sin prueba de carrera (dos conversaciones simultáneas); la regla del tope sigue cubierta por `ANinthChildIsNotRegisteredOnConfirm`.
+- **CRM (MEN-6, Minor):** fecha de nacimiento de Hospital en vez de edad calculada; insignia «Ya no se agenda desde este teléfono»;
+  «Desvincular» pide confirmación. Rojo: `ui-tests/dependents.test.ts` → «The input did not match the regular expression /Luis · nació el 03\/05\/2015/».
+- Co-firma de `ContactDependents` registrada (dueño, en sesión, 2026-12-08).
+- Suite: **1700/1701** (1697 + 4). El rojo, `AgentGuardTests.TimesThatNoSourceGaveAreWithheld("Consultando disponibilidad… 07:00, 07:30 y 08:00", true)`,
+  es de reloj y no de D4: la suite pasó por las 07:30 locales y la hora del hospital es fuente admitida (`AgentRuntime.cs:225`); sola,
+  un minuto después, `5/5`. `test:ui` 45/45, typecheck y lint limpios.
+- Sigue escalado: Riesgo 1 (vínculos anteriores a D4 y recetas del menor), OQ-M-8 (custodia de hecho), Riesgo 4 provisional.

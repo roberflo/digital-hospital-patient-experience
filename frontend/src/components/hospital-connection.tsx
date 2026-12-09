@@ -252,12 +252,6 @@ type Dependent = {
   guardianRightsApply: boolean | null;
   source: 'whatsapp' | 'staff';
 };
-/** Years since a birth date Hospital published, only to show it: whether the guardian still acts is Hospital's guardianRightsApply. */
-export function age(birthDate: string, today = new Date()) {
-  const [y, m, d] = birthDate.split('-').map(Number);
-  const before = today.getMonth() + 1 < m || (today.getMonth() + 1 === m && today.getDate() < d);
-  return today.getFullYear() - y - (before ? 1 : 0);
-}
 /** MEN-6: the minors this contact acts for, as Hospital answers them now. */
 export function Dependents({ contact }: { contact: Contact }) {
   const key = `/contacts/${contact.id}/dependents`;
@@ -274,16 +268,22 @@ export function Dependents({ contact }: { contact: Contact }) {
           >
             <span>
               {d.firstName ?? 'Sin datos de Hospital'}
-              {d.birthDate && ` · ${age(d.birthDate)} años`}{' '}
+              {d.birthDate && ` · nació el ${d.birthDate.split('-').reverse().join('/')}`}{' '}
               {d.guardianRightsApply === true && <Badge variant="secondary">Menor · tutor</Badge>}
               {d.guardianRightsApply === false && (
-                <Badge variant="outline">Cumplió 18: ya no se agenda desde este teléfono</Badge>
+                <Badge variant="outline">Ya no se agenda desde este teléfono</Badge>
               )}
             </span>
             <Button
               variant="ghost"
               size="sm"
               onClick={async () => {
+                if (
+                  !window.confirm(
+                    `¿Desvincular a ${d.firstName ?? 'este dependiente'} de este contacto?`,
+                  )
+                )
+                  return;
                 try {
                   await api(`${key}/${d.patientId}`, 'DELETE');
                   await mutateDependents(key);

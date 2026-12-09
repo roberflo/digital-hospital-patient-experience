@@ -115,6 +115,44 @@ public sealed class AgentDependentsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AChildsAppointmentIsNeverBookedUnderTheWritersRecord()
+    {
+        // Revisión ronda 2 (Important): with no child linked, «a mi hijo» + forKey YO made the card on the parent's own record.
+        var bodies = new List<string>(); var turn = 0;
+        var model = new AgentHarness.Fake(async request =>
+        {
+            bodies.Add(await request.Content!.ReadAsStringAsync());
+            return ++turn switch
+            {
+                1 => AgentHarness.ToolCall("propose_action", new { action = "create", doctorId = doctor.ToString(), startsAt = start.ToString("O"), durationMinutes = 30, forKey = "YO" }),
+                2 => AgentHarness.ToolCall("propose_action", new { action = "create", doctorId = doctor.ToString(), startsAt = start.ToString("O"), durationMinutes = 30 }),
+                3 => AgentHarness.ToolCall("propose_action", new { action = "cancel", appointmentId = ownAppointment.ToString(), forKey = "YO" }),
+                _ => AgentHarness.Reply("¿Lo registro?"),
+            };
+        });
+        await Tap("Agéndele una cita a mi hijo mañana, por favor.", model);
+
+        // Each of the three calls was refused, and the refusal sends the model to register the child.
+        Assert.Equal(3, System.Text.RegularExpressions.Regex.Matches(bodies[^1], "nunca a nombre de quien escribe").Count);
+        Assert.Contains("No hay ningún hijo o hija vinculado: ofrece registrarlo con start_registration", bodies[1]);
+        Assert.Empty(await h.Pending("proposal"));
+        Assert.Empty(Writes);
+    }
+
+    [Fact]
+    public async Task AChildUnlinkedInTheCrmIsNotBookedFromAnOpenCard()
+    {
+        // Revisión ronda 2: the team unlinks the child while the card is open; Confirmar re-checked only Hospital, not the CRM link.
+        await LinkChild();
+        await Tap("AGENDAR"); await Tap("PARA D1"); await Tap(Slot);
+        var code = Assert.Single(await h.Pending("proposal")).Code;
+        h.Db.ContactDependents.RemoveRange(await h.Db.ContactDependents.ToListAsync()); await h.Db.SaveChangesAsync();
+
+        Assert.StartsWith("Para las citas de *Luis*, recepción te ayuda.", await Tap("CONFIRMAR " + code));
+        Assert.Empty(Writes);
+    }
+
+    [Fact]
     public async Task AModelProposalWithAnIssuedKeyIsForThatChild()
     {
         await LinkChild();
@@ -133,7 +171,9 @@ public sealed class AgentDependentsTests : IAsyncLifetime
         rights = false; // Hospital: the guardian's rights ended today
 
         var refused = await Tap("CONFIRMAR " + code);
-        Assert.StartsWith("*Luis* ya es mayor de edad: puede escribirnos desde su propio número.", refused);
+        // false is also a guardianship Hospital withdrew: the phone is told nothing about why, nor that the child can be written to.
+        Assert.StartsWith("Para las citas de *Luis*, recepción te ayuda.", refused);
+        Assert.DoesNotContain("mayor de edad", refused);
         Assert.Contains("PERSONA", h.Interactive[^1].ToString()); // with the offer of a person
         Assert.Empty(Writes);
         Assert.Single(await h.Db.ContactDependents.ToListAsync()); // the link stays, with its badge in the CRM
@@ -142,12 +182,15 @@ public sealed class AgentDependentsTests : IAsyncLifetime
         Assert.DoesNotContain("Luis", await Tap("MISCITAS"));
     }
 
-    [Fact]
-    public async Task NothingClinicalOfAChildLeavesThroughWhatsApp()
+    [Theory]
+    [InlineData("Mándame la receta de mi hijo")]
+    [InlineData("Mándame la receta de Luis")] // revisión ronda 2: the child by the first name the context gives (D1 = Luis), not «mi hijo»
+    [InlineData("la receta de luís porfa")]
+    public async Task NothingClinicalOfAChildLeavesThroughWhatsApp(string message)
     {
         await LinkChild();
         var model = h.Model(AgentHarness.ToolCall("send_latest_prescription", new { }), AgentHarness.ToolCall("my_prescriptions", new { }), AgentHarness.Reply("Eso no lo puedo enviar por aquí; recepción o el doctor te lo dan en la clínica."));
-        await Tap("Mándame la receta de mi hijo", model);
+        await Tap(message, model);
         Assert.DoesNotContain(calls, c => c.Path.Contains("prescriptions"));
         Assert.Equal(0, h.Documents);
     }

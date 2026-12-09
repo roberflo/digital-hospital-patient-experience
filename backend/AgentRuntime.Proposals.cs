@@ -275,9 +275,13 @@ public sealed partial class AgentRuntime
             }
             // MEN-16: a child's action is verified again through the guardian path; a child who turned 18 is no longer this phone's to act for.
             else if (forPatient is { } minor)
+            {
+                // Unlinked in the CRM while the card was open: the link is the CRM's half of «this phone acts for the child».
+                if (!await db.ContactDependents.AnyAsync(x => x.ContactId == contact.Id && x.PatientId == minor, ct)) { await NoLongerGuardian(forName, ct); return; }
                 try { await hospital.GetVerifiedPatientAsync(scope.Id, minor, contact.Phone, ct, allowGuardian: true); }
                 catch (HospitalIntegrationException ex) when (ex.Code == "hospital.patient_phone_mismatch")
                 { await NoLongerGuardian(forName, ct); return; }
+            }
             var patient = forPatient ?? contact.PatientId!.Value;
             if (!registered && booking && !free) { await OfferPerson("El horario propuesto se ocupó antes de confirmar.", "Ese horario se acaba de ocupar.\nToca *Seguir aquí* y luego *Agendar cita* para ver otros.", ct); return; }
             reference = p.TryGetProperty("appointmentId", out var existing) && existing.TryGetGuid(out var known) ? known : null;

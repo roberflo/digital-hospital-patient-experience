@@ -24,6 +24,11 @@ public sealed partial class AgentRuntime
         return current = found;
     }
 
+    /// <summary>MEN-17: the last messages name a child this phone acts for by first name («la receta de Luis»), not only as «mi hijo».</summary>
+    async Task<bool> NamesADependent(CancellationToken ct) =>
+        await db.ContactDependents.AnyAsync(x => x.ContactId == contact.Id, ct)
+        && (await Dependents(ct)).Any(c => System.Text.RegularExpressions.Regex.IsMatch(ActivityFeed.SearchText(heard), $@"\b{System.Text.RegularExpressions.Regex.Escape(ActivityFeed.SearchText(c.Name))}\b"));
+
     /// <summary>MEN-12: «¿Para quién es la cita?» as a list. The keys are kept by the server with the question, so a tap only ever names a child
     /// this phone was offered; <paramref name="slot"/> is the hour already tapped, if any.</summary>
     async Task AskForWhom(string? slot, CancellationToken ct)
@@ -77,11 +82,12 @@ public sealed partial class AgentRuntime
         Hold("intake", "", JsonSerializer.Serialize(state, Json), IntakeLife); await db.SaveChangesAsync(ct);
         await Reply(prompt, ct, options);
     }
-    /// <summary>MEN-16: Hospital no longer lets this phone act for the child (they turned 18, or the guardianship was withdrawn). The link stays in the CRM.</summary>
+    /// <summary>MEN-16: this phone no longer acts for the child (Hospital: they turned 18 or the guardianship was withdrawn; or the CRM unlinked them).</summary>
     async Task NoLongerGuardian(string? name, CancellationToken ct)
     {
         db.PendingActions.RemoveRange(await Open("for_whom").ToListAsync(ct));
-        await OfferPerson("Acción de agenda para un dependiente que Hospital ya no reconoce a este teléfono como tutor (mayoría de edad o tutela retirada). El vínculo sigue en el CRM.", $"*{name}* ya es mayor de edad: puede escribirnos desde su propio número.", ct);
+        // The phone is not told why: «ya es mayor de edad» would be false for a guardianship withdrawn, and would confirm the child to whoever lost it.
+        await OfferPerson("Acción de agenda para un dependiente que ya no consta para este teléfono (Hospital ya no lo reconoce como tutor —mayoría de edad o tutela retirada— o el equipo lo desvinculó en el CRM).", $"Para las citas de *{name}*, recepción te ayuda.", ct);
     }
     const string AdultReason = "Registro por WhatsApp de una persona adulta como menor: los adultos se registran desde su propio número.", AdultMessage = "Esa fecha es de una persona adulta: puede escribirnos desde su propio número, o pasar a recepción.";
     /// <summary>OQ-M-6: the writer gave a minor's date as their own.</summary>
@@ -124,6 +130,8 @@ public sealed partial class AgentRuntime
     {
         string Field(string name) => p.GetProperty(name).GetString()!;
         var first = Field("givenNames").Split(' ')[0];
+        // The cap of MEN-3 is counted and the row inserted under the contact's lock, as DependentService.Link does: two conversations of one contact cannot both pass it.
+        using var lease = await conversations.Lock(contact.Id, ct);
         if (await NoChildRegistration(ct) is { } no) { await OfferPerson(no.Reason, no.Message, ct); return null; }
         var registered = await hospital.RegisterPatientAsync(scope.Id, new HospitalPatientRegistration(Field("givenNames"), Field("familyNames"), DateOnly.ParseExact(Field("birthDate"), "yyyy-MM-dd"), Field("sex"), contact.Phone,
             Field("emergencyName"), Field("emergencyRelationship"), Field("emergencyPhone"), new HospitalGuardianInput(Field("guardianName"), Field("guardianRelationship"))), key, ct);
