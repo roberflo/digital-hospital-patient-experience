@@ -141,7 +141,7 @@ public sealed partial class AgentRuntime
         // The card names the appointment and the doctor. An existing appointment is looked up so a cancellation says which one it is;
         // if Hospital cannot say, the proposal still goes out without those lines.
         var who = await DoctorName(payload["doctorId"]?.GetValue<string>(), Future(startsAt), ct);
-        var passed = false;
+        var passed = false; Guid? bookedService = null;
         if (Guid.TryParse(appointmentId, out var existing))
             try
             {
@@ -151,6 +151,7 @@ public sealed partial class AgentRuntime
                 foreach (var row in range.GetProperty("rows").EnumerateArray().Where(row => row.GetProperty("appointmentId").GetGuid() == existing))
                 {
                     who ??= row.GetProperty("clinicianName").GetString();
+                    if (row.TryGetProperty("service", out var service) && service.ValueKind == JsonValueKind.Object && service.TryGetProperty("serviceId", out var sid) && sid.TryGetGuid(out var booked)) bookedService = booked;
                     if (action == "cancel") summary = $"*Cancelar cita:* {When(row.GetProperty("scheduledStart").GetDateTimeOffset())}";
                 }
             }
@@ -161,8 +162,10 @@ public sealed partial class AgentRuntime
         // Kept only for a new appointment: moving one does not change what it is for. The card says it when it is not an ordinary visit.
         if (action == "create" && kind is not null) payload["kind"] = kind;
         // SRV-8: the service this conversation's last read of hours was for, when the proposal is for its duration (INV-SRV-3).
-        var heldService = action == "create" ? await Open("service").OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync(ct) : null;
-        if (heldService is not null && JsonSerializer.Deserialize<HeldService>(heldService.Body, Json) is { } carried && (carried.Minutes ?? durationMinutes) == durationMinutes)
+        // SRV-7: a move keeps the service of the hours it was read with, so the hour is checked again for it before the move.
+        var heldService = action is "create" or "reschedule" ? await Open("service").OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync(ct) : null;
+        if (heldService is not null && JsonSerializer.Deserialize<HeldService>(heldService.Body, Json) is { } carried && (carried.Minutes ?? durationMinutes) == durationMinutes
+            && (action == "create" || carried.Id == bookedService))
         {
             payload["serviceId"] = carried.Id.ToString(); payload["serviceVersion"] = carried.Version; payload["serviceName"] = carried.Name;
             if (carried.ConfigurationVersion is { } configuration) payload["configurationVersion"] = configuration;
@@ -356,4 +359,6 @@ public sealed partial class AgentRuntime
 public sealed record ServiceOffer(Guid Id, string Code, int Version, string Name, string Kind);
 /// <summary>The service the last read of hours was for, with that read's versions and duration (INV-SRV-1, INV-SRV-3).</summary>
 public sealed record HeldService(Guid Id, int Version, int? ConfigurationVersion, int? Minutes, string Name);
+/// <summary>One of the patient's booked appointments; <paramref name="Booked"/> is its service (SRV-7), <paramref name="Minutes"/> its current duration.</summary>
+public sealed record PatientAppointment(Guid Id, DateTimeOffset Start, string Doctor, string? Service, ServiceOffer? Booked, int? Minutes);
 

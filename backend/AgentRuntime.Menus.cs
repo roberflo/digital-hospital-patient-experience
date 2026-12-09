@@ -31,7 +31,8 @@ public sealed partial class AgentRuntime
     /// <param name="labelled">For the model: each doctor also carries the discipline Hospital knows them by. The taps and the menu never need it and never ask for it.</param>
     /// <param name="service">D5 (SRV-1…4, SRV-8): the service the patient named, as this conversation was shown it. Its slots are Hospital's for it, at
     /// its suggested duration; a longer service only takes a slot the next free ones cover (SRV-3). The tap keeps it from here.</param>
-    async Task<JsonElement> Availability(string date, string? doctorId, CancellationToken ct, bool labelled = false, ServiceOffer? service = null)
+    /// <param name="minutes">With a service, the duration already known (the appointment being moved, SRV-7); Hospital's suggestion otherwise.</param>
+    async Task<JsonElement> Availability(string date, string? doctorId, CancellationToken ct, bool labelled = false, ServiceOffer? service = null, int? minutes = null)
     {
         Guid? doctor = Guid.TryParse(channel.DoctorId, out var fixedDoctor) ? fixedDoctor : Guid.TryParse(doctorId, out var id) ? id : null;
         // One call answers «the soonest»: the requested day or, if it has no free slot, the first later day that does.
@@ -40,7 +41,7 @@ public sealed partial class AgentRuntime
         var day = DateOnly.Parse(date); var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).DateTime); var soon = day <= today.AddDays(1);
         HospitalBookingOptions options; int? serviceMinutes = null;
         if (service is null) { options = await hospital.GetAvailabilityAsync(scope.Id, soon && day > today ? today : day, day.AddDays(13), doctor, ct); db.PendingActions.RemoveRange(await Open("service").ToListAsync(ct)); }
-        else (options, serviceMinutes) = await hospital.GetServiceAvailabilityAsync(scope.Id, soon && day > today ? today : day, day.AddDays(13), doctor, new ServiceChoice(service.Id, service.Version), ct: ct);
+        else (options, serviceMinutes) = await hospital.GetServiceAvailabilityAsync(scope.Id, soon && day > today ? today : day, day.AddDays(13), doctor, new ServiceChoice(service.Id, service.Version), minutes, ct);
         foreach (var professional in options.Professionals) doctors[professional.ClinicianId] = professional.ClinicianName;
         // INV-SRV-2: an hour Hospital does not offer (a reserved chair, any reason) is never listed; with a service, its whole duration has to fit.
         var free = options.Professionals.SelectMany(p => p.Days.SelectMany(d => d.Slots.Where(slot => service is null ? slot.Offered && slot.TakenBy == 0 : HospitalClient.CoversService(d, slot, serviceMinutes ?? slot.DurationMinutes))
@@ -210,17 +211,23 @@ public sealed partial class AgentRuntime
     }
 
     /// <summary>The patient's booked appointments from now on, as Hospital has them. Cancelled ones are not appointments any more.</summary>
-    async Task<List<(Guid Id, DateTimeOffset Start, string Doctor, string? Service)>> Upcoming(CancellationToken ct)
+    async Task<List<PatientAppointment>> Upcoming(CancellationToken ct)
     {
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).DateTime);
         var range = await hospital.GetPatientAppointmentRangeAsync(scope.Id, contact.PatientId!.Value, contact.Phone, today, today.AddDays(30), ct);
         return range.GetProperty("rows").EnumerateArray().Where(row => row.GetProperty("status").GetString() == "booked" && row.GetProperty("scheduledStart").GetDateTimeOffset() > DateTimeOffset.UtcNow)
-            .Select(row => (row.GetProperty("appointmentId").GetGuid(), row.GetProperty("scheduledStart").GetDateTimeOffset(), row.GetProperty("clinicianName").GetString() ?? "",
-                // SRV-11: the service by its name; the resource it reserves (the chair) is never said to the patient.
-                row.TryGetProperty("service", out var service) && service.ValueKind == JsonValueKind.Object && service.TryGetProperty("name", out var name) ? name.GetString() : null)).OrderBy(row => row.Item2).ToList();
+            .Select(row =>
+            {
+                // SRV-11: the service by its name; the resource it reserves (the chair) is never said to the patient. SRV-7: its id and version move it.
+                var named = row.TryGetProperty("service", out var s) && s.ValueKind == JsonValueKind.Object && s.TryGetProperty("name", out var n) ? n.GetString() : null;
+                var service = s.ValueKind == JsonValueKind.Object && s.TryGetProperty("serviceId", out var sid) && sid.TryGetGuid(out var serviceId) && s.TryGetProperty("serviceVersion", out var sv) && sv.TryGetInt32(out var version)
+                    ? new ServiceOffer(serviceId, "", version, named ?? "", "") : null;
+                return new PatientAppointment(row.GetProperty("appointmentId").GetGuid(), row.GetProperty("scheduledStart").GetDateTimeOffset(), row.GetProperty("clinicianName").GetString() ?? "",
+                    named, service, row.TryGetProperty("durationMinutes", out var d) && d.TryGetInt32(out var minutes) ? minutes : null);
+            }).OrderBy(row => row.Start).ToList();
     }
     string Short(DateTimeOffset start) { var local = TimeZoneInfo.ConvertTime(start, zone); return $"{Weekdays[(int)local.DayOfWeek][..3]} {local.Day} {Months[local.Month - 1][..3]} {local:HH:mm}"; }
-    Task ShowAppointment((Guid Id, DateTimeOffset Start, string Doctor, string? Service) appointment, CancellationToken ct, string lead = "") =>
+    Task ShowAppointment(PatientAppointment appointment, CancellationToken ct, string lead = "") =>
         conversations.Send(conv.Id, $"{lead}*Cita:* {When(appointment.Start)}\n*Con:* {appointment.Doctor}{(appointment.Service is { Length: > 0 } service ? "\n*Servicio:* " + service : "")}\n\n¿Qué quieres hacer?", "agent", "agent:" + job.Id, ct: ct,
             choices: new([new($"MOVER {appointment.Id}", "Cambiar fecha"), new($"CANCELAR {appointment.Id}", "Cancelar cita"), new("MENU", "Seguir aquí")]));
 
@@ -228,7 +235,7 @@ public sealed partial class AgentRuntime
     async Task MyAppointments(CancellationToken ct)
     {
         if (contact.PatientId is null) { await conversations.Send(conv.Id, "Aún no tienes expediente con nosotros.\n¿Quieres agendar tu primera cita?", "agent", "agent:" + job.Id, ct: ct, choices: new([new("AGENDAR", "Agendar cita"), new("MENU", "Seguir aquí")])); return; }
-        List<(Guid Id, DateTimeOffset Start, string Doctor, string? Service)> upcoming;
+        List<PatientAppointment> upcoming;
         try { upcoming = await Upcoming(ct); Trace("my_appointments"); }
         catch (Exception ex) when (ex is HttpRequestException or HospitalIntegrationException) { await OfferPerson("No se pudieron consultar las citas del paciente.", "Disculpa, no pude consultar tus citas en este momento.", ct); return; }
         if (upcoming.Count == 0) { await conversations.Send(conv.Id, "No tienes citas próximas.\n¿Quieres agendar una?", "agent", "agent:" + job.Id, ct: ct, choices: new([new("AGENDAR", "Agendar cita"), new("MENU", "Seguir aquí")])); return; }
@@ -250,7 +257,8 @@ public sealed partial class AgentRuntime
             if (reminded is { } remindedAt && remindedAt != appointment.Start) { await ShowAppointment(appointment, ct, "Tu cita cambió desde ese recordatorio. Ahora es así:\n\n"); return; }
             if (choice.Verb == "MOVER" && choice.StartsAt is null)
             {
-                var found = await Availability(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).ToString("yyyy-MM-dd"), null, ct); Trace("hospital_availability");
+                // SRV-7: an appointment with a service is moved over its service's hours, at its current duration (INV-SRV-3).
+                var found = await Availability(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).ToString("yyyy-MM-dd"), null, ct, service: appointment.Booked, minutes: appointment.Booked is null ? null : appointment.Minutes); Trace("hospital_availability");
                 if (slots.Count == 0) { await OfferPerson("El paciente quiere cambiar una cita y no hay horarios publicados en los próximos 14 días.", "No hay horarios publicados en los próximos 14 días.", ct); return; }
                 var day = DateOnly.ParseExact(found.GetProperty("date").GetString()!, "yyyy-MM-dd");
                 await conversations.Send(conv.Id, $"Hay espacio el *{Weekdays[(int)day.DayOfWeek]} {day.Day} de {Months[day.Month - 1]}*.\nToca *Ver horarios* y elige la nueva fecha.", "agent", "agent:" + job.Id, ct: ct,

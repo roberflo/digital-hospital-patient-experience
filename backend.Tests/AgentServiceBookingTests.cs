@@ -25,6 +25,7 @@ public sealed class AgentServiceBookingTests : IAsyncLifetime
     readonly List<string> reads = [];
     readonly List<(string Path, string? Key, string Body)> writes = [];
     Func<HttpRequestMessage, HttpResponseMessage?>? refuse;
+    object[] appointments = [];
     object[] grid = [Slot(Nine), Slot(Nine.AddMinutes(30)), Slot(Nine.AddMinutes(60)), Slot(Nine.AddMinutes(90), takenBy: 1, offered: false, reason: "taken")];
     static object Slot(DateTimeOffset start, int takenBy = 0, bool offered = true, string? reason = null) => new { slotId = start.ToString("HHmm"), startsAt = start, durationMinutes = 30, takenBy, offered, reason };
     object Options(Uri uri)
@@ -40,7 +41,7 @@ public sealed class AgentServiceBookingTests : IAsyncLifetime
     }
     AgentHarness.Fake Hospital()
     {
-        var inner = new HttpMessageInvoker(h.Hospital(availability: (Func<Uri, object>)Options, services: Catalogue));
+        var inner = new HttpMessageInvoker(h.Hospital(availability: (Func<Uri, object>)Options, services: Catalogue, appointments: appointments));
         return new(async request =>
         {
             if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath.StartsWith("/v1/agenda"))
@@ -142,5 +143,36 @@ public sealed class AgentServiceBookingTests : IAsyncLifetime
         Assert.Contains(said, h.Sent[^1]);
         if (code != "scheduling.service_inactive") Assert.Contains(reads.Skip(before), q => Param(q, "serviceId") == Profi.ToString("D")); // the new list is the service's
         Assert.False(await h.Db.Activities.AnyAsync(a => a.ConversationId == h.Conversation.Id && a.Kind == "appointment"));
+    }
+
+    // ---------------- SRV-7 in the agent (review of round 1, Important) ----------------
+    /// <summary>«Cambiar fecha» on an appointment with a service: the hours are its service's at its current duration, and the move keeps that
+    /// duration. With the grid's 30 minutes, Hospital would shorten a 60-minute cleaning and free its chair for the second half (INV-SRV-3).</summary>
+    [Fact]
+    public async Task Moving_an_appointment_with_a_service_reads_its_service_and_keeps_its_duration()
+    {
+        var appointment = Guid.NewGuid();
+        appointments = [new { appointmentId = appointment, clinicianId = Doctor, clinicianName = "Dra. Sintética", scheduledStart = Nine.AddDays(2), durationMinutes = 60, status = "booked",
+            service = new { serviceId = Profi, serviceVersion = 5, code = "DENT-PROFI", name = "Profilaxis (limpieza dental)", discipline = "dentistry", schemaVersion = 1 },
+            resourceReservation = new { schemaVersion = 1, configurationVersion = 7, suggestedDurationMinutes = 60, resources = new[] { new { resourceId = Guid.NewGuid(), name = "Sillón 1", version = 1 } } } }];
+
+        await h.Say("patient", $"MOVER {appointment}"); await Turn(NoModel);
+
+        Assert.NotEmpty(reads);
+        Assert.All(reads, q => Assert.Equal((Profi.ToString("D"), "5", "60"), (Param(q, "serviceId"), Param(q, "serviceVersion"), Param(q, "durationMinutes"))));
+        var taps = Taps().Where(t => t.Id.StartsWith("MOVER ")).Select(t => t.Id).ToList();
+        Assert.Equal(2, taps.Count); // 09:00 and 09:30 cover an hour; 10:00 would need 10:30, which is taken
+        Assert.All(taps, tap => Assert.Contains($" {Doctor:D} 60", tap));
+
+        await h.Say("patient", taps[0]); await Turn(NoModel);
+        Assert.Contains("*Servicio:* Profilaxis (limpieza dental) · 60 min", h.Sent[^1]);
+        var proposal = Assert.Single(await h.Pending("proposal"));
+
+        await h.Say("patient", "CONFIRMAR " + proposal.Code); await Turn(NoModel);
+
+        var (path, _, body) = Assert.Single(writes);
+        Assert.Equal($"/v1/agenda/{appointment}/reschedule", path);
+        Assert.Equal(60, JsonDocument.Parse(body).RootElement.GetProperty("durationMinutes").GetInt32());
+        Assert.Equal(Profi.ToString("D"), Param(reads[^1], "serviceId")); // the hour was checked again for the service before the move
     }
 }
