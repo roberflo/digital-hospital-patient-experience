@@ -4,7 +4,8 @@ Ola D5 de `Hospital/docs/plans/clinica-dental-operable.plan.md`. Petición: «av
 clínica cancela o mueve su cita en Hospital (hoy sólo se anulan los recordatorios)». Partes hermanas:
 [recontacto-con-plantilla.md](recontacto-con-plantilla.md) (RCT) y [agendar-por-servicio.md](agendar-por-servicio.md)
 (SRV). Contrato con Hospital: `Hospital/docs/features/17-agenda-y-citas/recepcion-d5-contrato.spec.md`
-(HD5). Medido en Recepción `origin/main` `50a99eb` y Hospital `origin/main` `245732a1`.
+(HD5). Medido en Recepción `origin/main` `50a99eb` y Hospital `origin/main` `245732a1`. Plan:
+[d5-recontacto.plan.md](d5-recontacto.plan.md).
 
 ## Lo que ya existe
 
@@ -122,21 +123,28 @@ avisar cambios de doctor o de duración sin cambio de inicio · avisos del núme
 
 ## Preguntas
 
-**Bloqueantes** (no frenan el código; frenan encender con pacientes reales):
+**Bloqueantes de encender, no de construir** (trámites externos del dueño):
 
 - **OQ-D5-1 — Meta.** Aprobación de las cinco plantillas de D5 (tres de RCT, dos de AVC) en la WABA de
   cada clínica. → Meta, vía el operador.
-- **OQ-D5-2 — legal (B2 ampliada).** ¿La autorización que hoy se registra (`ReminderConsentAt`: clic del
-  personal o `ACTIVAR RECORDATORIOS`) cubre avisos de cancelación/cambio y recontactos, o hace falta una
-  autorización distinta? ¿Una conversación iniciada por el paciente basta para un recontacto? **Statu
-  quo congelado: sólo `ReminderConsentAt` habilita AVC y RCT.** → dueño + `compliance-auditor`.
 - **OQ-D5-3 — contratos (B1, R07).** Encargados Kapso y Meta firmados y en `docs/legal/sub-procesadores.md`
   de Hospital antes del primer envío real. → dueño.
-- **OQ-D5-4 — clínica (B3).** Contacto seguro: un aviso de cancelación llega a un teléfono que puede leer
-  otra persona. Statu quo: sólo datos sintéticos. → referente clínico + dueño.
-- **OQ-D5-5 — legal (B2, aviso de IA).** Cuando el paciente responde a un aviso o recontacto y la
-  conversación la atiende el agente, ¿hace falta el aviso de asistente IA antes? Frena encender el agente
-  (D7), no D5. → dueño + `compliance-auditor`.
+
+**Asumidas — instrucción del dueño 2026-12-08** (con base OpenMRS y la práctica de bandejas WhatsApp Business;
+se construye ya, detrás de `TEMPLATE_OUTREACH_ENABLED` y `ChangeNoticesEnabled`, apagadas hasta el despliegue):
+
+- **OQ-D5-2 — consentimiento.** `ReminderConsentAt` cubre recordatorios, avisos de cancelación o cambio y
+  recontactos **sobre la propia atención** (mensajes transaccionales). El marketing queda excluido. Que el
+  paciente haya escrito primero sólo abre la ventana de 24 h: **no es consentimiento**.
+- **OQ-D5-4 — contacto seguro.** Los avisos y las plantillas nunca llevan contenido clínico: sólo la clínica,
+  la fecha y hora, y la acción (INV-AVC-4, INV-RCT-2).
+- **OQ-D5-5 — aviso de asistente.** El primer mensaje del agente en cada conversación nueva lleva un aviso
+  breve («Soy el asistente automático de <clínica>. Escribe PERSONA para hablar con alguien.»), también
+  cuando el paciente responde a una plantilla. Criterio RCT-18 en [recontacto-con-plantilla.md](recontacto-con-plantilla.md).
+- **OQ-D5-6 — urgencias dentales** y **OQ-D5-7 — menores**: en [agendar-por-servicio.md](agendar-por-servicio.md#preguntas)
+  (SRV-13, SRV-14, EVD-5…EVD-9).
+- **Migración** (`ChangeNoticesEnabled`, avisos con índice único, línea base de citas): **co-firmada por el
+  dueño el 2026-12-08**. Su contenido exacto está en [d5-recontacto.plan.md](d5-recontacto.plan.md) §D-4.
 
 **Asumidas** (producto; precedente Open Dental / Dentrix: el aviso de reprogramación sale siempre que
 cambia la hora; se publican):

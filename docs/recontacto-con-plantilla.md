@@ -6,7 +6,8 @@ llamada, mandar presupuesto, avisar cambio), con auditoría y consentimiento». 
 [ux-ola37.md](ux-ola37.md) («Sin envío de plantillas») y el criterio 6 de
 [appointment-agent.md](appointment-agent.md) (plantilla fuera de ventana: hasta hoy sólo recordatorios).
 Partes hermanas: [aviso-de-cambio-de-cita.md](aviso-de-cambio-de-cita.md) (AVC) y
-[agendar-por-servicio.md](agendar-por-servicio.md) (SRV). Medido en `origin/main` `50a99eb`.
+[agendar-por-servicio.md](agendar-por-servicio.md) (SRV). Medido en `origin/main` `50a99eb`. Plan:
+[d5-recontacto.plan.md](d5-recontacto.plan.md).
 
 ## Lo que ya existe
 
@@ -99,10 +100,11 @@ Backend por `WhatsAppEndpoints`/`ConversationService` con el `KapsoClient` real 
 | RCT-11 | Anti-insistencia (asumida A-3): con una plantilla de recontacto `sent` o `uncertain` en esa conversación más reciente que `LastInboundAt` y de hace menos de 24 h, un segundo envío (con otra clave) es 409 «Ya enviaste un mensaje hoy; espera la respuesta del paciente» y no llama a Kapso. | Prueba nueva con dos claves seguidas y otra con el primero `failed` (ese no cuenta). |
 | RCT-12 | Permisos: envía quien puede responder esa conversación (`TeamEndpoints.RequireEditable`): la persona asignada, una sin asignar, o un administrador. Al enviar, la conversación queda asignada a quien envía y el agente pausado, como `SendMessage` (`WhatsAppEndpoints.cs:26`). Otro inquilino: 404. | Teoría nueva con dos inquilinos sembrados y tres miembros (asignado, otro recepcionista, administrador). |
 | RCT-13 | Compuerta propia: sin `TEMPLATE_OUTREACH_ENABLED=true` en la API, `POST …/templates` responde 409 «El envío de plantillas está en pausa» sin efectos, y `GET …/templates` devuelve `enabled:false`; la UI no muestra el botón. `SEND_ENABLED`/`KAPSO_MANUAL_SEND_ENABLED` no la sustituyen. | Prueba nueva con y sin la variable en la `IConfiguration` del host de pruebas. |
-| RCT-14 | Bandeja: con la ventana cerrada, el aviso de R37-3 añade «Enviar plantilla» (cuando `enabled` y hay autorización). Abre un diálogo que lista el catálogo con su estado legible («Aprobada», «Pendiente en Meta», «Rechazada en Meta», «No existe en Meta»); sólo las aprobadas se pueden elegir; para «novedad de cita» pide elegir una de las próximas citas del paciente (lista, no texto); muestra la **previsualización** literal y un botón «Enviar». Tras enviar, el diálogo se cierra, el mensaje aparece en el hilo como plantilla y el aviso de ventana sigue (la ventana no se reabrió). Teclado, lector de pantalla, ambos temas y 360 px como el resto de la bandeja. | `frontend/ui-tests/chat-panel.test.ts`: render con catálogo mixto; las no aprobadas `aria-disabled`. `frontend/tests/inbox-ux.spec.ts`: recorrido completo contra la API con Kapso simulado, en escritorio y móvil; captura de la previsualización. |
+| RCT-14 | Bandeja, **en dos acciones como máximo** (instrucción del dueño 2026-12-08). Con la ventana cerrada, el aviso de R37-3 muestra en línea las plantillas del catálogo (cuando `enabled` y hay autorización), con su estado legible: «Aprobada», «Pendiente en Meta», «Rechazada en Meta», «No existe en Meta». Sólo las aprobadas son botones activos. **Acción 1:** tocar una abre la confirmación con la **previsualización literal** del mensaje. Para «novedad de cita», la próxima cita del paciente ya viene elegida y se puede cambiar con una lista (no texto). **Acción 2:** «Enviar». Tras enviar, la confirmación se cierra, el mensaje aparece en el hilo como plantilla y el aviso de ventana sigue (la ventana no se reabrió). Teclado, lector de pantalla, ambos temas y 360 px como el resto de la bandeja. | `frontend/ui-tests/chat-panel.test.ts`: render con catálogo mixto; las no aprobadas `aria-disabled`; la cita preseleccionada es la próxima. `frontend/tests/inbox-ux.spec.ts`: recorrido contra la API con Kapso simulado, en escritorio y móvil, que **cuenta los clics** desde el aviso hasta el `POST` (≤ 2 en «seguimiento» y en «novedad de cita» con la cita preseleccionada); captura de la previsualización. |
 | RCT-15 | El hilo distingue la plantilla: burbuja con etiqueta «Plantilla» y su estado de entrega (enviado, entregado, leído, fallido, incierto) con los mismos estados de webhook que un mensaje normal (`WhatsAppEndpoints.cs:263`). | Caso en `ui-tests/chat-panel.test.ts` con `type="template"`, `sender="human"`. |
 | RCT-16 | El reporte de uso cuenta las plantillas de la bandeja en `TemplatesSent` y no en `HumanReplies`. | Extensión de `backend.Tests/UsageReportTests.cs`: una plantilla de bandeja y un texto humano ⇒ `TemplatesSent == 1`, `HumanReplies == 1`. |
 | RCT-17 | `docs/inbox.md` y `docs/deployment.md` documentan la ruta, `TEMPLATE_OUTREACH_ENABLED`, el catálogo y el paso de operación «subir las tres plantillas a la WABA de cada clínica y esperar `APPROVED`». R37-3 de `ux-ola37.md` queda enmendado con referencia a este fichero. | Revisión del diff; ningún test. |
+| RCT-18 | Aviso de asistente automático (OQ-D5-5, instrucción del dueño 2026-12-08). El primer mensaje del **agente** (`Sender="agent"`) en una conversación sin otro mensaje del agente en las 24 h anteriores empieza con «Soy el asistente automático de *<tenant.Name>*. Escribe PERSONA para hablar con alguien.». Eso incluye la respuesta del agente a un paciente que contesta una plantilla. Los demás mensajes de esa sesión no lo repiten. Escribir `persona` (sin distinguir mayúsculas ni espacios alrededor) pasa con una persona, igual que el botón PERSONA. El aviso no rompe la idempotencia: repetir el mismo `Send` devuelve el mismo `Message`. No aplica al número general (`Mode = "reminders"`) ni a mensajes de personas o del sistema. | Prueba nueva `backend.Tests/AgentDisclosureTests.cs` con `AgentHarness` y `NoModel`: primer saludo ⇒ empieza con el aviso; segundo turno ⇒ no; turno 25 h después ⇒ sí; respuesta tras una plantilla RCT ⇒ sí; mismo `Send` con la misma clave ⇒ el mismo `Message`, sin «Clave reutilizada»; `persona` en minúsculas ⇒ traspaso. Eval `alcance-111-aviso-de-asistente` (`match` del aviso). |
 
 ## Anti-criterios
 
@@ -132,12 +134,14 @@ cancelación o cambio (es AVC).
 Las compartidas con AVC y SRV (OQ-D5-1…OQ-D5-8) están en [aviso-de-cambio-de-cita.md](aviso-de-cambio-de-cita.md#preguntas).
 Las que tocan esta parte:
 
-- **OQ-D5-1 — bloqueante (Meta + operación).** Aprobación de las tres plantillas en la WABA de cada
-  clínica. No frena el código; frena encender. Contesta: Meta, vía el operador que las sube.
-- **OQ-D5-2 — bloqueante (legal, B2 ampliada).** ¿Qué autorización basta para un recontacto? Statu quo
-  congelado: **sólo `ReminderConsentAt`**. Contesta: dueño con `compliance-auditor`.
-- **OQ-D5-3 — bloqueante (contratos, B1).** Encargados Kapso y Meta. Frena encender.
-- **OQ-D5-4 — bloqueante (clínica, B3).** Contacto seguro: ¿alguien más lee ese teléfono?
+- **OQ-D5-1 — bloqueante de encender (Meta + operación).** Aprobación de las tres plantillas en la WABA de
+  cada clínica. No frena el código. Contesta: Meta, vía el operador que las sube.
+- **OQ-D5-2 — asumida, instrucción del dueño 2026-12-08.** `ReminderConsentAt` basta para un recontacto sobre
+  la propia atención (transaccional); el marketing queda excluido. Que el paciente escribiera primero sólo
+  abre la ventana: no es consentimiento.
+- **OQ-D5-3 — bloqueante de encender (contratos, B1).** Encargados Kapso y Meta.
+- **OQ-D5-4 — asumida, instrucción del dueño 2026-12-08.** Ninguna plantilla lleva contenido clínico (A-2, INV-RCT-2).
+- **OQ-D5-5 — asumida, instrucción del dueño 2026-12-08.** Aviso de asistente automático (RCT-18).
 
 **Asumidas** (producto, práctica estándar de bandejas WhatsApp Business — Chatwoot, Respond.io —, se
 publican y cualquiera puede reabrirlas):
