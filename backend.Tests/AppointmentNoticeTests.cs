@@ -135,8 +135,11 @@ public sealed class AppointmentNoticeTests : IAsyncLifetime
     public async Task Patient_cancelling_through_the_agent_is_not_notified()
     {
         rows = [Row(s1)]; await Pass();
-        // What the agent's CANCELAR does (AgentRuntime.Proposals → CancelAppointmentAsync with its default, patient-requested); Hospital then shows it cancelled by the patient.
-        await h.Client(Hospital()).CancelAppointmentAsync(h.Scope.Id, h.Contact.PatientId!.Value, h.Contact.Phone, appointment);
+        // The whole tap: «Cancelar cita» on the card, then «Confirmar»; Hospital then shows it cancelled by the patient.
+        var noModel = new AgentHarness.Fake(_ => throw new InvalidOperationException("no model"));
+        await h.Say("patient", $"CANCELAR {appointment}"); await h.Runtime(noModel, h.Sender(), Hospital()).Run(h.Job, CancellationToken.None);
+        Assert.EndsWith("¿La cancelo?", h.Sent[^1]);
+        await h.Say("patient", "CONFIRMAR " + Assert.Single(await h.Pending("proposal")).Code); await h.Runtime(noModel, h.Sender(), Hospital()).Run(h.Job, CancellationToken.None);
         Assert.Contains("\"cancelledByPatient\":true", Assert.Single(cancels));
 
         await Pass();
