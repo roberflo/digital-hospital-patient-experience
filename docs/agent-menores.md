@@ -5,6 +5,8 @@ Estado: **aceptada para planificar** (refinador, 2026-12-08). Ola D4 de Hospital
 32, 35 y 53 y los evals `registro-002` y `registro-102`; conserva el resto. Base: instrucción del dueño del 2026-12-08
 («asumir con base OpenMRS/Open Dental, mejorando la UX; lo único que no se asume: deploy, envíos reales y trámites
 externos»).
+**Revisión clínica (2026-12-08):** por instrucción del dueño, una odontopediatra experta revisó los riesgos de
+esta spec; sus decisiones enmiendan MEN-10, OQ-M-1, OQ-M-4 y OQ-M-5 y añaden un riesgo para especialidades no dentales.
 
 ## Lo que ya existe (medido en `origin/main` 50a99eb y Hospital `origin/main` 245732a1)
 
@@ -75,7 +77,7 @@ necesita, así que S1→S3 es la ruta mínima; S2 añade el alta desde el teléf
 | MEN-7 | Formulario: una fecha de nacimiento < 18 años ya no cierra en persona; pregunta «Esa fecha es de una persona menor de 18 años. ¿Eres su mamá, papá o tutor legal?» con «Sí, soy su tutor» y «No». «No» → oferta de persona con «Para registrar a un menor hace falta que su mamá, papá o tutor nos escriba desde su teléfono, o pasa a recepción.» (criterio 44). Nada de lo escrito se conserva tras «No». | `backend.Tests/AgentIntakeFlowTests.cs`: `AMinorInTheFormIsOfferedReception` se **sustituye** por `AMinorBirthDateAsksWhetherTheWriterIsTheGuardian` y `AMinorWhoIsNotTheGuardianIsOfferedReception` (la segunda conserva todas las aserciones de la original). |
 | MEN-8 | «Sí, soy su tutor»: lo ya escrito (nombres, apellidos, fecha) pasa a ser **del menor**; se pide el sexo del documento del menor (botones), «¿Cuál es tu nombre completo?» (tutor), «¿Qué eres de Luis?» (parentesco, ≤ 60, ejemplos «madre, padre, tutor legal») y «¿El contacto de emergencia eres tú?» («Sí, yo» / «Otra persona» → nombre, parentesco y teléfono). Cada pregunta, una por mensaje, sin modelo; lo que no encaja se vuelve a preguntar. El teléfono del tutor es el de la conversación, nunca se pregunta. | `AgentIntakeFlowTests` (nuevo `TheGuardianRegistersTheChildStepByStep`), lectura de nombres y parentesco con las mismas reglas que el formulario adulto. |
 | MEN-9 | Tarjeta del servidor: «Registro de *Luis Sintético Prueba*, nacido el *3 de mayo de 2015*. Tutor legal: *Marta Sintética* (madre), este número.» + la hora si se eligió + «¿Lo confirmo?». Líneas ≤ 130 (criterio 39). Al confirmar: `POST v1/patients` con `guardians: [{fullName, relationship, phone: el de la conversación}]`, `phone: null` (el menor no recibe el teléfono del tutor como propio), el contacto de emergencia; crea `ContactDependent(source = whatsapp)`; luego la cita, en el orden de `AgentSlotFirstTests.ConfirmingChecksTheHourRegistersLinksAndBooksInThatOrder`. `Contact.PatientId` y `Contact.Name` no cambian. | `backend.Tests/AgentIntakeTests.cs` (nuevo `AGuardianRegistersAChildWithoutBecomingTheirRecord`: cuerpo enviado a Hospital simulado, dependiente creado, `PatientId` del contacto intacto); `AgentVoiceTests.ReadsLikeAChat` sobre la tarjeta. |
-| MEN-10 | El registro de un menor deja en el CRM la actividad «Registro de menor por WhatsApp: tutor declarado *Marta Sintética (madre)*. Verificar documento del tutor en la primera visita.», sin otros datos personales, y la referencia del expediente (criterio 48). | `AgentTraceTests` (caso nuevo). |
+| MEN-10 | El registro de un menor deja en el CRM la actividad «Registro de menor por WhatsApp: tutor declarado *Marta Sintética (madre)*. Verificar DUI del tutor y partida de nacimiento del menor en la primera visita.» (OQ-M-4), sin otros datos personales, y la referencia del expediente (criterio 48). | `AgentTraceTests` (caso nuevo, con el texto literal). |
 | MEN-11 | Un posible duplicado del menor (Hospital responde candidato) no se fuerza: pasa a recepción, sin dependiente creado (criterio 18). | `AgentIntakeTests` (caso nuevo, patrón `PossibleDuplicateIsNeverForcedAndReceptionIsOffered`). |
 | MEN-12 | «Para quién»: con ≥ 1 dependiente vigente, «Agendar cita» del menú, tocar un horario o una propuesta del modelo para crear piden primero «¿Para quién es la cita?» como lista: «Para mí» (si el contacto tiene expediente; si no, «Para mí (registrarme)»), cada dependiente por nombre de pila, y «Otro niño o niña» (abre MEN-7/8 directamente en modo tutor). Sin dependientes, el flujo de hoy, intacto. | `backend.Tests/AgentDependentsTests.cs` (nuevo); las pruebas existentes de `AgentInteractionTests`, `AgentSlotFirstTests` y `AgentAppointmentsTests` siguen verdes **sin editar**. |
 | MEN-13 | INV-M3: el modelo recibe los dependientes como claves opacas emitidas en el turno (`D1`, `D2`…) con nombre de pila; `propose_action` gana `forKey`. Una clave que no emitió el servidor en este turno → error a la herramienta, nunca un `patientId` adivinado. | `AgentDependentsTests.AModelCanOnlyChooseAKeyTheServerIssued`; `AgentGuardTests` intacto. |
@@ -107,25 +109,28 @@ necesita, así que S1→S3 es la ruta mínima; S2 añade el alta desde el teléf
 Recordatorios de citas de dependientes (requieren decidir texto de plantilla y su aprobación en Meta: trámite externo) ·
 número general (S3) para menores · el tutor firmando o aceptando consentimientos o presupuestos por WhatsApp ·
 verificar la identidad del tutor a distancia (se verifica en la primera visita) · terceros adultos · tutores sin
-WhatsApp · más de 8 dependientes · menores que se registran a sí mismos · envíos reales (D7).
+WhatsApp · más de 8 dependientes · menores que se registran a sí mismos · envíos reales (D7) · qué servicios confidenciales de adolescentes se ocultan
+al tutor (requisito previo para habilitar dependientes fuera de odontología, Riesgo 4).
 
 ## Preguntas
 
 | ID | Estado | Decisión / asunción |
 |---|---|---|
-| OQ-M-1 | **Asumida — base OpenMRS («relationship» persona-paciente) y Open Dental (familia con un garante), instrucción del dueño 2026-12-08** | Un teléfono = un contacto con 0..1 expediente propio y 0..8 dependientes. Es el «garante con familia» de Open Dental, reducido a lo que WhatsApp permite (lista de 10 filas: «Para mí», 8 hijos, «Otro»). |
+| OQ-M-1 | **Asumida — decidida por odontopediatra experta por instrucción del dueño 2026-12-08** (base OpenMRS «relationship» persona-paciente y Open Dental, familia con un garante) | Un teléfono = un contacto con 0..1 expediente propio y hasta **8** dependientes (MEN-3). Es el «garante con familia» de Open Dental, reducido a lo que WhatsApp permite (lista de 10 filas: «Para mí», 8 hijos, «Otro»). Razón: cubre familias numerosas y al tutor de hermanos; el riesgo de que alguien se declare tutor de muchos niños lo cierra la verificación documental de la primera visita (OQ-M-4). |
 | OQ-M-2 | **Asumida — instrucción del dueño 2026-12-08** | Mayoría de edad 18 (ya construida en Hospital); Recepción no la calcula: usa `guardianRightsApply`. |
 | OQ-M-3 | **Asumida — mejor UX, instrucción del dueño 2026-12-08** | El tutor queda como contacto de emergencia por defecto («¿El contacto de emergencia eres tú?»): un paso menos y el caso normal. |
-| OQ-M-4 | **Asumida — instrucción del dueño 2026-12-08** | El tutor declarado por WhatsApp se verifica con documento en la primera visita; el CRM lo deja escrito (MEN-10). No hay verificación remota. |
-| OQ-M-5 | **Asumida — instrucción del dueño 2026-12-08** | Por WhatsApp el tutor ve de su hijo solo nombre de pila, fecha, hora, profesional y estado de citas. Recetas y todo lo clínico, en la clínica. |
+| OQ-M-4 | **Asumida — decidida por odontopediatra experta por instrucción del dueño 2026-12-08** | El tutor declarado por WhatsApp se verifica en la primera visita con **DUI del tutor y partida de nacimiento del menor**; el CRM lo deja escrito (MEN-10). No hay verificación remota. En Hospital, el odontólogo marca en la constancia de consentimiento si el tutor presente mostró su documento (`identityChecked`, `consentimiento-de-menores.spec.md` OQ-CM-10); si no, la constancia dice «tutor no verificado», sin bloquear. Razón: la partida prueba el parentesco y el DUI la identidad; ninguna de las dos se puede comprobar por WhatsApp. |
+| OQ-M-5 | **Asumida — decidida por odontopediatra experta por instrucción del dueño 2026-12-08** | Por WhatsApp el tutor ve de su hijo solo nombre de pila, fecha, hora, profesional y estado de citas. Recetas y todo lo clínico, en la clínica. Aceptado **para odontología**: ninguna cita dental es confidencial frente al tutor. Antes de habilitar dependientes en especialidades no dentales hay que decidir qué servicios confidenciales de adolescentes no se listan al tutor (Riesgo 4). |
 | OQ-M-6 | **Asumida** | Un menor que escribe desde su teléfono no se registra solo; se le pide que escriba su tutor o que pase a recepción. |
 | OQ-M-7 | **No se asume (envío real / trámite externo)** | Recordatorios de dependientes: requieren plantilla con nombre del paciente aprobada por Meta. Hasta entonces, MEN-18. |
 
 **Riesgos** (no bloquean): (1) vínculos titular→menor hechos antes de esta spec por el personal siguen dando recetas
 del menor a ese teléfono; MEN-5 solo impide nuevos — conviene que recepción los revise (listado por `guardianRightsApply`).
 (2) Cualquiera con un WhatsApp puede declararse tutor de un niño nuevo: el daño se limita a una cita y un expediente sin
-datos clínicos, y se verifica en mostrador. (3) Dos tutores con distinto teléfono: cada uno puede agendar; Hospital no
-distingue custodia.
+datos clínicos, y se verifica en mostrador (DUI y partida, OQ-M-4). (3) Dos tutores con distinto teléfono: cada uno
+puede agendar; Hospital no distingue custodia. (4) Antes de habilitar dependientes en especialidades no dentales,
+decidir qué servicios confidenciales de adolescentes no se listan al tutor (salud sexual y reproductiva, salud mental):
+«Mis citas» (MEN-15) hoy lista todas las citas del menor sin distinguir especialidad.
 
 ## Migraciones
 
