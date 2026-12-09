@@ -17,6 +17,7 @@ public sealed partial class AgentRuntime
         if (current is not null) return current;
         var ids = await db.ContactDependents.AsNoTracking().Where(x => x.ContactId == contact.Id).OrderBy(x => x.LinkedAt).Select(x => x.PatientId).ToListAsync(ct);
         var found = new List<(string, Guid, string)>();
+        if (ids.Count > 0 && !await DentalOnly(ct)) return current = found; // Riesgo 4: the links stay in the CRM; WhatsApp does not act on them here
         foreach (var id in ids)
             try { if (await hospital.GetVerifiedPatientAsync(scope.Id, id, contact.Phone, ct, allowGuardian: true) is { VerifiedAsGuardian: true } child) found.Add(($"D{found.Count + 1}", id, child.FirstName)); }
             catch (Exception ex) when (ex is HospitalIntegrationException or HttpRequestException or JsonException) { }
@@ -54,12 +55,24 @@ public sealed partial class AgentRuntime
         await OfferSlots(true, null, ct);
     }
 
-    /// <summary>«Otro niño o niña», or a child's registration the model started: the form in guardian mode, unless this hospital registers new
-    /// patients at reception (MEN-19) or the contact already acts for the most children it may (MEN-3).</summary>
+    /// <summary>docs/agent-menores.md Riesgo 4 and OQ-M-5: a guardian sees and books a child's appointments only where every one of them is dental,
+    /// which is all the specialist's decision accepted. A hospital whose professionals' disciplines Hospital does not say counts as not dental.</summary>
+    // ponytail: hospital-wide gate. A multi-specialty hospital gets no dependents over WhatsApp until Riesgo 4 says which services the guardian may see.
+    async Task<bool> DentalOnly(CancellationToken ct) => await hospital.ClinicianDisciplines(scope.Id, ct) is { Count: > 0 } known && known.Values.All(d => d == "dentistry");
+
+    /// <summary>Why a child cannot be registered over WhatsApp here, as the reason for reception and the message for the guardian; null when they can.
+    /// Asked when the form opens and again on Confirmar, so a ninth child or a hospital that changed is not registered meanwhile.</summary>
+    async Task<(string Reason, string Message)?> NoChildRegistration(CancellationToken ct) =>
+        attention.Unregistered == "person" ? (NewChildReason, NewPatientMessage) // MEN-19
+        : !await DentalOnly(ct) ? (NotDentalReason, "Para registrar a un menor, recepción te ayuda.")
+        : await db.ContactDependents.CountAsync(x => x.ContactId == contact.Id, ct) >= ContactDependent.Max ? ($"El contacto ya tiene {ContactDependent.Max} dependientes y quiere registrar a otro menor.", "Para registrar a otro menor, recepción te ayuda.") // MEN-3
+        : null;
+    const string NotDentalReason = "Registro de un menor por WhatsApp: los dependientes por WhatsApp sólo se atienden en hospitales con atención dental únicamente (agent-menores.md Riesgo 4).";
+
+    /// <summary>«Otro niño o niña», or a child's registration the model started: the form in guardian mode, unless <see cref="NoChildRegistration"/> says no.</summary>
     async Task StartChildForm(string? slot, CancellationToken ct)
     {
-        if (attention.Unregistered == "person") { await OfferPerson(NewChildReason, NewPatientMessage, ct); return; }
-        if (await db.ContactDependents.CountAsync(x => x.ContactId == contact.Id, ct) >= ContactDependent.Max) { await OfferPerson($"El contacto ya tiene {ContactDependent.Max} dependientes y quiere registrar a otro menor.", "Para registrar a otro menor, recepción te ayuda.", ct); return; }
+        if (await NoChildRegistration(ct) is { } no) { await OfferPerson(no.Reason, no.Message, ct); return; }
         var (state, prompt, options) = Intake.StartChild(slot); Trace("start_registration");
         Hold("intake", "", JsonSerializer.Serialize(state, Json), IntakeLife); await db.SaveChangesAsync(ct);
         await Reply(prompt, ct, options);
@@ -71,6 +84,8 @@ public sealed partial class AgentRuntime
         await OfferPerson("Acción de agenda para un dependiente que Hospital ya no reconoce a este teléfono como tutor (mayoría de edad o tutela retirada). El vínculo sigue en el CRM.", $"*{name}* ya es mayor de edad: puede escribirnos desde su propio número.", ct);
     }
     const string AdultReason = "Registro por WhatsApp de una persona adulta como menor: los adultos se registran desde su propio número.", AdultMessage = "Esa fecha es de una persona adulta: puede escribirnos desde su propio número, o pasar a recepción.";
+    /// <summary>OQ-M-6: the writer gave a minor's date as their own.</summary>
+    const string MinorReason = "Registro por WhatsApp de una persona menor de 18 años sin su tutor: requiere recepción.", MinorMessage = "Para registrar a un menor de 18 años hace falta que su mamá, papá o tutor nos escriba desde su teléfono, o pasa a recepción.";
     const string NewChildReason = "Registro de un menor por WhatsApp: este hospital registra a los pacientes nuevos en recepción.";
 
     /// <summary>MEN-9: the card of a child's registration, from the server. Hospital is not contacted here.</summary>
@@ -109,6 +124,7 @@ public sealed partial class AgentRuntime
     {
         string Field(string name) => p.GetProperty(name).GetString()!;
         var first = Field("givenNames").Split(' ')[0];
+        if (await NoChildRegistration(ct) is { } no) { await OfferPerson(no.Reason, no.Message, ct); return null; }
         var registered = await hospital.RegisterPatientAsync(scope.Id, new HospitalPatientRegistration(Field("givenNames"), Field("familyNames"), DateOnly.ParseExact(Field("birthDate"), "yyyy-MM-dd"), Field("sex"), contact.Phone,
             Field("emergencyName"), Field("emergencyRelationship"), Field("emergencyPhone"), new HospitalGuardianInput(Field("guardianName"), Field("guardianRelationship"))), key, ct);
         if (!registered.Created || registered.PatientId is not { } child) { await OfferPerson("Registro de menor por WhatsApp detenido: Hospital encontró un posible expediente existente. Recepción debe revisarlo y vincularlo como dependiente." + (wanted is null ? "" : $" Quería cita el {wanted}."), $"Encontré un expediente que podría ser de {first}.\nVincularlo le toca a recepción.", ct); return null; }

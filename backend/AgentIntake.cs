@@ -9,11 +9,15 @@ public sealed partial record Intake(int Step, string? GivenNames = null, string?
     bool Guardian = false, string? GuardianName = null, string? GuardianRelationship = null, bool? EmergencySelf = null)
 {
     public const int Steps = 7;
-    /// <summary>The questions of guardian mode: whether the writer is the guardian, their name, their relationship, whether they are the emergency contact.</summary>
-    public const int AsksGuardian = 20, GuardianNameStep = 21, GuardianRelationshipStep = 22, EmergencySelfStep = 23;
-    public bool Complete => Step > Steps && Step < AsksGuardian;
-    /// <summary>Under 18 and the writer is not the guardian (MEN-7): reception handles it in person, and nothing written is kept.</summary>
+    /// <summary>The questions of guardian mode about the writer: their name, their relationship, whether they are the emergency contact.</summary>
+    public const int GuardianNameStep = 21, GuardianRelationshipStep = 22, EmergencySelfStep = 23;
+    public bool Complete => Step > Steps && Step < GuardianNameStep;
+    /// <summary>A minor's date in the writer's own form (OQ-M-6): a minor does not register themselves, nor become their own guardian.
+    /// Reception handles it in person, and nothing written is kept.</summary>
     public bool Minor => Step == -1;
+    /// <summary>The writer is not the child's mother, father or legal guardian (OQ-CM-8): only they are written into the record as guardian.
+    /// Reception handles it in person, and nothing written is kept.</summary>
+    public bool NotGuardian => Step == -3;
     /// <summary>An adult's date in the form for a child: an adult registers from their own phone (terceros adultos, criterio 19).</summary>
     public bool Adult => Step == -2;
     /// <summary>The child's first name, as the guardian-mode questions say it.</summary>
@@ -45,7 +49,6 @@ public sealed partial record Intake(int Step, string? GivenNames = null, string?
             if (string.IsNullOrWhiteSpace(known[i])) continue;
             var asked = state with { Step = i + 1 }; var read = asked.Answer(known[i]!, today).State;
             if (read.Minor || read.Adult) return (read, "", null);
-            if (read.Step == AsksGuardian) return Ask(read);
             if (read != asked) state = read; // a rejected answer comes back as the same record: nothing of it is kept
         }
         state = state.Next(); var left = state.Data().Count(x => x is null);
@@ -86,9 +89,10 @@ public sealed partial record Intake(int Step, string? GivenNames = null, string?
                 if (Date(value) is not { } born || born > today || born < today.AddYears(-120)) return Ask(this, "No pude leer esa fecha.\n\n");
                 // Said back in words: «03/04/1990» is two different days depending on who reads it.
                 var minor = born > today.AddYears(-18); var said = $"*{born.Day} de {Months[born.Month - 1]} de {born.Year}*";
-                // MEN-7: a minor's date no longer ends the form; the writer says whether they are the guardian. In guardian mode an adult's date ends it.
+                // In guardian mode an adult's date ends the form. In the writer's own form the date is the writer's: a minor's ends it (OQ-M-6),
+                // never asking whether they are «su tutor», which a minor writing about themselves would answer for themselves.
                 if (Guardian) return minor ? Ask((this with { BirthDate = born.ToString("yyyy-MM-dd") }).Next(), $"Entonces nació el {said}.\n\n") : (new Intake(-2), "", null);
-                return minor ? Ask(this with { Step = AsksGuardian, BirthDate = born.ToString("yyyy-MM-dd") }) : Ask((this with { BirthDate = born.ToString("yyyy-MM-dd") }).Next(), $"Entonces tu fecha de nacimiento es el {said}.\n\n");
+                return minor ? (new Intake(-1), "", null) : Ask((this with { BirthDate = born.ToString("yyyy-MM-dd") }).Next(), $"Entonces tu fecha de nacimiento es el {said}.\n\n");
             case 4:
                 var sex = SexOf(value);
                 return sex is null ? Ask(this, "Necesito una de las dos opciones.\n\n") : Ask((this with { Sex = sex }).Next());
@@ -97,11 +101,11 @@ public sealed partial record Intake(int Step, string? GivenNames = null, string?
             case 7:
                 try { return Ask((this with { EmergencyPhone = Rules.TypedPhone(value) }).Next()); }
                 catch (ArgumentException) { return Ask(this, "Ese teléfono no parece completo.\n\n"); }
-            case AsksGuardian:
-                // «No»: nothing of what was written is kept (MEN-7).
-                return Yes(value) ? Ask((this with { Guardian = true }).Next()) : No(value) ? (new Intake(-1), "", null) : Ask(this, "Necesito una de las dos opciones.\n\n");
             case GuardianNameStep: return Name().IsMatch(LeadIn().Replace(value, "").Trim()) && LeadIn().Replace(value, "").Trim().Contains(' ') ? Ask((this with { GuardianName = LeadIn().Replace(value, "").Trim() }).Next()) : Ask(this, "Necesito tu nombre y apellido.\n\n");
-            case GuardianRelationshipStep: return Name().IsMatch(value) && value.Length <= 60 ? Ask((this with { GuardianRelationship = value.ToLowerInvariant() }).Next()) : Ask(this, "No pude leer el parentesco.\n\n");
+            case GuardianRelationshipStep:
+                if (!Name().IsMatch(value) || value.Length > 60) return Ask(this, "No pude leer el parentesco.\n\n");
+                // OQ-CM-8: Hospital writes this as the child's legal guardian. A grandmother, an uncle or a neighbour is not one: reception sees it.
+                return Kin(value) is { } kin ? Ask((this with { GuardianRelationship = kin }).Next()) : (new Intake(-3), "", null);
             case EmergencySelfStep:
                 if (value.Equals("yo", StringComparison.OrdinalIgnoreCase) || Yes(value)) return Ask((this with { EmergencySelf = true }).Next());
                 return value.Equals("otra", StringComparison.OrdinalIgnoreCase) || value.Equals("otra persona", StringComparison.OrdinalIgnoreCase) || No(value) ? Ask((this with { EmergencySelf = false }).Next()) : Ask(this, "Necesito una de las dos opciones.\n\n");
@@ -109,8 +113,13 @@ public sealed partial record Intake(int Step, string? GivenNames = null, string?
         }
     }
 
-    static bool Yes(string value) => value.Trim().ToLowerInvariant() is "tutor-si" or "sí" or "si" or "sí, soy su tutor" or "si, soy su tutor" or "sí, yo" or "si, yo";
-    static bool No(string value) => value.Trim().ToLowerInvariant() is "tutor-no" or "no";
+    static bool Yes(string value) => value.Trim().ToLowerInvariant() is "sí" or "si" or "sí, yo" or "si, yo";
+    static bool No(string value) => value.Trim().ToLowerInvariant() is "no";
+    /// <summary>The relationships a guardian is written into Hospital with. Anything else is not guessed into one of them.</summary>
+    static string? Kin(string value) => Regex.Replace(Regex.Replace(AgentMemory.Fold(value), @"\s+", " ").Trim(), "^(soy )?(su )?", "") switch
+    {
+        "madre" or "mama" or "mami" => "madre", "padre" or "papa" or "papi" => "padre", "tutor" or "tutora" or "tutor legal" or "tutora legal" => "tutor legal", _ => null,
+    };
     static string? SexOf(string value) => value.Trim().ToLowerInvariant() switch { "femenino" or "f" or "mujer" or "female" => "female", "masculino" or "m" or "hombre" or "male" => "male", _ => null };
 
     /// <summary>Whether the patient wrote <paramref name="value"/> for the datum <paramref name="field"/> (0–6, the form's order) in one of
@@ -151,7 +160,6 @@ public sealed partial record Intake(int Step, string? GivenNames = null, string?
         5 => (state, lead + "¿Quién es tu contacto de emergencia?\nEscribe su nombre completo.", null),
         6 => (state, lead + "¿Qué parentesco tiene contigo tu contacto de emergencia?\nPor ejemplo: madre, hermano, pareja.", null),
         7 => (state, lead + "Último dato:\n¿Cuál es el teléfono de tu contacto de emergencia?", null),
-        AsksGuardian => (state, lead + "Esa fecha es de una persona menor de 18 años. ¿Eres su mamá, papá o tutor legal?", new Choices([new("tutor-si", "Sí, soy su tutor"), new("tutor-no", "No")])),
         _ => (state, "", null),
     };
     /// <summary>MEN-8: one question per message, about the child, then about the writer.</summary>
@@ -160,7 +168,7 @@ public sealed partial record Intake(int Step, string? GivenNames = null, string?
         1 => (state, lead + "¿Cuál es el nombre del niño o la niña?\nSolo nombres; los apellidos te los pido enseguida.", null),
         2 => (state, lead + $"¿Y los apellidos de {state.Child}?", null),
         3 => (state, lead + $"¿Cuál es la fecha de nacimiento de {state.Child}?\nPor ejemplo: 03/05/2015", null),
-        4 => (state, lead + $"¿Qué sexo aparece en el documento de {state.Child}?\nEs un dato que pide el hospital para registrarlo.", new Choices([new("f", "Femenino"), new("m", "Masculino")])),
+        4 => (state, lead + $"¿Qué sexo aparece en el documento de {state.Child}?\nLo pedimos para su expediente.", new Choices([new("f", "Femenino"), new("m", "Masculino")])),
         GuardianNameStep => (state, lead + "¿Cuál es tu nombre completo?", null),
         GuardianRelationshipStep => (state, lead + $"¿Qué eres de {state.Child}?\nPor ejemplo: madre, padre, tutor legal.", null),
         EmergencySelfStep => (state, lead + "¿El contacto de emergencia eres tú?", new Choices([new("yo", "Sí, yo"), new("otra", "Otra persona")])),

@@ -151,10 +151,6 @@ public sealed class AgentEvidenceTests : IAsyncLifetime
         await h.Say("patient", "01/01/2010");
         await h.Runtime(NoModel, h.Sender()).Run(h.Job, CancellationToken.None);
         Assert.Empty(await h.Pending("proposal"));
-        // MEN-7 enmienda: a minor's date asks whether the writer is the guardian; «No» offers reception, as before.
-        await h.Say("patient", "tutor-no");
-        await h.Runtime(NoModel, h.Sender()).Run(h.Job, CancellationToken.None);
-
         Assert.Contains(await h.Db.Activities.Where(a => a.ConversationId == h.Conversation.Id).ToListAsync(), a => a.Kind == "handoff_offer");
     }
 

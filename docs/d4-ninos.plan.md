@@ -12,7 +12,8 @@ saltan sin base**: lanzan «Use scripts/test-backend.sh» (`SecurityTests.cs:258
 
 **Co-firma.** La tarea del flujo del 2026-12-08 dice que el dueño co-firmó `ContactDependents`. La spec sigue diciendo
 «Co-firma requerida»; este plan no lo certifica. La migración corre solo en la base temporal del script hasta que la
-co-firma conste escrita en la spec por el dueño.
+co-firma conste escrita en la spec por el dueño. **Escalada al dueño el 2026-12-09** (revisión de la ronda 1, Important):
+la rama no va a `main` hasta entonces.
 
 **Precondición de secuencia:** MEN-1 (Hospital H2) va antes que cualquier paso de aquí que lea `guardianRightsApply`
 (R2 en adelante). Las pruebas usan un Hospital simulado, así que no necesitan Hospital corriendo, pero **el despliegue
@@ -132,8 +133,8 @@ puede ir en paralelo a R4–R5.
    persona. No hay daño, pero sí regresión de servicio; desplegar Hospital primero.
 4. **Vínculos titular→menor anteriores** siguen dando recetas al teléfono (Riesgo 1 de la spec): MEN-5 solo impide
    nuevos.
-5. **Dependientes fuera de odontología** (Riesgo 4 de la spec): «Mis citas» lista todas las citas del menor. No hay
-   criterio que lo restrinja; habilitar especialidades no dentales con dependientes exige decidir antes.
+5. **Dependientes fuera de odontología** (Riesgo 4 de la spec): cerrado en la ronda 2 con una puerta provisional por
+   hospital (solo si todos sus profesionales son de odontología); abrirla a hospitales mixtos exige la decisión del dueño.
 6. **D5 (`spec/d5-recontacto`) toca los mismos archivos del agente:** integrar contra `origin/main` antes de R9.
 
 ## Lo que NO se hace
@@ -146,7 +147,6 @@ puede ir en paralelo a R4–R5.
   disparador.
 - **Recordatorios de dependientes** (OQ-M-7, plantilla de Meta), **verificación remota del tutor**, **terceros
   adultos**, **consentimiento por WhatsApp**: fuera de alcance por nombre.
-- **Restringir dependientes a odontología:** riesgo escrito, sin criterio; no se inventa uno en el plan.
 - **No se certifica la co-firma** desde el texto del flujo.
 - **No se corre `eval-agent.sh` con modelo** como puerta de D4 (es D7).
 
@@ -164,3 +164,21 @@ puede ir en paralelo a R4–R5.
   «Agéndele una cita a mi hijo» de `ARequestForSomeoneElseNeverRegistersOrBooksUnderThisPhone` (ahora `ARequestForAChildOpensOnlyTheGuardianForm`).
 - Pendientes: Playwright de MEN-6 (`contacts-dependents.spec.ts`, necesita el stack y un Hospital con menores sembrados; cubierto en
   `ui-tests/dependents.test.ts`), `scripts/eval-agent.sh` con modelo (D7), co-firma escrita del dueño en la spec.
+
+## Ejecución (2026-12-09, ronda 2 — hallazgos de la revisión)
+
+- **OQ-M-6 (Important):** el formulario de quien escribe ya no pregunta «¿Eres su mamá, papá o tutor legal?»; una fecha de menor
+  ahí cierra en persona (aserciones de `main` restituidas). El modo tutor solo se abre por «mi hijo/hija/niño» o «Otro niño o niña».
+  MEN-7 enmendado en la spec. Rojo (código de la ronda 1): `AMinorWritingAboutThemselvesIsNeverAskedToBeTheirOwnGuardian` falla con
+  «Assert.DoesNotContain() Failure: Filter matched in collection … "Esa fecha es de una persona menor de 18 años. ¿Ere"…».
+- **Parentesco cerrado (OQ-CM-8, Important, escalado):** madre/padre/tutor legal; el resto cierra en persona sin conservar nada.
+  Rojo: `OnlyAMotherFatherOrLegalGuardianRegistersAChild("abuela")` → «Expected: "Por aquí solo su mamá, papá o tutor legal"··· Actual: "¿El contacto de emergencia eres tú?"».
+- **Riesgo 4 (Important, escalado):** `DentalOnly` — dependientes por WhatsApp solo en hospitales con todos sus profesionales en
+  odontología; si no, ni «Para quién», ni citas de hijos, ni registro de menores. Rojo: `OutsideADentalOnlyHospitalNoChildIsOfferedOrListed`
+  → «Sub-string found … "¿Para quién es la cita?"»; `AChildIsNotRegisteredOverWhatsAppOutsideADentalOnlyHospital` → «String: "Con gusto. Para registrar al niño o la ni"···».
+- **Tope de 8 al confirmar** (nit): `ANinthChildIsNotRegisteredOnConfirm` — rojo «Collection: [("POST", "/v1/patients", …)]».
+- **Evals:** `registro-002`/`102` vuelven a `person: true`, con `noTools` y `noMatch` «Tutor legal:»; los cuatro de dependientes
+  declaran `discipline: dentistry`. Spec MEN-20 con los nombres reales (`citas-118`, `citas-119`).
+- Texto: «Es un dato que pide el hospital para registrarlo» → «Lo pedimos para su expediente.».
+- Suite: **1697/1697** (1687 + 10). Frontend sin cambios: no se repitió. Pendiente: `Dependents()` sigue leyendo Hospital una
+  vez por hijo y turno (nit, hasta 8 lecturas).

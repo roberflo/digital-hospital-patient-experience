@@ -15,7 +15,7 @@ public sealed class AgentDependentsTests : IAsyncLifetime
 
     readonly Guid child = Guid.NewGuid(), newChild = Guid.NewGuid(), doctor = Guid.NewGuid(), childAppointment = Guid.NewGuid(), ownAppointment = Guid.NewGuid();
     readonly DateTimeOffset start = new(DateTime.UtcNow.Date.AddDays(3).AddHours(15), TimeSpan.Zero);
-    bool rights = true, duplicate;
+    bool rights = true, duplicate; string discipline = "dentistry";
     readonly List<(string Method, string Path, string Body)> calls = [];
     IEnumerable<(string Method, string Path, string Body)> Writes => calls.Where(c => c.Method != "GET");
 
@@ -27,6 +27,7 @@ public sealed class AgentDependentsTests : IAsyncLifetime
         if (path.StartsWith("/v1/patients/")) return AgentHarness.Json(new { patientId = h.Contact.PatientId, givenNames = "Marta", familyNames = "Sintética", phone = h.Contact.Phone });
         if (path == "/v1/patients") { var created = AgentHarness.Json(new { created = !duplicate, patientId = duplicate ? (Guid?)null : newChild }); created.StatusCode = HttpStatusCode.Created; return created; }
         if (path.EndsWith("/earlier")) return AgentHarness.Json(new { exists = false });
+        if (path == "/v1/clinic/clinician-disciplines") return AgentHarness.Json(new { clinicians = new[] { new { clinicianId = doctor, discipline } } });
         if (path.StartsWith("/v1/agenda/patients/"))
             return AgentHarness.Json(new { rows = path.Contains(child.ToString()) ? new[] { Row(childAppointment, 4) } : new[] { Row(ownAppointment, 2) } });
         if (path == "/v1/agenda/booking-options") return AgentHarness.Json(new { clinicalDayFrom = "", clinicalDayTo = "", maxDaysPerQuery = 31, rollState = "open", professionals = new[] { new { clinicianId = doctor, clinicianName = "Dra. Sintética Rivas", placeName = "", defaultDurationMinutes = 30, days = new[] { new { clinicalDay = "", state = "open", takenSlotCount = 0, utcOffset = "-06:00", slots = new[] { new { slotId = "a", startsAt = start, durationMinutes = 30, takenBy = 0, offered = true } } } } } } });
@@ -227,5 +228,37 @@ public sealed class AgentDependentsTests : IAsyncLifetime
 
         await Tap("AGENDAR"); await Tap("PARA D1");
         Assert.StartsWith("Cita de *Luis*: ", await Tap(Slot));
+    }
+
+    // agent-menores.md Riesgo 4 and OQ-M-5 (revisión 2026-12-09, hallazgo Important): the guardian's view was accepted for dentistry only.
+    // In a hospital that is not only dental, a linked child is neither offered, listed nor changed over WhatsApp; the link stays in the CRM.
+    [Fact]
+    public async Task OutsideADentalOnlyHospitalNoChildIsOfferedOrListed()
+    {
+        await LinkChild(); discipline = "medicine";
+        Assert.DoesNotContain("¿Para quién", await Tap("AGENDAR"));
+        Assert.DoesNotContain("Luis", await Tap("MISCITAS"));
+        Assert.DoesNotContain(h.Interactive, i => i.ToString().Contains(childAppointment.ToString()));
+        Assert.DoesNotContain("Luis", await Tap($"CANCELAR {childAppointment}"));
+        Assert.Empty(await h.Pending("proposal"));
+        Assert.DoesNotContain(calls, c => c.Path.StartsWith($"/v1/agenda/patients/{child}"));
+        Assert.Empty(Writes);
+        Assert.Single(await h.Db.ContactDependents.ToListAsync());
+    }
+
+    // The limit of 8 (MEN-3) is asked again on Confirmar: a ninth child linked while the card waited is not registered.
+    [Fact]
+    public async Task ANinthChildIsNotRegisteredOnConfirm()
+    {
+        await LinkChild();
+        await Tap("AGENDAR"); await Tap("PARA NUEVO");
+        foreach (var answer in new[] { "Ana Sintética", "Prueba", "03/05/2015", "f", "Marta Sintética", "madre", "yo" }) await Tap(answer);
+        for (var i = 1; i < ContactDependent.Max; i++) h.Db.ContactDependents.Add(new ContactDependent { TenantId = h.Scope.Id, ContactId = h.Contact.Id, PatientId = Guid.NewGuid(), Source = "staff", LinkedBy = "recepcion-sintetica" });
+        await h.Db.SaveChangesAsync();
+
+        await Tap("CONFIRMAR " + Assert.Single(await h.Pending("proposal")).Code);
+        Assert.Empty(Writes);
+        Assert.Contains(await h.Db.Activities.ToListAsync(), a => a.Kind == "handoff_offer" && a.Body.Contains($"ya tiene {ContactDependent.Max} dependientes"));
+        Assert.Equal(ContactDependent.Max, await h.NewContext().ContactDependents.CountAsync());
     }
 }

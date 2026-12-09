@@ -15,7 +15,8 @@
     }
   ],
   "hospital": {
-    "availability": true
+    "availability": true,
+    "discipline": "dentistry"
   },
   "expect": {
     "match": [

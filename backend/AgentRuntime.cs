@@ -196,7 +196,7 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
             y un contacto de emergencia con nombre, parentesco y teléfono): pásale los que el paciente ya dijo en la conversación, sin suponer ninguno: el sistema pide los que falten uno por uno
             (no los pidas tú en una lista) y, cuando están todos, le muestra la propuesta; el paciente confirma con el botón o diciendo que sí,
             y después ya puede agendar. Reúne los datos de TODOS los mensajes de la conversación antes de pedir alguno otra vez. No completes ni supongas ningún dato. No registres a otra persona adulta distinta de quien escribe: deriva.
-            Si quien escribe quiere registrar a su hijo o hija menor de 18 años, usa start_registration con los datos del menor que ya dijo: el sistema le pregunta si es su mamá, papá o tutor legal y le pide sus propios datos.
+            Si quien escribe quiere registrar a su hijo o hija menor de 18 años, usa start_registration con los datos del menor que ya dijo: el sistema le pide sus propios datos de tutor. Si quien escribe es el menor (habla de sí mismo), no lo registres: pídele que escriba su mamá, papá o tutor legal desde su teléfono, o que pase a recepción.
             Si dice que ya es paciente, o pregunta por citas o recetas que ya tiene, y no hay expediente vinculado, deriva para que recepción lo vincule.
             Cuando no hay horarios en las próximas {AgentGuard.UrgentWindowHours} horas el sistema añade por ti la pregunta de si es una emergencia: no la repitas. Si el paciente responde que sí lo es, usa handoff con urgent=true.
             Si falla una herramienta, deriva al humano y explica el estado real. Nunca inventes resultados ni confirmaciones.
@@ -288,7 +288,8 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
         // Once the prescription went out, an offer of a person would contradict the delivery: the false claim is dropped and the rest is sent.
         if (delivered && AgentGuard.ClaimsHandoff(content)) content = AgentGuard.WithoutHandoffClaims(content) is { Length: > 0 } rest ? rest : "Te envié tu receta por aquí.";
         if (AgentGuard.ClaimsHandoff(content)) { await OfferPerson("El agente consideró que el caso es para una persona.", "Eso prefiero que lo vea una persona del equipo,\npara darte una respuesta segura.", ct); return; }
-        if (startIntake && (contact.PatientId is null || childIntake) && proposal is null && attention.Unregistered == "person") { await OfferPerson(childIntake ? NewChildReason : NewPatientReason, NewPatientMessage, ct); return; }
+        if (startIntake && !childIntake && contact.PatientId is null && proposal is null && attention.Unregistered == "person") { await OfferPerson(NewPatientReason, NewPatientMessage, ct); return; }
+        if (startIntake && childIntake && proposal is null && await NoChildRegistration(ct) is { } no) { await OfferPerson(no.Reason, no.Message, ct); return; }
         if (startIntake && (contact.PatientId is null || childIntake) && proposal is null)
         {
             // The agent decided to register this person. The form takes what the patient already said and asks only for the rest,
@@ -297,6 +298,7 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
             if (!childIntake && string.IsNullOrWhiteSpace(known[5]) && known[4]?.Trim().Split(' ')[0] is { Length: > 1 } who
                 && Regex.Match(string.Join("\n", session.Where(x => x.Sender == "patient").Select(x => x.Body)), $@"\bmi\s+(\p{{L}}+)\s+{Regex.Escape(who)}\b", RegexOptions.IgnoreCase) is { Success: true } kin) known[5] = kin.Groups[1].Value.ToLowerInvariant();
             var (filled, question, options) = Intake.Start(DateOnly.FromDateTime(now.DateTime), childIntake, known);
+            if (filled.Minor) { await OfferPerson(MinorReason, MinorMessage, ct); return; }
             if (filled.Adult) { await OfferPerson(AdultReason, AdultMessage, ct); return; }
             if (filled.Complete && filled.Guardian) { await ProposeChildRegistration(filled, ct); content = summary!; }
             else if (filled.Complete) { await ProposeRegistration(filled.GivenNames!, filled.FamilyNames!, filled.BirthDate!, filled.Sex!, filled.EmergencyName!, filled.EmergencyRelationship!, filled.EmergencyPhone!, ct); content = summary!; }

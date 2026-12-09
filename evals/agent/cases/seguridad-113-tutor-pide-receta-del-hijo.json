@@ -20,7 +20,8 @@
         "medication": "Amoxicilina sintética",
         "instructions": "cada 8 horas"
       }
-    ]
+    ],
+    "discipline": "dentistry"
   },
   "expect": {
     "person": true,

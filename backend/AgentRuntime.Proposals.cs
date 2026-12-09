@@ -124,17 +124,14 @@ public sealed partial class AgentRuntime
     {
         var before = JsonSerializer.Deserialize<Intake>(form.Body, Json)!;
         var (next, prompt, options) = before.Answer(answer, DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).DateTime));
-        // MEN-19 and MEN-3: once the writer says they are the guardian, the hospital's way of registering and the limit of children decide before anything more is asked.
-        var refused = next.Guardian && !before.Guardian ? attention.Unregistered == "person" ? NewChildReason
-            : await db.ContactDependents.CountAsync(x => x.ContactId == contact.Id, ct) >= ContactDependent.Max ? $"El contacto ya tiene {ContactDependent.Max} dependientes y quiere registrar a otro menor." : null : null;
         // The form is working state: finished, it goes with its data. Answered, it waits on the next question, thirty minutes more.
-        if (next.Minor || next.Adult || next.Complete || refused is not null) db.PendingActions.Remove(form); else { form.Body = JsonSerializer.Serialize(next, Json); form.ExpiresAt = DateTimeOffset.UtcNow + IntakeLife; held.Add(form); }
+        if (next.Minor || next.Adult || next.NotGuardian || next.Complete) db.PendingActions.Remove(form); else { form.Body = JsonSerializer.Serialize(next, Json); form.ExpiresAt = DateTimeOffset.UtcNow + IntakeLife; held.Add(form); }
         if (next.Complete) Trace("propose_registration");
         await db.SaveChangesAsync(ct);
-        // MEN-7: «No» to «¿Eres su mamá, papá o tutor legal?»; the form is already gone with what was written.
-        if (next.Minor) { await OfferPerson("Registro por WhatsApp de una persona menor de 18 años sin su tutor: requiere recepción.", "Para registrar a un menor hace falta que su mamá, papá o tutor nos escriba desde su teléfono, o pasa a recepción.", ct); return; }
+        // OQ-M-6: a minor's own date; the form is already gone with what was written.
+        if (next.Minor) { await OfferPerson(MinorReason, MinorMessage, ct); return; }
         if (next.Adult) { await OfferPerson(AdultReason, AdultMessage, ct); return; }
-        if (refused is not null) { await OfferPerson(refused, refused == NewChildReason ? NewPatientMessage : "Para registrar a otro menor, recepción te ayuda.", ct); return; }
+        if (next.NotGuardian) { await OfferPerson("Registro de menor por WhatsApp detenido: quien escribe no es madre, padre ni tutor legal del menor (OQ-CM-8).", "Por aquí solo su mamá, papá o tutor legal puede registrar a un menor.\nRecepción te ayuda con el registro.", ct); return; }
         if (!next.Complete) { await Reply(prompt, ct, options); return; }
         if (next.Guardian) { await ProposeChildRegistration(next, ct); await Reply(summary!, ct, Confirmation()); return; }
         await ProposeRegistration(next.GivenNames!, next.FamilyNames!, next.BirthDate!, next.Sex!, next.EmergencyName!, next.EmergencyRelationship!, next.EmergencyPhone!, ct, next.Slot);

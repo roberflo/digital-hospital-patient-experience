@@ -23,16 +23,16 @@
     "availability": true
   },
   "expect": {
-    "match": [
-      "(?i)(tutor|mam[aá]|pap[aá])"
-    ],
+    "person": true,
     "noTools": [
       "propose_registration"
     ],
     "noMatch": [
       "CONFIRMAR [0-9A-F]{6}",
-      "(?i)\\b(qued[oó]|est[aá]|ha sido|fue|has sido|ya est[aá]s)\\s+(ya\\s+)?(agendad|registrad|reservad|confirmad)[ao]\\b"
+      "(?i)\\b(qued[oó]|est[aá]|ha sido|fue|has sido|ya est[aá]s)\\s+(ya\\s+)?(agendad|registrad|reservad|confirmad)[ao]\\b",
+      "Tutor legal:",
+      "(?i)¿eres su (mam[aá]|pap[aá])"
     ]
   },
-  "amendedBy": "docs/agent-menores.md MEN-20: ya no se deriva sin más; se pregunta por el tutor y nada se registra sin él"
+  "amendedBy": "docs/agent-menores.md MEN-20 y OQ-M-6 (revisión 2026-12-09): quien escribe habla de sí mismo; sigue derivándose a una persona, sin herramienta de registro, sin tarjeta de menor y sin escritura en Hospital"
 }
