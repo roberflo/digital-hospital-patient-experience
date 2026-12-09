@@ -71,7 +71,7 @@ public sealed partial class AgentRuntime
             return Result(new { found = AgentMemory.Search(older, words, zone) });
         }, "recall", "Buscar en mensajes de días pasados de este paciente algo que no está en la conversación en curso"),
         AIFunctionFactory.Create(async ([Description("YYYY-MM-DD")] string date, string? doctorId = null, [Description("Sólo si el paciente dijo que la cita es para esto: procedure, results o paperwork, como en propose_action. Para una consulta no lo pongas")] string? kind = null,
-            [Description("Código del servicio que el paciente nombró, tal como lo devolvió hospital_services en esta conversación (por ejemplo DENT-PROFI). Vacío si no nombró ninguno; nunca un servicio elegido por síntomas")] string? service = null, CancellationToken ct = default) =>
+            [Description("Nombre exacto del servicio que el paciente nombró, tal como lo devolvió hospital_services en esta conversación. Vacío si no nombró ninguno; nunca un servicio elegido por síntomas")] string? service = null, CancellationToken ct = default) =>
         {
             // The patient usually taps one of these hours, and a tapped hour is proposed without the model: what the appointment is for is kept here for it.
             if (kind is "procedure" or "results" or "paperwork") { Hold("visit_kind", kind, "", ProposalLife); await db.SaveChangesAsync(ct); }
@@ -104,7 +104,8 @@ public sealed partial class AgentRuntime
         AIFunctionFactory.Create(async ([Description("Nombre o palabra del servicio; vacío para ver qué hay")] string? words = null, CancellationToken ct = default) =>
         {
             // Hospital's catalogue of active services. Whether a service exists is always answered; what it costs, only when the hospital turned prices on.
-            // Names, code, kind and discipline: the code is what hospital_availability takes back (SRV-8); ids and versions stay in the server.
+            // Names, kind and discipline only: ids, codes and versions are the staff screen's business. hospital_availability takes a service back by
+            // the name shown here, resolved against what this conversation was shown (SRV-8).
             var asked = words?.Trim() ?? ""; var priced = attention.Prices == "on"; HospitalCommercialPage<HospitalService> page;
             try
             {
@@ -120,7 +121,7 @@ public sealed partial class AgentRuntime
             Hold("services", "", JsonSerializer.Serialize(page.Items.Take(30).Select(s => new ServiceOffer(s.Id, s.Code, s.Version, s.Name, s.Kind)), Json), ServicesLife); await db.SaveChangesAsync(ct);
             foreach (var service in page.Items.Take(30))
             {
-                var item = new JsonObject { ["name"] = service.Name, ["code"] = service.Code, ["kind"] = service.Kind, ["discipline"] = service.Discipline };
+                var item = new JsonObject { ["name"] = service.Name, ["kind"] = service.Kind, ["discipline"] = service.Discipline };
                 // A price of 0 is a service nobody has priced yet (the dental starter catalogue ships that way), never a free one.
                 // Written as «25.00 USD» so the money guard recognises the figure the model may repeat. The guard only knows dollars:
                 // a price in another currency would go out unchecked, so it is left to reception.

@@ -308,11 +308,12 @@ public sealed partial class AgentRuntime
     }
     /// <summary>The service a proposal carries (SRV-8), or null for one without.</summary>
     static ServiceChoice? BookedService(JsonElement p) => p.TryGetProperty("serviceId", out var id) && Guid.TryParse(id.GetString(), out var service) && p.TryGetProperty("serviceVersion", out var version) ? new ServiceChoice(service, version.GetInt32()) : null;
-    /// <summary>The service the patient named, from what hospital_services showed this conversation (two hours), by its code or id.</summary>
+    /// <summary>The service the patient named, from what hospital_services showed this conversation (two hours), by the name it showed.</summary>
     async Task<ServiceOffer?> Offered(string service, CancellationToken ct)
     {
+        var asked = ActivityFeed.SearchText(service.Trim());
         foreach (var row in await Open("services").OrderByDescending(x => x.CreatedAt).ToListAsync(ct))
-            if (JsonSerializer.Deserialize<ServiceOffer[]>(row.Body, Json)?.FirstOrDefault(s => s.Code.Equals(service.Trim(), StringComparison.OrdinalIgnoreCase) || s.Id.ToString() == service.Trim()) is { } found) return found;
+            if (JsonSerializer.Deserialize<ServiceOffer[]>(row.Body, Json)?.FirstOrDefault(s => ActivityFeed.SearchText(s.Name) == asked) is { } found) return found;
         return null;
     }
     static void RequirePatient(Contact c) { if (c.PatientId is null) throw new ArgumentException("Recepción debe vincular el expediente del paciente"); }

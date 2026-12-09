@@ -62,7 +62,7 @@ public sealed class AgentServiceBookingTests : IAsyncLifetime
     public async Task Named_service_reaches_the_tool_the_card_and_the_booking()
     {
         await h.Say("patient", "Quiero sacar cita para una limpieza dental la otra semana");
-        await Ask("DENT-PROFI");
+        await Ask("Profilaxis (limpieza dental)");
 
         Assert.Equal(["", "60"], reads.Select(q => Param(q, "durationMinutes"))); // read once more at the suggested duration
         Assert.All(reads, q => Assert.Equal((Profi.ToString("D"), "5"), (Param(q, "serviceId"), Param(q, "serviceVersion"))));
@@ -90,7 +90,7 @@ public sealed class AgentServiceBookingTests : IAsyncLifetime
         grid = [Slot(Nine, offered: false, reason: "resource-reserved"), Slot(Nine.AddMinutes(30)), Slot(Nine.AddMinutes(60)), Slot(Nine.AddMinutes(90))];
         await h.Say("patient", "Quiero una limpieza dental");
 
-        await Ask("DENT-PROFI");
+        await Ask("Profilaxis (limpieza dental)");
 
         var local = TimeZoneInfo.ConvertTime(Nine, TimeZoneInfo.FindSystemTimeZoneById("America/El_Salvador"));
         Assert.DoesNotContain(Taps(), t => t.Id.StartsWith($"CITA {local:yyyy-MM-ddTHH:mm}"));
@@ -100,8 +100,9 @@ public sealed class AgentServiceBookingTests : IAsyncLifetime
 
     // ---------------- SRV-8 (tampering), SRV-9 ----------------
     [Theory]
-    [InlineData("DENT-ORTO-INI")]                         // never shown to this conversation
-    [InlineData("00000000-0000-0000-0000-000000000001")]  // an id written by someone
+    [InlineData("Ortodoncia: colocación de aparatos")]   // never shown to this conversation
+    [InlineData("DENT-PROFI")]                           // a code: the model is never shown one, and a patient's word is not a service
+    [InlineData("00000000-0000-0000-0000-000000000001")] // an id written by someone
     public async Task A_service_this_conversation_was_not_shown_reads_nothing(string service)
     {
         await h.Say("patient", "Quiero ortodoncia, colocación de aparatos");
@@ -113,11 +114,11 @@ public sealed class AgentServiceBookingTests : IAsyncLifetime
     public async Task Symptoms_never_book_a_treatment_but_may_book_the_assessment()
     {
         await h.Say("patient", "Desde ayer me duele mucho una muela, ¿me pueden atender?");
-        await Ask("DENT-PROFI");
+        await Ask("Profilaxis (limpieza dental)");
         Assert.DoesNotContain(reads, q => q.Contains("serviceId"));
 
         await h.Say("patient", "Desde ayer me duele mucho una muela, ¿me pueden atender?");
-        await Ask("DENT-CONS");
+        await Ask("Consulta y valoración dental");
         Assert.Contains(reads, q => Param(q, "serviceId") == Cons.ToString("D"));
     }
 
@@ -129,7 +130,7 @@ public sealed class AgentServiceBookingTests : IAsyncLifetime
     public async Task Service_refusals_by_code(string code, string said)
     {
         await h.Say("patient", "Quiero una limpieza dental");
-        await Ask("DENT-PROFI");
+        await Ask("Profilaxis (limpieza dental)");
         await h.Say("patient", Taps().First(t => t.Id.StartsWith("CITA ")).Id); await Turn(NoModel);
         var proposal = Assert.Single(await h.Pending("proposal"));
         refuse = r => r.RequestUri!.AbsolutePath == "/v1/agenda/resource-bookings" ? new HttpResponseMessage(HttpStatusCode.Conflict) { Content = new StringContent(JsonSerializer.Serialize(new { title = "x", status = 409, code }), Encoding.UTF8, "application/problem+json") } : null;
