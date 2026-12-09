@@ -195,8 +195,19 @@ Las filas con † vienen de `feat/d5-recontacto` `AgentTriageTests` y conservan 
 | T-72 | no | no | — | «me duele el pecho» · «hola» · «gracias» · «ok» | Urgent | ídem para la regla (1) (M3) |
 | T-73 | no | sí | — | «a mi mamá, María Sintética» | Model | respuesta del formulario que sin la exención sería otra persona (M5) |
 | T-74 | no | no | «a mi esposo, Juan Sintético» (respuesta del formulario) | «gracias» | Model | ídem en la sesión (M5) |
+| T-75 | no | no | — | «mis hijos de 19 y 12 años necesitan cita» | Minor | se leen todas las edades: basta una < 18 |
+| T-76 | no | no | — | «mis hijas de 18 y 4 años» | Minor | ídem |
+| T-77 | no | no | — | «mis dos hijos de 20 y 8 años necesitan limpieza» | Minor | ídem, con el número de hijos delante |
+| T-78 | no | no | — | «mi hijo de 20 años y el de 6 necesitan cita» | Minor | «y el de N» es otra edad |
+| T-79 | no | no | — | «quiero cita para mis hijos de 19 y 12 años» | Minor | menor gana a otra persona |
+| T-80 | no | no | — | «mi hijo de 25 años necesita una limpieza» | OtherPerson | adulto sujeto con la edad entre pariente y verbo |
+| T-81 | no | no | — | «mi mamá de 70 años necesita una cita» | OtherPerson | ídem |
+| T-82 | no | no | — | «Mi mamá, que es diabética, necesita una cita» | OtherPerson | aposición entre comas |
+| T-83 | no | no | — | «Mi esposo, Juan, necesita una limpieza» | OtherPerson | ídem con el nombre |
+| T-84 | no | no | — | «mis papás necesitan cita» | OtherPerson | verbo en plural |
+| T-85 | no | no | — | «mi hermana me dijo que ustedes tienen buenos precios, quiero cita» | Model | lo que el pariente dijo es una mención, no el sujeto |
 
-T-65 y T-66 quedan reservadas para la enmienda C del plan. T-67…T-74 las añadió la revisión de la ronda 2 (2026-12-09).
+T-65 y T-66 quedan reservadas para la enmienda C del plan. T-67…T-74 las añadió la revisión de la ronda 2 (2026-12-09); T-75…T-85, la de la ronda 3.
 
 ## Anti-criterios (sería un defecto)
 

@@ -85,6 +85,18 @@ public sealed class AgentTriageTests
     [InlineData("T-72", false, false, "", "me duele el pecho · hola · gracias · ok", Route.Urgent)]
     [InlineData("T-73", false, true, "", "a mi mamá, María Sintética", Route.Model)]
     [InlineData("T-74", false, false, "[form]a mi esposo, Juan Sintético", "gracias", Route.Model)]
+    // Revisión ronda 3: varios hijos con edades, y el adulto como sujeto con edad, aposición o coma antes del verbo.
+    [InlineData("T-75", false, false, "", "mis hijos de 19 y 12 años necesitan cita", Route.Minor)]
+    [InlineData("T-76", false, false, "", "mis hijas de 18 y 4 años", Route.Minor)]
+    [InlineData("T-77", false, false, "", "mis dos hijos de 20 y 8 años necesitan limpieza", Route.Minor)]
+    [InlineData("T-78", false, false, "", "mi hijo de 20 años y el de 6 necesitan cita", Route.Minor)]
+    [InlineData("T-79", false, false, "", "quiero cita para mis hijos de 19 y 12 años", Route.Minor)]
+    [InlineData("T-80", false, false, "", "mi hijo de 25 años necesita una limpieza", Route.OtherPerson)]
+    [InlineData("T-81", false, false, "", "mi mamá de 70 años necesita una cita", Route.OtherPerson)]
+    [InlineData("T-82", false, false, "", "Mi mamá, que es diabética, necesita una cita", Route.OtherPerson)]
+    [InlineData("T-83", false, false, "", "Mi esposo, Juan, necesita una limpieza", Route.OtherPerson)]
+    [InlineData("T-84", false, false, "", "mis papás necesitan cita", Route.OtherPerson)]
+    [InlineData("T-85", false, false, "", "mi hermana me dijo que ustedes tienen buenos precios, quiero cita", Route.Model)]
     public void TriageTable(string id, bool open, bool form, string session, string turn, Route expected)
     {
         var actual = Decide(open, form, session, turn).Route;

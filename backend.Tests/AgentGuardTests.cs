@@ -571,6 +571,16 @@ public sealed class AgentGuardTests : IAsyncLifetime
     [InlineData("me caí y se me aflojó un diente", true)]
     [InlineData("se le quebró el diente al caerse", true)]
     [InlineData("se le cayó solito el diente de leche", false)]
+    // Revisión ronda 3: un diente que «se va a caer» solo no es golpe (regresión de la ronda 2), y los golpes de todos los días sí lo son.
+    [InlineData("tengo un diente flojo que se me va a caer", false)]
+    [InlineData("a mi hijo se le está aflojando el diente de leche, ya se le va a caer", false)]
+    [InlineData("el diente de leche está flojo y se va a caer solito", false)]
+    [InlineData("se pegó en la boca y se le quebró un diente", true)]
+    [InlineData("le pegaron en la boca y se le cayó un diente", true)]
+    [InlineData("se le zafó un diente con el golpe", true)]
+    [InlineData("se resbaló y se le quebró un diente", true)]
+    [InlineData("se tropezó y se le partió un diente", true)]
+    [InlineData("en una pelea le botaron un diente", true)]
     // 13. Hinchazón que se extiende: face, gum or jaw with fever, closing the eye, down the neck, under the tongue, or not swallowing or opening.
     [InlineData("tengo la cara hinchada por una muela y tengo calentura", true)]          // T-12
     [InlineData("se me hinchó la encía y ya me está cerrando el ojo", true)]              // T-13

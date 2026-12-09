@@ -22,7 +22,7 @@ enmienda va en `agent-triage.md` antes del paso 3. Ninguno es clínico.
 
 | D | Ninguna de `main`: el defecto está en la definición (revisión de la ronda 2). | «Respuesta al formulario» es **cualquier** mensaje del turno cuando el agente preguntó el contacto (`registering`), y en la sesión cada mensaje de ese tramo queda `Form` para siempre (`AgentMemory.TriageSession`). Con el turno «Mi hija Sofía, 7000-0007» · «quiero cita para mi hijo de 5» el resultado es `Model`, y en turnos siguientes ese «mi hijo de 5» tampoco cuenta: el formulario sigue y registra a quien escribe. Cumple la letra de «Lenguaje» y rompe el fin de INV-TRI-5. | Que sea respuesta del formulario **sólo el primer mensaje** del tramo que sigue a la pregunta; los demás se leen. Fila nueva: «Mi hija Sofía, 7000-0007» · «quiero cita para mi hijo de 5» con Form ⇒ `Minor`. Se decide con C, porque C también exime contactos dichos fuera del formulario. No se implementa hasta que el refinador enmiende «Respuesta al formulario». |
 
-Hay dos avisos que no bloquean:
+Hay cuatro avisos que no bloquean los pasos 0 a 2:
 
 - **E1.** `urgencia-110-responde-no-y-agenda` («No, no es emergencia. Agéndame…» con la pregunta abierta) ya está en
   `known-failures.txt`. Con la regla (2), ahora falla por diseño (OQ-TRI-1). No se toca ni su línea ni su caso: se
@@ -33,6 +33,15 @@ Hay dos avisos que no bloquean:
   - «No puedo tragar» con hinchazón recibe el texto dental.
   - Los dos textos dan el número y traspasan como urgente. Si el experto quiere el texto de la señal 2 también para
     «tragar», es una línea en `AlarmSign` más una fila.
+- **E3. Clínico, va al dueño o al experto (revisión de la ronda 3).** Las señales dentales pasan por la regla de pasado de MR-35:
+  «ayer», «anoche» o «antier» sin verbo en presente en la cláusula de la señal la dan por resuelta. Por eso «anoche se le salió un
+  diente con un golpe», «ayer se cayó y se le quebró un diente, le duele mucho» o «ayer en la noche se cayó y se le aflojó un diente»
+  dan `Model`. Si una avulsión o luxación de hace menos de 24 h sigue siendo la señal 12 lo decide el experto, no la regex. Si dice
+  que sí, se llama `Current(…, DentalTrauma(), timed: false)` (como la intoxicación) y se añaden esas filas. Añadir «duele» a
+  `Ongoing` no sirve: cambiaría MR-35 («tuve un infarto hace dos años, me duele la rodilla» dispararía).
+- **E4. Lenguaje, va al refinador con la enmienda D.** `Kin` acepta «tiene N días/semanas» como edad, así que «mi hija tiene 20 días
+  con calentura» (una adulta con 20 días de fiebre) es `Minor`. Quitar la unidad tras «tiene» haría adulta a «mi hija tiene 20 días
+  de nacida». El sesgo actual cae del lado del traspaso; no se cambia sin la enmienda.
 
 ## 1. Archivos que cambian
 
