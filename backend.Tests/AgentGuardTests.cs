@@ -179,6 +179,15 @@ public sealed class AgentGuardTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData("treatment", "Profilaxis (limpieza dental)", "Desde ayer me duele mucho una muela", false)]
+    [InlineData("treatment", "Endodoncia", "me duele una muela, creo que es el nervio", false)]
+    [InlineData("treatment", "Profilaxis (limpieza dental)", "tengo dolor dental", false)] // «dental» alone does not name it
+    [InlineData("consultation", "Consulta y valoración dental", "Desde ayer me duele mucho una muela", true)]
+    [InlineData("treatment", "Profilaxis (limpieza dental)", "Quiero una limpieza dental", true)]
+    [InlineData("treatment", "Ortodoncia: control de brackets", "necesito el control de mis brackets", true)]
+    public void Symptoms_allow_only_consultation_service(string kind, string name, string patient, bool allowed) => Assert.Equal(allowed, AgentGuard.AllowsService(kind, name, patient));
+
+    [Theory]
     [InlineData(2, false, 0, false)]   // a free slot within 8 hours: nothing to ask
     [InlineData(30, false, 0, true)]   // first free slot tomorrow: ask
     [InlineData(null, false, 0, true)] // nothing published: ask
@@ -1103,7 +1112,10 @@ public sealed class AgentHarness(Guid? tenant = null, string phone = "5037000000
     /// <summary>The <c>interactive</c> object of every message sent with buttons or a list.</summary>
     public readonly List<JsonElement> Interactive = [];
     DbContextOptions<CrmDb> options = null!; readonly IDataProtectionProvider protection = new EphemeralDataProtectionProvider();
-    readonly Dictionary<string, string?> settings = new() { ["SEND_ENABLED"] = "true", ["NVIDIA_API_KEY"] = "synthetic", ["AI_MODEL"] = "synthetic", ["KAPSO_API_KEY"] = "synthetic" };
+    // AGENT_DISCLOSURE: off for the tests written before RCT-18, so their texts stay as written; AgentDisclosureTests and the evals switch it on.
+    readonly Dictionary<string, string?> settings = new() { ["SEND_ENABLED"] = "true", ["NVIDIA_API_KEY"] = "synthetic", ["AI_MODEL"] = "synthetic", ["KAPSO_API_KEY"] = "synthetic", ["AGENT_DISCLOSURE"] = "off" };
+    /// <summary>RCT-18 on, as in production.</summary>
+    public AgentHarness Disclosing() { settings["AGENT_DISCLOSURE"] = null; return this; }
 
     public async Task Start(string guide = "", string message = "Consulta sintética")
     {
@@ -1144,6 +1156,25 @@ public sealed class AgentHarness(Guid? tenant = null, string phone = "5037000000
     public async Task<Conversation> Fresh() { await using var other = new CrmDb(options, Scope, protection); return await other.Conversations.AsNoTracking().SingleAsync(x => x.Id == Conversation.Id); }
 
     /// <summary>The Hospital client this tenant's runtime gets, for what the team does through the endpoints.</summary>
+    /// <summary>A patient's text through the real, signed Kapso webhook (RCT-6, AVC-11).</summary>
+    public async Task Webhook(string text)
+    {
+        const string hashKey = "synthetic-phone-hash-key", secret = "synthetic-webhook-secret";
+        Contact.PhoneHash = Rules.PhoneHash(Contact.Phone, hashKey); await Db.SaveChangesAsync();
+        var channel = await Db.Channels.AsNoTracking().SingleAsync(c => c.Id == Conversation.ChannelId);
+        var id = "wamid.synthetic-" + Guid.NewGuid().ToString("N");
+        var body = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            phone_number_id = channel.PhoneNumberId,
+            conversation = new { id = "conv-synthetic", phone_number = Contact.Phone, contact_name = "Paciente Sintético" },
+            message = new { id, from = Contact.Phone, timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture), type = "text", text = new { body = text }, kapso = new { direction = "inbound", status = "received", origin = "cloud_api", has_media = false, content = text } },
+        });
+        var ctx = new Microsoft.AspNetCore.Http.DefaultHttpContext(); ctx.Request.Body = new MemoryStream(body); ctx.Request.ContentLength = body.Length;
+        ctx.Request.Headers["X-Webhook-Signature"] = Convert.ToHexString(System.Security.Cryptography.HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), body)).ToLowerInvariant();
+        ctx.Request.Headers["X-Webhook-Event"] = "whatsapp.message.received"; ctx.Request.Headers["X-Idempotency-Key"] = id;
+        await using var webhook = NewContext();
+        await WhatsAppEndpoints.Receive(ctx, webhook, Scope, Config(new() { ["KAPSO_WEBHOOK_SECRET"] = secret, ["PHONE_HASH_KEY"] = hashKey }), Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
+    }
     public HospitalClient Client(HttpMessageHandler hospital) => new(new HttpClient(hospital), Config());
     /// <summary>A second context over the same database and keys, as another request would have.</summary>
     public CrmDb NewContext() => new(options, Scope, protection);

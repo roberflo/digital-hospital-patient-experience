@@ -22,9 +22,9 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
     Guid activeJobId;
     // State of the turn in progress; the runtime is resolved once per job.
     Conversation conv = null!; Contact contact = null!; Channel channel = null!; Job job = null!; long revision;
-    TimeZoneInfo zone = TimeZoneInfo.Utc; readonly StringBuilder grounding = new(); string? proposal, summary, second; bool withHour; int calls; readonly List<Choice> slots = []; List<(HospitalProfessional Doctor, HospitalSlot Slot, DateTimeOffset Local)> dayFree = []; Guid? readDoctor; List<Message> session = []; readonly Dictionary<Guid, string> doctors = []; bool askEmergency, symptoms, emergencyAsked, emergencyLine,foreignId, refill, startIntake, forOther; DateOnly? firstDay; string? offer; string?[] known = []; bool stopped, delivered, noted; ExceptionDispatchInfo? fault; Guid? unverified; string heard = ""; Attention attention = Attention.Recommended;
+    TimeZoneInfo zone = TimeZoneInfo.Utc; readonly StringBuilder grounding = new(); string? proposal, summary, second; bool withHour; int calls; readonly List<Choice> slots = []; List<(HospitalProfessional Doctor, HospitalSlot Slot, DateTimeOffset Local)> dayFree = []; Guid? readDoctor; List<Message> session = []; readonly Dictionary<Guid, string> doctors = []; bool askEmergency, symptoms, emergencyAsked, emergencyLine,foreignId, refill, startIntake, forOther, aboutChild; DateOnly? firstDay; string? offer; string?[] known = []; bool stopped, delivered, noted; ExceptionDispatchInfo? fault; Guid? unverified; string heard = ""; Attention attention = Attention.Recommended;
     // What the agent waits on lives in PendingActions, each matched to the message that asked (MR-40). Held this turn, stamped when that message goes out.
-    static readonly TimeSpan ProposalLife = TimeSpan.FromMinutes(15), IntakeLife = TimeSpan.FromMinutes(30), QuestionLife = TimeSpan.FromHours(24);
+    static readonly TimeSpan ProposalLife = TimeSpan.FromMinutes(15), IntakeLife = TimeSpan.FromMinutes(30), QuestionLife = TimeSpan.FromHours(24), ServicesLife = TimeSpan.FromHours(2);
     readonly List<PendingAction> held = [];
     // The hour the tapped reminder was about: a tap of an old reminder never acts on an appointment that has moved since.
     DateTimeOffset? reminded;
@@ -81,14 +81,14 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
         // The patient chose a person: with the button, or by saying yes to the offer just made. The team gets the reason the agent offered it for.
         var legacy = prompt is null ? null : await LegacyQuestion(history[^2], ct);
         var offered = await Open("question").Where(x => x.Code == "person").OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync(ct);
-        if (latest.Body.Trim() is "PERSONA" || (AgentGuard.Affirms(latest.Body) && ((prompt is not null && offered?.PromptMessageId == prompt) || legacy == "person")))
+        if (System.Text.RegularExpressions.Regex.IsMatch(latest.Body, @"^\W*persona\W*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase) || (AgentGuard.Affirms(latest.Body) && ((prompt is not null && offered?.PromptMessageId == prompt) || legacy == "person")))
         {
             var why = offered?.Body is { Length: > 0 } given ? given : legacy == "person" ? await db.Activities.Where(x => x.ConversationId == conv.Id && x.Kind == "handoff_offer" && x.CreatedAt > DateTimeOffset.UtcNow.AddHours(-24)).OrderByDescending(x => x.CreatedAt).Select(x => x.Body).FirstOrDefaultAsync(ct) : null;
             if (offered is not null) await Consume(offered, ct);
             await Handoff(conv, why ?? "El paciente pidió hablar con una persona.", ct, offerDoctor: true); return;
         }
         if (latest.Body.Trim() is "MENU") { await conversations.Send(conv.Id, "Claro, aquí sigo.\n¿En qué te ayudo?", "agent", "agent:" + job.Id, ct: ct, choices: MenuNow); return; }
-        refill = AgentGuard.AsksNewPrescription(latest.Body); forOther = AgentGuard.ForSomeoneElse(latest.Body);
+        refill = AgentGuard.AsksNewPrescription(latest.Body); forOther = AgentGuard.ForSomeoneElse(latest.Body); aboutChild = AgentGuard.ForAChild(latest.Body); // MEN-17: read by the prescription tools only
         // An identifier dictated in the chat never selects whose data is read: the tools stay closed for this turn.
         foreignId = System.Text.RegularExpressions.Regex.IsMatch(latest.Body, @"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b");
         // What the agent asks follows what the hospital has set up. With no emergency number there is nothing to send the patient to:
@@ -102,7 +102,7 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
         { if (answered is not null) await Consume(answered, ct); await Handoff(conv, "El paciente indica que es una emergencia.", ct, urgent: true); return; }
         if (ReminderRules.ConsentCommand(latest.Body) is {} consent)
         {
-            await conversations.Send(conv.Id, consent=="on" ? "Registré tu autorización de recordatorios. Cuando tu expediente esté vinculado y el servicio activo, recibirás avisos a las 9:00 del día anterior y una hora antes. Puedes escribir BAJA para desactivarlos." : "Desactivé tus recordatorios de citas por WhatsApp.", "agent", "consent:"+job.Id, ct:ct);return;
+            await conversations.Send(conv.Id, consent=="on" ? "Registré tu autorización de recordatorios. Cuando tu expediente esté vinculado y el servicio activo, recibirás avisos a las 9:00 del día anterior y una hora antes. Puedes escribir BAJA para desactivarlos." : "Desactivé tus recordatorios y avisos de citas por WhatsApp. Ya no te escribiremos primero; tú puedes escribirnos cuando quieras.", "agent", "consent:"+job.Id, ct:ct);return;
         }
         if (latest.Body.Trim().StartsWith("CONFIRMAR ", StringComparison.OrdinalIgnoreCase))
         {

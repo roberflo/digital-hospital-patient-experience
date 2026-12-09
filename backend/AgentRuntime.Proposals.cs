@@ -141,7 +141,7 @@ public sealed partial class AgentRuntime
         // The card names the appointment and the doctor. An existing appointment is looked up so a cancellation says which one it is;
         // if Hospital cannot say, the proposal still goes out without those lines.
         var who = await DoctorName(payload["doctorId"]?.GetValue<string>(), Future(startsAt), ct);
-        var passed = false;
+        var passed = false; Guid? bookedService = null;
         if (Guid.TryParse(appointmentId, out var existing))
             try
             {
@@ -151,6 +151,7 @@ public sealed partial class AgentRuntime
                 foreach (var row in range.GetProperty("rows").EnumerateArray().Where(row => row.GetProperty("appointmentId").GetGuid() == existing))
                 {
                     who ??= row.GetProperty("clinicianName").GetString();
+                    if (row.TryGetProperty("service", out var service) && service.ValueKind == JsonValueKind.Object && service.TryGetProperty("serviceId", out var sid) && sid.TryGetGuid(out var booked)) bookedService = booked;
                     if (action == "cancel") summary = $"*Cancelar cita:* {When(row.GetProperty("scheduledStart").GetDateTimeOffset())}";
                 }
             }
@@ -160,8 +161,18 @@ public sealed partial class AgentRuntime
         if (who is not null) payload["doctorName"] = who;
         // Kept only for a new appointment: moving one does not change what it is for. The card says it when it is not an ordinary visit.
         if (action == "create" && kind is not null) payload["kind"] = kind;
+        // SRV-8: the service this conversation's last read of hours was for, when the proposal is for its duration (INV-SRV-3).
+        // SRV-7: a move keeps the service of the hours it was read with, so the hour is checked again for it before the move.
+        var heldService = action is "create" or "reschedule" ? await Open("service").OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync(ct) : null;
+        if (heldService is not null && JsonSerializer.Deserialize<HeldService>(heldService.Body, Json) is { } carried && (carried.Minutes ?? durationMinutes) == durationMinutes
+            && (action == "create" || carried.Id == bookedService))
+        {
+            payload["serviceId"] = carried.Id.ToString(); payload["serviceVersion"] = carried.Version; payload["serviceName"] = carried.Name;
+            if (carried.ConfigurationVersion is { } configuration) payload["configurationVersion"] = configuration;
+        }
         var purpose = action != "create" ? null : kind switch { "procedure" => "Procedimiento", "results" => "Entrega de resultados", "paperwork" => "Trámite", _ => null };
-        summary = (summary ?? "Cancelar tu cita") + (who is null ? "" : $"\n*Con:* {who}") + (purpose is null ? "" : $"\n*Motivo:* {purpose}") + "\n\n" + (action switch { "cancel" => "¿La cancelo?", "reschedule" => "¿La cambio?", _ => "¿La confirmo?" });
+        summary = (summary ?? "Cancelar tu cita") + (who is null ? "" : $"\n*Con:* {who}") + (purpose is null ? "" : $"\n*Motivo:* {purpose}")
+            + (payload["serviceName"] is { } serviceName ? $"\n*Servicio:* {serviceName} · {durationMinutes} min" : "") + "\n\n" + (action switch { "cancel" => "¿La cancelo?", "reschedule" => "¿La cambio?", _ => "¿La confirmo?" });
         db.PendingActions.RemoveRange(await Cards(ct)); // one card at a time: the one before stops existing
         Hold("proposal", code, payload.ToJsonString(), ProposalLife); await db.SaveChangesAsync(ct);
         proposal = code; second = action == "cancel" ? "No cancelar" : "Otro horario"; return Result(new { confirmationRequired = true, instruction = "El sistema ya envía al paciente la propuesta con su botón. No escribas nada más.", details = payload });
@@ -212,7 +223,8 @@ public sealed partial class AgentRuntime
                 timeZone=await db.Tenants.Where(x=>x.Id==scope.Id).Select(x=>x.TimeZone).SingleAsync(ct);
                 // 1. The hour is checked first and it is only a read: if this fails, nothing has been written. An hour already past counts as taken
                 // (asking Hospital about it would throw), also for someone with a record.
-                free = start > DateTimeOffset.UtcNow && await hospital.IsSlotAvailableAsync(scope.Id,doctor,start,duration,timeZone,ct);
+                // SRV-8: with a service, the hour is checked for it again (its resources, its whole duration) before anything is written.
+                free = start > DateTimeOffset.UtcNow && await hospital.IsSlotAvailableAsync(scope.Id,doctor,start,duration,timeZone,ct,BookedService(p));
             }
             if (registered)
             {
@@ -237,10 +249,22 @@ public sealed partial class AgentRuntime
             if (action == "cancel") await hospital.CancelAppointmentAsync(scope.Id, contact.PatientId!.Value, contact.Phone, p.GetProperty("appointmentId").GetGuid(), ct);
             else
             {
-                if (action == "reschedule") await hospital.RescheduleAppointmentAsync(scope.Id, contact.PatientId!.Value, contact.Phone, p.GetProperty("appointmentId").GetGuid(), doctor, start, duration, ct);
+                if (action == "reschedule")
+                {
+                    var moved = p.GetProperty("appointmentId").GetGuid();
+                    await AppointmentNotices.RescheduleFromRecepcion(db, scope, moved, start, () => hospital.RescheduleAppointmentAsync(scope.Id, contact.PatientId!.Value, contact.Phone, moved, doctor, start, duration, ct), ct); // INV-AVC-3
+                }
                 else
                 {
-                    var created = await hospital.CreateAppointmentAsync(scope.Id, contact.Phone, new HospitalAppointmentCreate(contact.PatientId!.Value, doctor, start, duration, visit!), idempotency, ct);
+                    var service = BookedService(p);
+                    HospitalAppointmentCreated created;
+                    try { created = await hospital.CreateAppointmentAsync(scope.Id, contact.Phone, new HospitalAppointmentCreate(contact.PatientId!.Value, doctor, start, duration, visit!, service?.ServiceId, service?.ServiceVersion, p.TryGetProperty("configurationVersion", out var configuration) ? configuration.GetInt32() : null), idempotency, ct); }
+                    // SRV-6: Hospital refused the service's booking and applied nothing: never retried; a new list for the same service, or a person.
+                    catch (HospitalIntegrationException refused) when (service is not null && HospitalClient.ServiceRefusals.Contains(refused.Code))
+                    {
+                        if (refused.Code is "scheduling.service_inactive" or "scheduling.specialty_unavailable" or "scheduling.service_not_found") { await OfferPerson("Hospital no aceptó la cita con el servicio: " + refused.Code + ".", "Ese servicio no se puede agendar por aquí ahora.", ct); return; }
+                        await OfferSlots(true, null, ct, "Ese horario se acaba de ocupar.\n", new ServiceOffer(service.ServiceId, "", service.ServiceVersion, p.TryGetProperty("serviceName", out var named) ? named.GetString() ?? "" : "", "")); return;
+                    }
                     // Hospital's overlap probe counts cancelled appointments too, so a slot the agenda shows free can answer «overlaps».
                     // The agenda's own count decides: only another active appointment in the slot is a real overlap for a person to sort out.
                     // An answer with no appointment in it is not a booking: the team checks Hospital (MR-5).
@@ -285,6 +309,16 @@ public sealed partial class AgentRuntime
         db.Activities.Add(new Activity { TenantId = scope.Id, ConversationId = conv.Id, ContactId = contact.Id, Kind = "patient_registered", Actor = "Agente", ActorRole = "agent_ai", Body = $"Paciente registrado en Hospital por WhatsApp, con confirmación del paciente. Referencia Hospital: {patient}." }); await db.SaveChangesAsync(ct);
         return true;
     }
+    /// <summary>The service a proposal carries (SRV-8), or null for one without.</summary>
+    static ServiceChoice? BookedService(JsonElement p) => p.TryGetProperty("serviceId", out var id) && Guid.TryParse(id.GetString(), out var service) && p.TryGetProperty("serviceVersion", out var version) ? new ServiceChoice(service, version.GetInt32()) : null;
+    /// <summary>The service the patient named, from what hospital_services showed this conversation (two hours), by the name it showed.</summary>
+    async Task<ServiceOffer?> Offered(string service, CancellationToken ct)
+    {
+        var asked = ActivityFeed.SearchText(service.Trim());
+        foreach (var row in await Open("services").OrderByDescending(x => x.CreatedAt).ToListAsync(ct))
+            if (JsonSerializer.Deserialize<ServiceOffer[]>(row.Body, Json)?.FirstOrDefault(s => ActivityFeed.SearchText(s.Name) == asked) is { } found) return found;
+        return null;
+    }
     static void RequirePatient(Contact c) { if (c.PatientId is null) throw new ArgumentException("Recepción debe vincular el expediente del paciente"); }
     /// <param name="offerDoctor">The patient asked for a person or a doctor: the doctors the hospital lets patients write to are offered too.</param>
     async Task Handoff(Conversation conv, string reason, CancellationToken ct, bool urgent = false, bool offerDoctor = false)
@@ -321,3 +355,9 @@ public sealed partial class AgentRuntime
         return named.Count > 0 ? named : doctors.Take(3).ToList();
     }
 }
+/// <summary>A service of Hospital's catalogue as hospital_services showed it to this conversation (SRV-8).</summary>
+public sealed record ServiceOffer(Guid Id, string Code, int Version, string Name, string Kind);
+/// <summary>The service the last read of hours was for, with that read's versions and duration (INV-SRV-1, INV-SRV-3).</summary>
+public sealed record HeldService(Guid Id, int Version, int? ConfigurationVersion, int? Minutes, string Name);
+/// <summary>One of the patient's booked appointments; <paramref name="Booked"/> is its service (SRV-7), <paramref name="Minutes"/> its current duration.</summary>
+public sealed record PatientAppointment(Guid Id, DateTimeOffset Start, string Doctor, string? Service, ServiceOffer? Booked, int? Minutes);

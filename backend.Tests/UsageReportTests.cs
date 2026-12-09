@@ -82,6 +82,18 @@ public sealed class UsageReportTests : IAsyncLifetime
         foreach (var secret in new[] { "Paciente Secreto", "5037000", "cuerpo-secreto", "actividad-secreta" }) Assert.DoesNotContain(secret, wire, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>D5 RCT-16: a template a person sends from the inbox is a template, not a person's reply.</summary>
+    [Fact] public async Task InboxTemplatesCountAsTemplatesNotHumanReplies()
+    {
+        var a = await Clinic("rct"); var c = a.Conversations[0];
+        Message(c, "human", March, type: "template"); Message(c, "human", March); await db.SaveChangesAsync();
+        scope.Id = Guid.Empty;
+
+        var usage = (await UsageReport.Read("2026-03", Owner, db, scope, CancellationToken.None)).Tenants.Single(x => x.Id == a.Id).Usage;
+
+        Assert.Equal((1, 1), (usage.TemplatesSent, usage.HumanReplies));
+    }
+
     // ---- AC 7 ----
     [Fact] public async Task MonthBoundariesAreEachClinicsLocalMidnight()
     {

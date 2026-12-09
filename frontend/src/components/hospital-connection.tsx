@@ -1,6 +1,6 @@
 'use client';
 import { useId, useState } from 'react';
-import useSWR from 'swr';
+import useSWR, { mutate as mutateDependents } from 'swr';
 import { signIn } from 'next-auth/react';
 import {
   AlertCircle,
@@ -245,6 +245,61 @@ export function HospitalConnection({ platform = false }: { platform?: boolean })
 }
 
 type PatientHit = { patientId: string; displayName: string; recordNumber?: string };
+type Dependent = {
+  patientId: string;
+  firstName: string | null;
+  birthDate: string | null;
+  guardianRightsApply: boolean | null;
+  source: 'whatsapp' | 'staff';
+};
+/** MEN-6: the minors this contact acts for, as Hospital answers them now. */
+export function Dependents({ contact }: { contact: Contact }) {
+  const key = `/contacts/${contact.id}/dependents`;
+  const { data, error } = useSWR<Dependent[]>(key, fetcher);
+  if (error || !data || data.length === 0) return null;
+  return (
+    <section aria-label="Dependientes" className="flex flex-col gap-2">
+      <h3 className="text-sm font-medium">Dependientes</h3>
+      <ul className="flex flex-col gap-2">
+        {data.map((d) => (
+          <li
+            key={d.patientId}
+            className="flex flex-wrap items-center justify-between gap-2 text-sm"
+          >
+            <span>
+              {d.firstName ?? 'Sin datos de Hospital'}
+              {d.birthDate && ` · nació el ${d.birthDate.split('-').reverse().join('/')}`}{' '}
+              {d.guardianRightsApply === true && <Badge variant="secondary">Menor · tutor</Badge>}
+              {d.guardianRightsApply === false && (
+                <Badge variant="outline">Ya no se agenda desde este teléfono</Badge>
+              )}
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={async () => {
+                if (
+                  !window.confirm(
+                    `¿Desvincular a ${d.firstName ?? 'este dependiente'} de este contacto?`,
+                  )
+                )
+                  return;
+                try {
+                  await api(`${key}/${d.patientId}`, 'DELETE');
+                  await mutateDependents(key);
+                } catch (e) {
+                  toast.error((e as Error).message);
+                }
+              }}
+            >
+              Desvincular
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 export function PatientLink({
   contact,
   open,
@@ -292,16 +347,20 @@ export function PatientLink({
             el teléfono del expediente coincide con {whatsAppPhone(contact.phone)}.
           </DialogDescription>
         </DialogHeader>
-        {contact.patientId ? (
+        {contact.patientId && (
           <p className="text-sm">
             Este contacto ya está vinculado a su expediente. Sus citas y documentos autorizados se
             consultan desde la conversación.
           </p>
-        ) : !allowed ? (
-          <p className="text-sm">
-            Un recepcionista o administrador debe vincular el paciente antes de consultar su
-            información.
-          </p>
+        )}
+        {allowed && <Dependents contact={contact} />}
+        {!allowed ? (
+          !contact.patientId && (
+            <p className="text-sm">
+              Un recepcionista o administrador debe vincular el paciente antes de consultar su
+              información.
+            </p>
+          )
         ) : connection && !connection.configured ? (
           <p className="text-sm">
             Primero{' '}
@@ -430,6 +489,32 @@ export function PatientLink({
               </div>
             )}
             {selected && (
+              <Button
+                variant="outline"
+                className="h-auto min-h-9 whitespace-normal"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  setError('');
+                  try {
+                    await api(`/contacts/${contact.id}/dependents`, 'POST', {
+                      patientId: selected.patientId,
+                    });
+                    toast.success(`${selected.displayName} vinculado como dependiente`);
+                    await mutateDependents(`/contacts/${contact.id}/dependents`);
+                    reset();
+                    setTerm('');
+                  } catch (e) {
+                    setError((e as Error).message);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                Vincular como dependiente
+              </Button>
+            )}
+            {selected && !contact.patientId && (
               <Button
                 className="h-auto min-h-9 whitespace-normal"
                 disabled={busy}

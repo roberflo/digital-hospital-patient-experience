@@ -44,10 +44,12 @@ public static class UsageReport
             foreach (var a in await agent.Where(x => Actions.Contains(x.Kind)).GroupBy(x => new { x.TenantId, x.Kind }).Select(g => new { g.Key.TenantId, g.Key.Kind, Count = g.Count() }).ToListAsync(ct))
                 actions[(a.TenantId, a.Kind)] = a.Count;
         }
-        int Sent(Guid id, string sender) => messages.Where(x => x.Key.Item1 == id && x.Key.Item2 == sender).Sum(x => x.Value);
+        // RCT-16: a template is a template whoever sent it (the reminders' system or a person from the inbox), never a person's reply.
+        int Sent(Guid id, string sender) => messages.Where(x => x.Key.Item1 == id && x.Key.Item2 == sender && (sender != "human" || x.Key.Item3 != "template")).Sum(x => x.Value);
+        int Templates(Guid id) => messages.Where(x => x.Key.Item1 == id && (x.Key.Item2 is "system" or "human") && x.Key.Item3 == "template").Sum(x => x.Value);
         var rows = tenants.Select(t => new ClinicUsage(t.Id, t.Name, new UsageCounts(
             channels.GetValueOrDefault(t.Id)?.Connected ?? 0, channels.GetValueOrDefault(t.Id)?.Enabled ?? 0,
-            Sent(t.Id, "patient"), Sent(t.Id, "agent"), Sent(t.Id, "human"), messages.GetValueOrDefault((t.Id, "system", "template")),
+            Sent(t.Id, "patient"), Sent(t.Id, "agent"), Sent(t.Id, "human"), Templates(t.Id),
             conversations.GetValueOrDefault(t.Id), actions.GetValueOrDefault((t.Id, "appointment")), actions.GetValueOrDefault((t.Id, "patient_registered")), actions.GetValueOrDefault((t.Id, "prescription_delivered")),
             ai.GetValueOrDefault(t.Id)?.Calls ?? 0, ai.GetValueOrDefault(t.Id)?.Input ?? 0, ai.GetValueOrDefault(t.Id)?.Output ?? 0, ai.GetValueOrDefault(t.Id)?.Cached ?? 0))).ToList();
         var all = rows.Select(x => x.Usage).ToList();

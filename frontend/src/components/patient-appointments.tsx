@@ -17,6 +17,8 @@ type Appointment = {
   scheduledStart: string;
   durationMinutes: number;
   status: string;
+  /** SRV-11: the service Hospital booked it with; its resources (the chair) are not shown here. */
+  service?: { serviceId: string; serviceVersion: number; name: string } | null;
 };
 export function PatientAppointments({ contact, me }: { contact: Contact; me: Me }) {
   const [expanded, setExpanded] = useState(false);
@@ -97,6 +99,7 @@ export function PatientAppointments({ contact, me }: { contact: Contact; me: Me 
                         timeStyle: 'short',
                       })}{' '}
                       · {a.durationMinutes} min
+                      {a.service ? ` · ${a.service.name}` : ''}
                     </p>
                     {(a.status === 'booked' || a.status === 'not-recorded') && (
                       <Button
@@ -150,6 +153,15 @@ export function PatientAppointments({ contact, me }: { contact: Contact; me: Me 
             booking.modify && {
               appointmentId: booking.modify.appointmentId,
               patientId: contact.patientId,
+              // SRV-7: moved over its service's hours, at its own duration.
+              service: booking.modify.service
+                ? {
+                    id: booking.modify.service.serviceId,
+                    version: booking.modify.service.serviceVersion,
+                    name: booking.modify.service.name,
+                  }
+                : null,
+              durationMinutes: booking.modify.service ? booking.modify.durationMinutes : undefined,
             }
           }
           request={appointment}

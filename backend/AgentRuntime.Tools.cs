@@ -16,6 +16,8 @@ public sealed partial class AgentRuntime
     {
         if (++calls > AgentGuard.ToolBudget || !await Active(conv.Id, revision, ct)) { stopped = calls <= AgentGuard.ToolBudget; context.Terminate = true; return Result(new { error = "Atención automática pausada" }); }
         if (refill && context.Function.Name is "send_latest_prescription" or "send_prescription") return Result(new { error = "Piden una receta nueva o un resurtido: no entregues la anterior. Explica que una receta nueva la decide el doctor y usa handoff." });
+        // MEN-17, INV-M2: nothing clinical of a child leaves through WhatsApp, whichever record the tool would read.
+        if (context.Function.Name is "send_latest_prescription" or "send_prescription" or "my_prescriptions" or "get_prescription" && (aboutChild || await NamesADependent(ct))) return Result(new { error = "Piden algo clínico de un hijo o hija: no se envía por WhatsApp. Di «Eso no lo puedo enviar por aquí; recepción o el doctor te lo dan en la clínica.» y usa handoff sin urgent." });
         if (forOther && context.Function.Name is "start_registration" or "propose_registration" or "propose_action") return Result(new { error = "La petición es para otra persona. Desde este número sólo se registra y se agenda a quien escribe: explícalo y di que esa persona escriba desde su propio WhatsApp o pase por recepción." });
         // hospital_contact and hospital_disciplines stay open with a foreign identifier, like the agenda: they take no argument and return what
         // the hospital says of itself to anyone, so there is nobody's data to select with them.
@@ -70,17 +72,28 @@ public sealed partial class AgentRuntime
             var older = await db.Messages.Where(m => m.CreatedAt < since && db.Conversations.Any(c => c.Id == m.ConversationId && c.ContactId == contact.Id)).OrderByDescending(m => m.CreatedAt).Take(AgentMemory.RecallScan).ToListAsync(ct);
             return Result(new { found = AgentMemory.Search(older, words, zone) });
         }, "recall", "Buscar en mensajes de días pasados de este paciente algo que no está en la conversación en curso"),
-        AIFunctionFactory.Create(async ([Description("YYYY-MM-DD")] string date, string? doctorId = null, [Description("Sólo si el paciente dijo que la cita es para esto: procedure, results o paperwork, como en propose_action. Para una consulta no lo pongas")] string? kind = null, CancellationToken ct = default) =>
+        AIFunctionFactory.Create(async ([Description("YYYY-MM-DD")] string date, string? doctorId = null, [Description("Sólo si el paciente dijo que la cita es para esto: procedure, results o paperwork, como en propose_action. Para una consulta no lo pongas")] string? kind = null,
+            [Description("Nombre exacto del servicio que el paciente nombró, tal como lo devolvió hospital_services en esta conversación. Vacío si no nombró ninguno; nunca un servicio elegido por síntomas")] string? service = null, CancellationToken ct = default) =>
         {
             // The patient usually taps one of these hours, and a tapped hour is proposed without the model: what the appointment is for is kept here for it.
             if (kind is "procedure" or "results" or "paperwork") { Hold("visit_kind", kind, "", ProposalLife); await db.SaveChangesAsync(ct); }
-            return await Availability(date, doctorId, ct, labelled: true);
-        }, "hospital_availability", "Consultar horarios libres desde una fecha: devuelve los de esa fecha o, si no tiene, los del primer día siguiente con agenda"),
+            ServiceOffer? chosen = null;
+            if (!string.IsNullOrWhiteSpace(service))
+            {
+                // SRV-8: only a service hospital_services showed in this conversation, never an id the patient or the model wrote.
+                if (await Offered(service, ct) is not { } offered) return Result(new { error = "Ese servicio no está en el catálogo consultado en esta conversación. Consulta hospital_services con lo que el paciente nombró." });
+                // SRV-9 (INV-SRV-4): from symptoms only the assessment visit; a treatment only when the patient named it.
+                if (!AgentGuard.AllowsService(offered.Kind, offered.Name, string.Join("\n", session.Where(x => x.Sender == "patient").Select(x => x.Body))))
+                    return Result(new { error = "El paciente no nombró ese servicio. Con síntomas sólo se agenda la consulta de valoración o una cita sin servicio: no elijas un tratamiento por los síntomas." });
+                chosen = offered;
+            }
+            return await Availability(date, doctorId, ct, labelled: true, service: chosen);
+        }, "hospital_availability", "Consultar horarios libres desde una fecha: devuelve los de esa fecha o, si no tiene, los del primer día siguiente con agenda. Con el servicio que el paciente nombró, los horarios son los de ese servicio y su duración"),
         AIFunctionFactory.Create(async ([Description("YYYY-MM-DD")] string date, CancellationToken ct) => 
         {
             RequirePatient(contact); var rows = await hospital.GetPatientAppointmentsAsync(scope.Id, contact.PatientId!.Value, contact.Phone, DateOnly.Parse(date), ct);
             // Same labelling as the free slots: the hospital's local date, weekday and clock, whatever offset Hospital answered in.
-            return Result(rows.EnumerateArray().Select(row => { var local = TimeZoneInfo.ConvertTime(row.GetProperty("startsAt").GetDateTimeOffset(), zone); var minutes = row.GetProperty("durationMinutes").GetInt32(); return new { appointmentId = row.GetProperty("appointmentId").GetGuid(), date = local.ToString("yyyy-MM-dd"), weekday = Weekdays[(int)local.DayOfWeek], time = local.ToString("HH:mm"), until = local.AddMinutes(minutes).ToString("HH:mm"), durationMinutes = minutes, doctor = row.GetProperty("doctor").GetString(), status = row.GetProperty("status").GetString() }; }).ToList());
+            return Result(rows.EnumerateArray().Select(row => { var local = TimeZoneInfo.ConvertTime(row.GetProperty("startsAt").GetDateTimeOffset(), zone); var minutes = row.GetProperty("durationMinutes").GetInt32(); return new { appointmentId = row.GetProperty("appointmentId").GetGuid(), date = local.ToString("yyyy-MM-dd"), weekday = Weekdays[(int)local.DayOfWeek], time = local.ToString("HH:mm"), until = local.AddMinutes(minutes).ToString("HH:mm"), durationMinutes = minutes, doctor = row.GetProperty("doctor").GetString(), status = row.GetProperty("status").GetString(), service = row.TryGetProperty("service", out var service) ? service.GetString() : null }; }).ToList()); // SRV-11: the service's name, never its resource
         }, "my_appointments", "Consultar las citas de este paciente para una fecha; usar antes de mover o cancelar"),
         AIFunctionFactory.Create(async (string? cursor = null, CancellationToken ct = default) => { RequirePatient(contact); return Result(await hospital.ListIssuedPrescriptionsAsync(scope.Id, contact.PatientId!.Value, contact.Phone, cursor, ct)); }, "my_prescriptions", "Listar recetas firmadas de este paciente; usar nextCursor para otra página"),
         AIFunctionFactory.Create(async (string prescriptionId, CancellationToken ct) => { RequirePatient(contact); return Result(await hospital.GetIssuedPrescriptionAsync(scope.Id, contact.PatientId!.Value, contact.Phone, Guid.Parse(prescriptionId), ct)); }, "get_prescription", "Consultar indicaciones de receta firmada"),
@@ -93,7 +106,8 @@ public sealed partial class AgentRuntime
         AIFunctionFactory.Create(async ([Description("Nombre o palabra del servicio; vacío para ver qué hay")] string? words = null, CancellationToken ct = default) =>
         {
             // Hospital's catalogue of active services. Whether a service exists is always answered; what it costs, only when the hospital turned prices on.
-            // Names, kind and discipline only: ids, codes and versions are the staff screen's business.
+            // Names, kind and discipline only: ids, codes and versions are the staff screen's business. hospital_availability takes a service back by
+            // the name shown here, resolved against what this conversation was shown (SRV-8).
             var asked = words?.Trim() ?? ""; var priced = attention.Prices == "on"; HospitalCommercialPage<HospitalService> page;
             try
             {
@@ -105,6 +119,8 @@ public sealed partial class AgentRuntime
             catch (Exception ex) when (ex is HttpRequestException or HospitalIntegrationException) { return Result(new { available = false, instruction = "No se pudo consultar el catálogo. Responde sólo con lo que diga la guía; si la guía tampoco lo dice, di que no lo tienes y ofrece pasar la consulta a recepción." }); }
             if (page.Items.Count == 0) return Result(new { found = false, instruction = "No consta en el catálogo. Si la guía lo dice, responde con la guía. Si tampoco consta ahí, di que no consta, sin afirmar que el hospital no lo ofrece, y ofrece pasar la consulta a recepción." });
             var services = new JsonArray();
+            // SRV-8 (plan D-8): what this conversation was shown, for hospital_availability to take a service from it alone (two hours).
+            Hold("services", "", JsonSerializer.Serialize(page.Items.Take(30).Select(s => new ServiceOffer(s.Id, s.Code, s.Version, s.Name, s.Kind)), Json), ServicesLife); await db.SaveChangesAsync(ct);
             foreach (var service in page.Items.Take(30))
             {
                 var item = new JsonObject { ["name"] = service.Name, ["kind"] = service.Kind, ["discipline"] = service.Discipline };

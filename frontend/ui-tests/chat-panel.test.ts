@@ -9,6 +9,10 @@ import {
   TrailSteps,
   jumpBehavior,
   messageAnchor,
+  nextAppointment,
+  appointmentLabel,
+  TemplatePreview,
+  templatePreview,
   trailKey,
 } from '../src/components/chat-panel.tsx';
 
@@ -244,4 +248,235 @@ test('RB_3_M7_the_focused_bubble_shows_its_focus', () => {
 test('RB_3_reduced_motion_jumps_without_animation', () => {
   assert.equal(jumpBehavior(true), 'auto');
   assert.equal(jumpBehavior(false), 'smooth');
+});
+
+// D5 · RCT-6, RCT-14, RCT-15 (docs/recontacto-con-plantilla.md): templates inline in the closed-window notice.
+const catalogue = {
+  enabled: true,
+  consent: true,
+  templates: [
+    {
+      name: 'recepcion_seguimiento_v1',
+      purpose: 'Seguimiento',
+      status: 'APPROVED',
+      ready: true,
+      needsAppointment: false,
+      preview: 'Hola, te escribimos de *Hospital Sintético*.',
+    },
+    {
+      name: 'recepcion_presupuesto_listo_v1',
+      purpose: 'Presupuesto listo',
+      status: 'PENDING',
+      ready: false,
+      needsAppointment: false,
+      preview: 'Hola, tu presupuesto…',
+    },
+    {
+      name: 'recepcion_cita_novedad_v1',
+      purpose: 'Novedad de cita',
+      status: 'NOT_FOUND',
+      ready: false,
+      needsAppointment: true,
+      preview: 'Hola, tu cita del {{fecha}} a las {{hora}}.',
+    },
+  ],
+  appointments: [
+    { appointmentId: 'a-2', startsAt: '2026-12-20T15:00:00Z', fecha: '20/12/2026', hora: '09:00' },
+    { appointmentId: 'a-1', startsAt: '2026-12-12T16:00:00Z', fecha: '12/12/2026', hora: '10:00' },
+  ],
+};
+function windowClosed(outreach: object, messages: object[] = []) {
+  const chat = {
+    unreadCount: 0,
+    sendBlock: { code: 'window', reason: 'Ventana de 24 horas cerrada.' },
+    agentBlock: null,
+    handoff: null,
+    conversation: { id: 'c-1', status: 'human', assignedTo: 'rec-1' },
+    contact: { id: 'k-1', name: 'Paciente Sintético', phone: '50370000000', patientId: 'p-1' },
+    channel: { id: 'ch-1', name: 'WhatsApp' },
+  };
+  const me = { subject: 'rec-1', name: 'Recepción', role: 'agent', tenant: zone };
+  const swr = {
+    fallback: { '/conversations/c-1/messages': messages, '/conversations/c-1/templates': outreach },
+    provider: () => new Map(),
+  };
+  return renderToStaticMarkup(
+    h(
+      SWRConfig,
+      { value: swr },
+      h(ChatPanel, { chat, me, onClose() {}, refresh() {} } as unknown as Parameters<
+        typeof ChatPanel
+      >[0]),
+    ),
+  );
+}
+const templateButton = (html: string, purpose: string) =>
+  new RegExp(`<button[^>]*>(?:(?!</button>).)*${purpose}(?:(?!</button>).)*</button>`).exec(
+    html,
+  )?.[0] ?? '';
+test('RCT_14_the_closed_window_offers_the_catalogue_with_its_meta_state_and_only_approved_ones_act', () => {
+  const html = windowClosed(catalogue);
+  const ready = templateButton(html, 'Seguimiento');
+  assert.ok(ready.includes('Aprobada') && ready.includes('aria-disabled="false"'), ready);
+  const pending = templateButton(html, 'Presupuesto listo');
+  assert.ok(
+    pending.includes('Pendiente en Meta') && pending.includes('aria-disabled="true"'),
+    pending,
+  );
+  const missing = templateButton(html, 'Novedad de cita');
+  assert.ok(
+    missing.includes('No existe en Meta') && missing.includes('aria-disabled="true"'),
+    missing,
+  );
+  // R37-3 stays: the other ways out are still there, and nothing says the window reopened.
+  assert.ok(html.includes('Llamar') && html.includes('Nota interna'));
+  assert.ok(!/se reabri|ventana abierta/i.test(html));
+});
+test('RCT_14_novedad_starts_on_the_next_appointment_and_the_preview_is_literal', () => {
+  const next = nextAppointment(catalogue.appointments);
+  assert.equal(next.appointmentId, 'a-1');
+  assert.equal(
+    templatePreview(catalogue.templates[2], next),
+    'Hola, tu cita del 12/12/2026 a las 10:00.',
+  );
+});
+test('RCT_6_without_consent_no_template_is_offered_and_it_says_why', () => {
+  const html = windowClosed({ ...catalogue, consent: false });
+  assert.ok(html.includes('no ha autorizado mensajes por WhatsApp'));
+  assert.ok(!templateButton(html, 'Seguimiento'));
+});
+test('RCT_13_with_the_gate_off_nothing_is_offered', () => {
+  const html = windowClosed({ enabled: false, consent: true, templates: [], appointments: [] });
+  assert.ok(!html.includes('plantilla aprobada') && !templateButton(html, 'Seguimiento'));
+  assert.ok(html.includes('Llamar'));
+});
+test('RCT_15_a_template_in_the_thread_says_so_with_its_delivery_and_never_its_request', () => {
+  const html = windowClosed({ enabled: false, consent: true, templates: [], appointments: [] }, [
+    {
+      id: 'm-t',
+      sender: 'human',
+      body: 'Hola, te escribimos de *Hospital Sintético*.',
+      type: 'template',
+      mediaName: 'recepcion_seguimiento_v1@-',
+      status: 'delivered',
+      createdAt: '2026-12-08T10:00:00Z',
+      receivedAt: '2026-12-08T10:00:00Z',
+    },
+  ]);
+  assert.ok(html.includes('Plantilla'));
+  assert.ok(html.includes('title="Entregado"'));
+  assert.ok(!html.includes('recepcion_seguimiento_v1@'));
+});
+test('AVC_15_an_automatic_notice_reads_as_the_clinics_not_the_patients', () => {
+  const html = windowClosed({ enabled: false, consent: true, templates: [], appointments: [] }, [
+    {
+      id: 'm-n',
+      sender: 'system',
+      body: 'Hola, tu cita en *Hospital Sintético* del 12/12/2026 a las 10:00 fue cancelada por la clínica.',
+      type: 'template',
+      status: 'sent',
+      createdAt: '2026-12-08T10:00:00Z',
+      receivedAt: '2026-12-08T10:00:00Z',
+    },
+  ]);
+  assert.ok(html.includes('Avisos automáticos') && html.includes('Plantilla'));
+});
+
+// Review of round 1 (UX): what the desk needs to tell appointments, states and failures apart.
+test('RCT_14_novedad_prefers_the_next_booked_appointment_over_a_cancelled_one', () => {
+  const next = nextAppointment([
+    {
+      appointmentId: 'c-1',
+      startsAt: '2026-12-12T16:00:00Z',
+      fecha: '12/12/2026',
+      hora: '10:00',
+      status: 'cancelled-by-clinic',
+    },
+    {
+      appointmentId: 'b-1',
+      startsAt: '2026-12-15T16:00:00Z',
+      fecha: '15/12/2026',
+      hora: '10:00',
+      status: 'booked',
+    },
+  ]);
+  assert.equal(next.appointmentId, 'b-1');
+});
+test('RCT_14_each_appointment_option_says_its_service_and_state', () => {
+  assert.equal(
+    appointmentLabel({
+      appointmentId: 'c-1',
+      startsAt: '',
+      fecha: '12/12/2026',
+      hora: '10:30',
+      status: 'cancelled-by-clinic',
+      service: 'Limpieza',
+    }),
+    '12/12/2026 · 10:30 · Limpieza · Cancelada por la clínica',
+  );
+  assert.equal(
+    appointmentLabel({
+      appointmentId: 'b-1',
+      startsAt: '',
+      fecha: '15/12/2026',
+      hora: '09:00',
+      status: 'booked',
+      service: null,
+    }),
+    '15/12/2026 · 09:00',
+  );
+});
+test('RCT_14_the_preview_is_what_whatsapp_shows_bold_and_footer', () => {
+  const html = renderToStaticMarkup(
+    h(TemplatePreview, {
+      template: {
+        ...catalogue.templates[0],
+        footer: 'Si no deseas recibir estos mensajes, responde BAJA.',
+      },
+    }),
+  );
+  assert.ok(html.includes('<strong>Hospital Sintético</strong>'), html);
+  assert.ok(!html.includes('*Hospital'), html);
+  assert.ok(html.includes('Si no deseas recibir estos mensajes, responde BAJA.'), html);
+});
+test('RCT_14_meta_failing_is_said_not_hidden', () => {
+  const html = windowClosed({
+    ...catalogue,
+    templates: [],
+    templatesError:
+      'No se pudieron consultar las plantillas en Meta. Inténtalo de nuevo en unos minutos.',
+  });
+  assert.ok(html.includes('No se pudieron consultar las plantillas en Meta.'), html);
+});
+test('RCT_14_why_novedad_is_off_is_visible_text_tied_to_the_button', () => {
+  const html = windowClosed({
+    ...catalogue,
+    templates: catalogue.templates.map((t) => ({ ...t, status: 'APPROVED', ready: true })),
+    appointments: [],
+    appointmentsError: 'El contacto no está vinculado a un paciente de Hospital.',
+  });
+  const novedad = templateButton(html, 'Novedad de cita');
+  assert.ok(
+    novedad.includes('aria-disabled="true"') && novedad.includes('aria-describedby="'),
+    novedad,
+  );
+  const id = /aria-describedby="([^"]+)"/.exec(novedad)?.[1];
+  assert.match(
+    html,
+    new RegExp(`id="${id}"[^>]*>El contacto no está vinculado a un paciente de Hospital.<`),
+  );
+});
+test('RCT_14_approved_with_another_shape_says_so', () => {
+  const html = windowClosed({
+    ...catalogue,
+    templates: [{ ...catalogue.templates[0], ready: false }],
+  });
+  assert.ok(
+    templateButton(html, 'Seguimiento').includes('Aprobada con otra forma: revísala en Meta'),
+  );
+});
+test('RCT_11_after_a_template_today_it_says_it_waits_instead_of_offering_more', () => {
+  const html = windowClosed({ ...catalogue, waiting: true });
+  assert.ok(html.includes('Enviada hoy · esperando respuesta'), html);
+  assert.ok(!templateButton(html, 'Seguimiento'));
 });

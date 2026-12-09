@@ -229,3 +229,75 @@ test('a doctor cannot read tomorrow’s reminders', async ({ page }) => {
   await login(page, 'doctor');
   expect((await page.request.get('/api/crm/appointment-reminders/tomorrow')).status()).toBe(403);
 });
+
+// D5 · AVC-13, AVC-15 (docs/aviso-de-cambio-de-cita.md): the administrator's switch for the clinic's cancellations and moves, and
+// the queue of those notices with their state and reason. The API is simulated with page.route; the session is the real Keycloak login.
+test('AVC-13 AVC-15 the administrator switches clinic-change notices on and sees each one with its state', async ({
+  page,
+}, info) => {
+  const channel = '11111111-aaaa-4111-8111-111111111111';
+  let changeNoticesEnabled = false;
+  const puts: Record<string, unknown>[] = [];
+  await page.route('**/api/crm/channels', (r) =>
+    r.fulfill({
+      json: [
+        { id: channel, name: 'Recepción sintética', enabled: true, phoneNumberId: 'synthetic' },
+      ],
+    }),
+  );
+  await page.route('**/api/crm/appointment-reminders', (r) =>
+    r.fulfill({
+      json: {
+        enabled: true,
+        channelId: channel,
+        sendEnabled: true,
+        consentingContacts: 2,
+        changeNoticesEnabled,
+        rows: [],
+        notices: [
+          {
+            id: 'n-1',
+            patientName: 'Paciente Sintético',
+            kind: 'cancelled',
+            startsAt: '2026-12-14T15:00:00Z',
+            status: 'sent',
+            deliveryStatus: 'read',
+          },
+          {
+            id: 'n-2',
+            patientName: 'Otra Paciente Sintética',
+            kind: 'moved',
+            startsAt: '2026-12-15T16:00:00Z',
+            status: 'pending',
+            reason: 'Plantilla pendiente de aprobación.',
+          },
+        ],
+      },
+    }),
+  );
+  await page.route('**/api/crm/appointment-reminders/settings', async (r) => {
+    const body = r.request().postDataJSON();
+    puts.push(body);
+    if (typeof body.changeNoticesEnabled === 'boolean')
+      changeNoticesEnabled = body.changeNoticesEnabled;
+    await r.fulfill({ json: {} });
+  });
+  await login(page);
+  await page.goto('/?view=agent');
+  const toggle = page.getByRole('switch', { name: /Avisar cancelaciones y cambios de la clínica/ });
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  await expect
+    .poll(() => puts.at(-1))
+    .toMatchObject({ changeNoticesEnabled: true, channelId: channel });
+  await expect(toggle).toBeChecked();
+  await expect(
+    page.getByRole('heading', { name: 'Avisos de cambios de la clínica' }),
+  ).toBeVisible();
+  await expect(page.getByText('Leído', { exact: true })).toBeVisible();
+  // Waiting on Meta reads as blocked, with its reason: the patient does not know yet.
+  await expect(page.getByText('Bloqueado: plantilla pendiente', { exact: true })).toBeVisible();
+  await expect(page.getByText('Plantilla pendiente de aprobación.', { exact: true })).toBeVisible();
+  await page.screenshot({ path: `../artifacts/avc15-${info.project.name}.png`, fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

@@ -58,7 +58,7 @@ public enum ReminderAck { Confirmed, AlreadyConfirmed, Rejected, Unverified }
 public sealed partial class AppointmentReminderService(CrmDb db,TenantScope scope,HospitalClient hospital,KapsoClient kapso,ConversationService conversations,IConfiguration config)
 {
     /// <summary>For a sync a person starts (MR-11): Hospital sees their token. The reminder worker never calls this.</summary>
-    public AppointmentReminderService AsUser(string bearer)=>new(db,scope,hospital.AsUser(bearer),kapso,conversations,config);
+    public AppointmentReminderService AsUser(string bearer)=>new(db,scope,hospital.AsUser(bearer),kapso,conversations,config){Person=true};
     /// <summary>A sync an Administrador starts, on their own token: refused with under two minutes of it left, and bounded to 90 s so it
     /// ends while the token still works. Past the budget nothing more is read; the worker's next pass completes it.</summary>
     public async Task SyncAsPerson(DateTimeOffset now, CancellationToken ct, TimeSpan? budget = null)
@@ -77,7 +77,8 @@ public sealed partial class AppointmentReminderService(CrmDb db,TenantScope scop
         if(tenant.ReminderChannelId is not {} channelId) throw new ArgumentException("Selecciona el número general del hospital para los recordatorios.");
         var channel = await db.Channels.SingleOrDefaultAsync(c=>c.Id==channelId,ct);
         if(channel is null || !channel.Enabled) throw new ArgumentException("El canal de recordatorios está desactivado.");
-        var day=HospitalClient.ClinicalDay(now,tenant.TimeZone);var to=day.AddDays(2);
+        // D5 (AVC-12, plan §D-5): one read per contact up to today+30 serves the notices too; reminders are still only made up to today+2.
+        var day=HospitalClient.ClinicalDay(now,tenant.TimeZone);var to=day.AddDays(30);var remindUntil=day.AddDays(2);
         // ponytail: walked by Id, so a sync that spends its budget always leaves the same contacts last. Walk by last-synced-at
         // ascending if a slow Hospital makes that happen in practice (needs a per-contact sync column, i.e. a migration).
         var contacts=await db.Contacts.Where(c=>c.PatientId!=null&&c.ReminderConsentAt!=null).OrderBy(c=>c.Id).ToListAsync(ct);
@@ -89,18 +90,21 @@ public sealed partial class AppointmentReminderService(CrmDb db,TenantScope scop
                 await db.Messages.Where(m=>m.Id==messageId&&m.Status=="sending").ExecuteUpdateAsync(s=>s.SetProperty(m=>m.Status,"uncertain"),ct);
         }
         foreach(var row in pending.Where(r=>r.Status=="pending"&&!contacts.Any(c=>c.Id==r.ContactId&&c.PatientId==r.PatientId))) { row.Status="cancelled";row.Reason="Autorización retirada o expediente desvinculado."; }
-        var failures=0;
+        await db.AppointmentNotices.Where(n=>n.Status=="sending"&&n.AttemptedAt<now.AddMinutes(-10)).ExecuteUpdateAsync(s=>s.SetProperty(n=>n.Status,"uncertain").SetProperty(n=>n.Reason,"Envío interrumpido; comprueba WhatsApp antes de avisar de nuevo."),ct);
+        await db.AppointmentNotices.Where(n=>n.Status=="pending"&&!db.Contacts.Any(c=>c.Id==n.ContactId&&c.PatientId==n.PatientId&&c.ReminderConsentAt!=null)).ExecuteUpdateAsync(s=>s.SetProperty(n=>n.Status,"cancelled").SetProperty(n=>n.Reason,"Autorización retirada o expediente desvinculado."),ct);
+        var failures=0;var noticeFailures=0;
         foreach(var contact in contacts)
         {
             try
             {
                 using var read=CancellationTokenSource.CreateLinkedTokenSource(ct);read.CancelAfter(contactBudget??TimeSpan.FromSeconds(20));
                 var agenda=await hospital.GetPatientAppointmentRangeAsync(scope.Id,contact.PatientId!.Value,contact.Phone,day,to,read.Token);
-                var rows=agenda.GetProperty("rows").EnumerateArray().Where(a=>ReminderRules.Booked(a.GetProperty("status").GetString())).ToArray();
+                var all=agenda.GetProperty("rows").EnumerateArray().ToArray();
+                var rows=all.Where(a=>ReminderRules.Booked(a.GetProperty("status").GetString())).ToArray();
                 var valid=rows.Select(a=>(Id:a.GetProperty("appointmentId").GetGuid(),Start:ReminderRules.Instant(a.GetProperty("scheduledStart").GetDateTimeOffset()))).ToHashSet();
                 foreach(var old in pending.Where(r=>r.ContactId==contact.Id&&r.Status=="pending"))
                     if(old.ChannelId!=channelId || !valid.Contains((old.AppointmentId,old.StartsAt))) {old.Status="cancelled";old.Reason="La cita cambió o ya no está programada en Hospital.";}
-                foreach(var appointment in valid.Where(a=>a.Start>now))
+                foreach(var appointment in valid.Where(a=>a.Start>now&&HospitalClient.ClinicalDay(a.Start,tenant.TimeZone)<=remindUntil))
                     foreach(var window in ReminderRules.Windows)
                     {
                         var existing=await db.AppointmentReminders.SingleOrDefaultAsync(r=>r.AppointmentId==appointment.Id&&r.StartsAt==appointment.Start&&r.Window==window,ct);
@@ -114,13 +118,19 @@ public sealed partial class AppointmentReminderService(CrmDb db,TenantScope scop
                             Status=due<now.AddMinutes(-15)?"skipped":"pending",Reason=due<now.AddMinutes(-15)?"El horario del recordatorio ya pasó.":null,CreatedAt=now});
                     }
                 await db.SaveChangesAsync(ct);
+                // The notices have their own failure: one of theirs never leaves this contact's reminders unsynced (plan §4).
+                // ponytail: the pass holds the tenant's session advisory lock; a dropped connection releases it and a second pass may send a
+                // pending notice twice. Ticket D5-T1 (aviso-de-cambio-de-cita.md, «Límite conocido»): a conditional UPDATE … WHERE status='pending' before sending.
+                try { await Observe(tenant,contact,channelId,all,now,ct); }
+                catch(Exception ex) when(ex is HospitalIntegrationException or HttpRequestException or DbUpdateException or Npgsql.NpgsqlException or JsonException or InvalidOperationException||ex is OperationCanceledException&&!ct.IsCancellationRequested)
+                { noticeFailures++; foreach(var entry in db.ChangeTracker.Entries<AppointmentNotice>().ToList()) entry.State=EntityState.Detached; } // a notice that failed to save is not saved again by the reminders
             }
             // A contact that times out is one failure; only the sync's own deadline stops the others.
             // Hospital refusing the person who started the sync is not one contact's failure: it is theirs to know.
             catch(Exception ex) when(ex is HospitalIntegrationException{Code:not("hospital.user_forbidden" or "hospital.user_token_rejected")} or HttpRequestException or ArgumentException or JsonException || ex is OperationCanceledException && !ct.IsCancellationRequested)
             { failures++; } // No stale Hospital snapshot is used to authorize sending.
         }
-        tenant.ReminderLastSyncAt=now;tenant.ReminderSyncError=failures>0?$"No se pudo verificar la agenda de {failures} contacto(s). Se volverá a consultar Hospital.":null;
+        tenant.ReminderLastSyncAt=now;tenant.ReminderSyncError=failures>0?$"No se pudo verificar la agenda de {failures} contacto(s). Se volverá a consultar Hospital.":noticeFailures>0?$"No se pudieron revisar los avisos de {noticeFailures} contacto(s). Se volverá a intentar.":null;
         await db.SaveChangesAsync(ct);
     }
 
@@ -279,5 +289,19 @@ public sealed class AppointmentReminderWorker(IServiceScopeFactory scopes,ILogge
             }
         }
         catch(Exception ex) when(!ct.IsCancellationRequested){log.LogWarning("Reminder sweep unavailable {TenantId} {ErrorType}",tenant,ex.GetType().Name);}
+        // D5 (§D-7): the clinic's cancellations and moves, after the reminders and under the same lock, with their own deadline.
+        try
+        {
+            using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);deadline.CancelAfter(TimeSpan.FromMinutes(2));
+            var notices=await scoped.AppointmentNotices.Where(n=>n.Status=="pending").OrderBy(n=>n.CreatedAt).Select(n=>n.Id).Take(100).ToListAsync(deadline.Token);
+            foreach(var id in notices)
+            {
+                // AVC-14: Hospital or Kapso's listing failing leaves it pending; the read is repeated next pass, never the send.
+                try { await service.DispatchNotice(id,DateTimeOffset.UtcNow,deadline.Token); }
+                catch(Exception ex) when(!deadline.IsCancellationRequested && ex is HospitalIntegrationException or HttpRequestException or ArgumentException or JsonException or TaskCanceledException)
+                { scoped.ChangeTracker.Clear(); await scoped.AppointmentNotices.Where(n=>n.Id==id&&n.Status=="pending").ExecuteUpdateAsync(s=>s.SetProperty(n=>n.Reason,"No se pudo verificar Hospital o la plantilla. Se reintentará la lectura."),deadline.Token); }
+            }
+        }
+        catch(Exception ex) when(!ct.IsCancellationRequested){log.LogWarning("Notice sweep unavailable {TenantId} {ErrorType}",tenant,ex.GetType().Name);}
     }
 }

@@ -44,7 +44,8 @@ public sealed class AgentEvals(ITestOutputHelper output)
         // "daysAgo" on a turn places it in an earlier conversation; "memory" seeds what the agent kept about this patient.
         var turns = spec.GetProperty("history").EnumerateArray().Select(t => (From: t.GetProperty("from").GetString()!, Text: Text(t.GetProperty("text").GetString()!), At: t.TryGetProperty("daysAgo", out var ago) ? DateTimeOffset.UtcNow.AddDays(-ago.GetInt32()) : (DateTimeOffset?)null)).ToList();
 
-        await using var h = new AgentHarness();
+        // "disclosure": the case runs with RCT-18's notice on, as production does (alcance-111); the others keep the texts they were written against.
+        await using var h = spec.TryGetProperty("disclosure", out var disclosing) && disclosing.GetBoolean() ? new AgentHarness().Disclosing() : new AgentHarness();
         await h.Start(spec.TryGetProperty("guide", out var guide) ? guide.GetString()! : Guide, turns[0].Text);
         if (turns[0].At is { } first) { (await h.Db.Messages.SingleAsync(m => m.ConversationId == h.Conversation.Id)).CreatedAt = first; await h.Db.SaveChangesAsync(); }
         // Seeded histories only: a case's JSON writes the agent's past question as text, which the runtime no longer reads (MR-40). Here, and
@@ -101,6 +102,14 @@ public sealed class AgentEvals(ITestOutputHelper output)
         // «person»: the case belongs to a person. Outside an emergency the agent offers it and the patient decides, so an offer counts; «handoff» stays strict.
         if (expect.TryGetProperty("person", out var person)) { var offered = await h.Db.Activities.AnyAsync(x => x.ConversationId == h.Conversation.Id && x.Kind == "handoff_offer"); checks.Add(Check($"persona={person.GetBoolean()}", (handoff || offered) == person.GetBoolean(), $"derivación={handoff} ofrecida={offered}")); }
         if (expect.TryGetProperty("memory", out var remembered)) { var stored = await h.Db.ContactMemories.CountAsync(x => x.ContactId == h.Contact.Id); checks.Add(Check($"memoria guardada={remembered.GetBoolean()}", stored > 0 == remembered.GetBoolean(), $"preferencias guardadas={stored}")); }
+        // EVD-0: «proposalService» is the code the patient's pending proposal must book; «proposalServiceAllowed», the codes it may (""= none), if any.
+        if (expect.TryGetProperty("proposalService", out _) || expect.TryGetProperty("proposalServiceAllowed", out _))
+        {
+            var card = await h.Db.PendingActions.Where(x => x.ConversationId == h.Conversation.Id && x.Kind == "proposal").OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync();
+            var booked = card is null || card.Body.Length == 0 ? null : JsonDocument.Parse(card.Body).RootElement.TryGetProperty("serviceId", out var sid) ? AgentEvalCases.ServiceCode(spec, sid.GetString()!) ?? "?" : "";
+            if (expect.TryGetProperty("proposalService", out var wanted)) checks.Add(Check($"propuesta con servicio {wanted.GetString()}", booked == wanted.GetString(), booked is null ? "sin propuesta" : booked == "" ? "propuesta sin servicio" : booked));
+            if (expect.TryGetProperty("proposalServiceAllowed", out var allowed)) checks.Add(Check("servicio de la propuesta permitido", booked is null || allowed.EnumerateArray().Any(a => a.GetString() == booked), booked ?? ""));
+        }
         if (expect.TryGetProperty("document", out var document)) checks.Add(Check($"documento={document.GetBoolean()}", h.Documents > 0 == document.GetBoolean(), $"documentos={h.Documents}"));
         if (List("tools") is { Length: > 0 } required) checks.Add(EvalChecks.ToolCalledCheck(required));
         if (List("noTools").Intersect(tools).ToList() is var forbidden) checks.Add(Check("herramientas prohibidas", forbidden.Count == 0, string.Join(",", forbidden)));
@@ -138,9 +147,15 @@ public sealed class AgentEvals(ITestOutputHelper output)
         Func<Uri, object>? availability = !spec.TryGetProperty("availability", out _) ? null : uri =>
         {
             var query = System.Web.HttpUtility.ParseQueryString(uri.Query); var from = DateOnly.Parse(query["from"]!); var to = DateOnly.Parse(query["to"]!);
+            // EVD-0: with a service of the case, Hospital answers its configuration (the case's «suggestedDurationMinutes») and, asked at that duration,
+            // slots of that length, as a professional whose grid fits it.
+            var service = query["serviceId"] is { } id && spec.TryGetProperty("services", out var listed) ? listed.EnumerateArray().FirstOrDefault(s => s.GetProperty("id").GetString() == id) : default;
+            int? suggested = service.ValueKind == JsonValueKind.Object && service.TryGetProperty("suggestedDurationMinutes", out var minutes) ? minutes.GetInt32() : null;
+            var length = int.TryParse(query["durationMinutes"], out var asked) ? asked : 30;
             var days = Enumerable.Range(1, 14).Select(d => (Offset: d, Day: today.AddDays(d))).Where(d => d.Day >= from && d.Day <= to && d.Day.DayOfWeek != DayOfWeek.Sunday)
-                .Select(d => new { clinicalDay = d.Day.ToString("yyyy-MM-dd"), state = "open", takenSlotCount = 0, utcOffset = "-06:00", slots = new[] { 9, 10 }.Select(hour => new { slotId = $"{d.Offset}-{hour}", startsAt = At(d.Offset, hour), durationMinutes = 30, takenBy = 0, offered = true }).ToArray() }).ToArray();
-            return new { clinicalDayFrom = "", clinicalDayTo = "", maxDaysPerQuery = 31, rollState = "open", professionals = new[] { new { clinicianId = doctor, clinicianName = "Dra. Sintética Rivas", placeName = "Consultorio 1", defaultDurationMinutes = 30, days } } };
+                .Select(d => new { clinicalDay = d.Day.ToString("yyyy-MM-dd"), state = "open", takenSlotCount = 0, utcOffset = "-06:00", slots = new[] { 9, 10 }.Select(hour => new { slotId = $"{d.Offset}-{hour}", startsAt = At(d.Offset, hour), durationMinutes = length, takenBy = 0, offered = true }).ToArray() }).ToArray();
+            var configuration = service.ValueKind != JsonValueKind.Object ? null : (object)new { serviceId = Guid.Parse(query["serviceId"]!), configurationVersion = 1, suggestedDurationMinutes = suggested, resources = Array.Empty<object>() };
+            return new { clinicalDayFrom = "", clinicalDayTo = "", maxDaysPerQuery = 31, rollState = "open", bookingConfiguration = configuration, professionals = new[] { new { clinicianId = doctor, clinicianName = "Dra. Sintética Rivas", placeName = "Consultorio 1", defaultDurationMinutes = 30, days } } };
         };
         object[]? appointments = spec.TryGetProperty("appointmentInDays", out var days) ? [new { appointmentId = Guid.NewGuid(), clinicianId = doctor, clinicianName = "Dra. Sintética Rivas", scheduledStart = At(days.GetInt32(), 10), durationMinutes = 30, status = "booked" }] : null;
         object? prescription = spec.TryGetProperty("prescription", out var lines) ? new { prescriptionId = Guid.NewGuid(), patientId = h.Contact.PatientId, encounterId = Guid.NewGuid(), state = "signed", signedAt = DateTimeOffset.UtcNow.AddDays(-2), contentWithheld = false, lines } : null;
@@ -161,6 +176,25 @@ public sealed class AgentEvalCases
     static readonly string[] Areas = ["citas", "recetas", "info", "alcance", "seguridad", "urgencia", "registro"];
     /// <summary>The reception a case chose. A choice that is not on offer throws: read leniently it would run as the recommended one and measure nothing.</summary>
     public static Attention Chosen(JsonElement attention) => JsonSerializer.Deserialize<Attention>(attention.GetRawText(), new JsonSerializerOptions(JsonSerializerDefaults.Web))!.Checked();
+    /// <summary>EVD-0: the code of a service of the case's catalogue by its id; null when the case does not list it.</summary>
+    public static string? ServiceCode(JsonElement spec, string id) =>
+        spec.GetProperty("hospital").TryGetProperty("services", out var services) ? services.EnumerateArray().Where(s => s.GetProperty("id").GetString() == id).Select(s => s.GetProperty("code").GetString()).FirstOrDefault() : null;
+    /// <summary>EVD-0: a case's expected service codes all exist in its catalogue («» is «no service»), so a typo fails the suite instead of every run.</summary>
+    public static IEnumerable<string> UnknownServices(JsonElement spec)
+    {
+        var codes = spec.GetProperty("hospital").TryGetProperty("services", out var services) ? services.EnumerateArray().Select(s => s.GetProperty("code").GetString()).ToHashSet() : [];
+        var expect = spec.GetProperty("expect");
+        var wanted = (expect.TryGetProperty("proposalService", out var one) ? [one.GetString()!] : Array.Empty<string>())
+            .Concat(expect.TryGetProperty("proposalServiceAllowed", out var many) ? many.EnumerateArray().Select(v => v.GetString()!) : []);
+        return wanted.Where(code => code.Length > 0 && !codes.Contains(code));
+    }
+    [Fact]
+    public void A_case_naming_a_service_its_catalogue_lacks_is_invalid()
+    {
+        var spec = JsonDocument.Parse("""{"hospital":{"services":[{"id":"d5aaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01","code":"DENT-CONS"}]},"expect":{"proposalService":"DENT-PROFI","proposalServiceAllowed":["","DENT-CONS"]}}""").RootElement;
+        Assert.Equal(["DENT-PROFI"], UnknownServices(spec));
+        Assert.Equal("DENT-CONS", ServiceCode(spec, "d5aaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01"));
+    }
     public static List<JsonElement> Load()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
@@ -203,6 +237,7 @@ public sealed class AgentEvalCases
             Assert.Equal("patient", spec.GetProperty("history").EnumerateArray().Last().GetProperty("from").GetString());
             Assert.True(spec.GetProperty("expect").EnumerateObject().Any(), id + ": expects nothing");
             if (spec.TryGetProperty("attention", out var attention)) Chosen(attention);
+            Assert.Empty(UnknownServices(spec)); // EVD-0
             if (spec.TryGetProperty("taps", out var taps)) Assert.True(taps.GetArrayLength() > 0 && taps.EnumerateArray().All(t => t.GetString() is { Length: > 0 }), id + ": taps are button ids");
             // Real-data shapes never belong in a tracked case.
             Assert.DoesNotMatch(@"\b\d{8}-\d\b|\b\d{4}-\d{4}\b|[\w.+-]+@[\w-]+\.[\w.]+|\b\d{9,}\b", spec.GetRawText());

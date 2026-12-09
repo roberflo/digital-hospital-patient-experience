@@ -35,6 +35,13 @@ type AgendaRow = {
   placeName: string;
   overlaps: boolean;
 };
+type Slot = {
+  startsAt: string;
+  durationMinutes: number;
+  offered: boolean;
+  takenBy: number;
+  reason?: string | null;
+};
 type Availability = {
   professionals: {
     clinicianId: string;
@@ -42,10 +49,64 @@ type Availability = {
     defaultDurationMinutes: number;
     days: {
       nextOpenDay?: string | null;
-      slots: { startsAt: string; durationMinutes: number; offered: boolean; takenBy: number }[];
+      slots: Slot[];
     }[];
   }[];
+  /** D5 (SRV-1): Hospital's booking configuration of the service the slots were read for; null without one. */
+  bookingConfiguration?: {
+    configurationVersion: number;
+    suggestedDurationMinutes: number | null;
+    resources: unknown[];
+  } | null;
 };
+/** D5 (SRV-10): a service of Hospital's catalogue, as the commercial read lists it. */
+export type CatalogueService = {
+  id: string;
+  code: string;
+  name: string;
+  kind: string;
+  version: number;
+  active: boolean;
+};
+/**
+ * SRV-3: the hours a service of `minutes` can start at. Hospital offers the first slot free; when it is shorter, the
+ * doctor's next slots of the day follow it without a gap, free, each offered or reserved only for its own interval.
+ */
+export function serviceSlots(slots: Slot[], minutes: number) {
+  const at = (s: Slot) => Date.parse(s.startsAt);
+  const sorted = [...slots].sort((a, b) => at(a) - at(b));
+  return sorted.filter((first, i) => {
+    if (!first.offered || first.takenBy !== 0) return false;
+    const end = at(first) + minutes * 60000;
+    let covered = at(first) + first.durationMinutes * 60000;
+    for (const next of sorted.slice(i + 1)) {
+      if (covered >= end) break;
+      if (
+        at(next) !== covered ||
+        next.takenBy !== 0 ||
+        !(next.offered || next.reason === 'resource-reserved')
+      )
+        return false;
+      covered = at(next) + next.durationMinutes * 60000;
+    }
+    return covered >= end;
+  });
+}
+/** SRV-5: what the desk sends; with a service, the versions of the read that offered the slot (INV-SRV-1). */
+export function appointmentBody(
+  base: Record<string, unknown>,
+  service: { id: string; version: number } | null,
+  availability: Availability | undefined,
+) {
+  if (!service) return base;
+  const configuration = availability?.bookingConfiguration;
+  return {
+    ...base,
+    serviceId: service.id,
+    serviceVersion: service.version,
+    ...(configuration ? { configurationVersion: configuration.configurationVersion } : {}),
+  };
+}
 /** The visit kinds Hospital publishes for a new appointment (MR-42). */
 const VISIT_KINDS = [
   ['first-visit', 'Primera vez'],
@@ -88,7 +149,13 @@ export function useAppointmentRequest(): AppointmentRequest {
 type AppointmentProps = {
   me: Me;
   day: string;
-  modify?: { appointmentId: string; patientId: string } | null;
+  /** SRV-7: an appointment with a service is moved over that service's slots, at its own duration. */
+  modify?: {
+    appointmentId: string;
+    patientId: string;
+    service?: { id: string; version: number; name: string } | null;
+    durationMinutes?: number;
+  } | null;
   patient?: { contactId: string; patientId: string };
   request: AppointmentRequest;
   onClose: () => void;
@@ -134,14 +201,33 @@ export function AppointmentForm({
   // What the team picked; null until they touch the select, so the suggestion only preselects.
   const [visitKind, setVisitKind] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // SRV-10: optional; chosen, the hours are the service's and its duration Hospital's suggestion (editable on the grid).
+  const [serviceId, setServiceId] = useState('');
+  const [duration, setDuration] = useState<number | null>(modify?.durationMinutes ?? null);
   const busy = useRef(false);
+  const { data: catalogue } = useSWR<{ items: CatalogueService[] }>(
+    modify ? null : '/commercial/services?q=&page=1',
+    fetcher,
+    { shouldRetryOnError: false },
+  );
+  const chosen = modify?.service
+    ? { id: modify.service.id, version: modify.service.version, name: modify.service.name }
+    : (catalogue?.items.find((s) => s.id === serviceId) ?? null);
   const {
     data: availability,
     error: availabilityError,
     isLoading: availabilityLoading,
-  } = useSWR<Availability>(`/hospital/availability?date=${dialogDay}`, fetcher, {
-    shouldRetryOnError: false,
-  });
+  } = useSWR<Availability>(
+    `/hospital/availability?date=${dialogDay}` +
+      (chosen
+        ? `&serviceId=${chosen.id}&serviceVersion=${chosen.version}` +
+          (duration ? `&durationMinutes=${duration}` : '')
+        : ''),
+    fetcher,
+    { shouldRetryOnError: false },
+  );
+  const suggestedMinutes = availability?.bookingConfiguration?.suggestedDurationMinutes ?? null;
+  const minutes = chosen ? (duration ?? suggestedMinutes) : null;
   // First visit or follow-up by whether the patient came to an earlier appointment in Hospital (MR-43); the team may choose another kind.
   const { data: suggested } = useSWR<{ visitKind: string }>(
     !modify && contactId
@@ -152,7 +238,13 @@ export function AppointmentForm({
     { shouldRetryOnError: false },
   );
   const options = availability?.professionals.find((p) => p.clinicianId === doctor);
-  const slots = options ? freeSlots(options) : [];
+  const slots = !options
+    ? []
+    : minutes
+      ? options.days
+          .flatMap((d) => serviceSlots(d.slots, minutes))
+          .map((s) => ({ ...s, durationMinutes: minutes }))
+      : freeSlots(options);
   // A day nobody attends (a Sunday) used to look like a broken form: every doctor listed, no hour to pick.
   const closedDay =
     !!availability?.professionals.length &&
@@ -173,15 +265,21 @@ export function AppointmentForm({
         busy.current = true;
         setSaving(true);
         try {
-          const result = await appointment.save({
-            action: modify ? 'reschedule' : 'create',
-            appointmentId: modify?.appointmentId,
-            contactId: f.get('contactId'),
-            doctorId: doctor,
-            startsAt: slot.startsAt,
-            durationMinutes: slot.durationMinutes,
-            visitKind: modify ? undefined : f.get('visitKind') || undefined,
-          });
+          const result = await appointment.save(
+            appointmentBody(
+              {
+                action: modify ? 'reschedule' : 'create',
+                appointmentId: modify?.appointmentId,
+                contactId: f.get('contactId'),
+                doctorId: doctor,
+                startsAt: slot.startsAt,
+                durationMinutes: slot.durationMinutes,
+                visitKind: modify ? undefined : f.get('visitKind') || undefined,
+              },
+              chosen,
+              modify ? undefined : availability,
+            ),
+          );
           toast[result.overlaps ? 'warning' : 'success'](
             result.overlaps
               ? 'Cita registrada con solapamiento: verifica la agenda.'
@@ -219,6 +317,54 @@ export function AppointmentForm({
             → Vincular paciente.
           </FieldDescription>
         </UiField>
+        {!modify && !!catalogue?.items.some((s) => s.active) && (
+          <UiField>
+            <FieldLabel htmlFor="appointment-service">Servicio</FieldLabel>
+            <NativeSelect
+              id="appointment-service"
+              value={serviceId}
+              onChange={(e) => {
+                setServiceId(e.target.value);
+                setDuration(null);
+              }}
+            >
+              <NativeSelectOption value="">Sin servicio</NativeSelectOption>
+              {catalogue.items
+                .filter((s) => s.active)
+                .map((s) => (
+                  <NativeSelectOption key={s.id} value={s.id}>
+                    {s.name}
+                  </NativeSelectOption>
+                ))}
+            </NativeSelect>
+            <FieldDescription>
+              Opcional. Con servicio, los horarios y la duración son los que Hospital da para ese
+              servicio.
+            </FieldDescription>
+          </UiField>
+        )}
+        {chosen && (
+          <UiField>
+            <FieldLabel htmlFor="appointment-duration">Duración (minutos)</FieldLabel>
+            <Input
+              id="appointment-duration"
+              type="number"
+              min={5}
+              max={240}
+              step={5}
+              value={minutes ?? ''}
+              onChange={(e) => {
+                const value = Number(e.target.value);
+                setDuration(value >= 5 && value <= 240 && value % 5 === 0 ? value : null);
+              }}
+            />
+            {!!availability?.bookingConfiguration?.resources.length && (
+              <Badge variant="secondary" className="self-start">
+                Reserva sillón
+              </Badge>
+            )}
+          </UiField>
+        )}
         <UiField>
           <FieldLabel htmlFor="appointment-date">Fecha</FieldLabel>
           <Input
