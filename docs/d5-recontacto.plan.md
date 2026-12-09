@@ -305,3 +305,30 @@ mutante de SRV-13 sin la excepción de emergencia en `d5r3-rec-mutant.log` (`Ass
 | Respuesta partida en dos mensajes (Important, seguridad clínica) | La pregunta se busca contra `before` (el mensaje del agente antes del turno) y la respuesta en todo el turno, como `alarm`. Regresión `A_yes_to_the_emergency_question_split_over_two_messages_is_the_urgent_handoff` («Sí» + «es mi niña», «si» + «mi bebé tiene 2 meses»). |
 | Conexión caída en `Observe` | El filtro toma `Npgsql.NpgsqlException` (incluye `PostgresException`): un fallo transitorio cuenta un aviso fallido y no aborta la pasada. La prueba simula una `NpgsqlException`, que es lo que lanza `ExecuteSql*`, y comprueba `ReminderSyncError`. |
 | Criterios que citaban textos viejos | RCT-11 (`recontacto-con-plantilla.md`) y SRV-13 (`agendar-por-servicio.md`, `reception-agent.md`) citan el texto construido y la enmienda. |
+
+### 7.4 Ronda B (2026-12-09): decisión del consejo d5
+
+Los Important de las rondas 3 a 5 eran una sola clase de bug: el orden emergencia > menor > resto repartido en comprobaciones sueltas
+sobre entradas distintas y en dos sitios. La ronda B lo reemplaza por `AgentGuard.Triage(turn, emergencyOpen) -> Urgent | Minor | Model`
+(SRV-15) y retira la enmienda de la ronda 3 de SRV-13. `AgentRuntime` decide sólo con su resultado (urgente arriba, menor en su sitio
+de siempre, tras la petición explícita de persona) y el error de herramienta `forOther` sale de `AgentGuard.OtherError(triage)`.
+
+Criterio de salida (todo se cumple):
+
+| | Criterio | Resultado |
+|---|---|---|
+| (i) | Theory `TriageTable` ≥ 16 filas, una por Important de las rondas 1–5 con la ronda citada | 29 filas en `AgentTriageTests` |
+| (ii) | `ForMinor`, `AnswersEmergency`, `NamesEmergency` cero veces en `AgentRuntime*.cs` | 0 |
+| (iii) | Recorrido con modelo falso que llama a `propose_action`: «No, quiero una cita para mi hijo de 6 años» con la pregunta abierta sin «propio WhatsApp», sin `proposal:*` y con la oferta SRV-13; «Sí» + «es mi niña» partido ⇒ traspaso urgente | verde |
+| (iv) | Mutantes M1 (minor antes que urgent), M2 (`!emergencyOpen` en (c)), M3 (`OtherError` ignora Minor) muertos | 21, 6 y 1 rojos |
+| (v) | Recepción 1919 + N, 0 rojos, EVD-5 sin cambio | `Passed: 1952, Failed: 0, Total: 1952` (+33: 29 filas, 2 pruebas puras, 3 recorridos; −1 la prueba retirada de la ronda 3) |
+| (vi) | Revisión adversaria sólo sobre el diff de Triage, su cableado y el error de herramienta; un Important cuenta si es una fila que falla | pendiente |
+
+**Salida C preacordada**, sin nueva deliberación: si la revisión trae un Important que exige reordenar o una cuarta ruta, o un segundo
+Important de clasificación, o la misma puerta falla dos veces: con «¿Es una emergencia?» abierta todo lo que no sea un «no» puro va a
+una persona (urgente si hay `AnswersEmergency`) y nunca al modelo; un menor va siempre a una persona. Después se fusiona. No hay ronda 6.
+
+Recortes que no bloquean: sesgo de `SaysYes` asumido y en la cola del dueño (OQ-D5-8); candado consultivo de la pasada de avisos como
+límite conocido, ticket D5-T1 (`aviso-de-cambio-de-cita.md`); `for_whom`/`forChild` es de D4, que extiende `Triage` (Minor pasa a ser el
+flujo del tutor) en vez de añadir otro parche; deploy, `backend:live`, Playwright RCT-14/AVC-13/15, SRV-12 en vivo y evals reales
+siguen pendientes y escalados antes de cualquier deploy.

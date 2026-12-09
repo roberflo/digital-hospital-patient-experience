@@ -22,7 +22,7 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
     Guid activeJobId;
     // State of the turn in progress; the runtime is resolved once per job.
     Conversation conv = null!; Contact contact = null!; Channel channel = null!; Job job = null!; long revision;
-    TimeZoneInfo zone = TimeZoneInfo.Utc; readonly StringBuilder grounding = new(); string? proposal, summary, second; bool withHour; int calls; readonly List<Choice> slots = []; List<(HospitalProfessional Doctor, HospitalSlot Slot, DateTimeOffset Local)> dayFree = []; Guid? readDoctor; List<Message> session = []; readonly Dictionary<Guid, string> doctors = []; bool askEmergency, symptoms, emergencyAsked, emergencyLine,foreignId, refill, startIntake, forOther; DateOnly? firstDay; string? offer; string?[] known = []; bool stopped, delivered, noted; ExceptionDispatchInfo? fault; Guid? unverified; string heard = ""; Attention attention = Attention.Recommended;
+    TimeZoneInfo zone = TimeZoneInfo.Utc; readonly StringBuilder grounding = new(); string? proposal, summary, second; bool withHour; int calls; readonly List<Choice> slots = []; List<(HospitalProfessional Doctor, HospitalSlot Slot, DateTimeOffset Local)> dayFree = []; Guid? readDoctor; List<Message> session = []; readonly Dictionary<Guid, string> doctors = []; AgentGuard.Route triage; bool askEmergency, symptoms, emergencyAsked, emergencyLine,foreignId, refill, startIntake, forOther; DateOnly? firstDay; string? offer; string?[] known = []; bool stopped, delivered, noted; ExceptionDispatchInfo? fault; Guid? unverified; string heard = ""; Attention attention = Attention.Recommended;
     // What the agent waits on lives in PendingActions, each matched to the message that asked (MR-40). Held this turn, stamped when that message goes out.
     static readonly TimeSpan ProposalLife = TimeSpan.FromMinutes(15), IntakeLife = TimeSpan.FromMinutes(30), QuestionLife = TimeSpan.FromHours(24), ServicesLife = TimeSpan.FromHours(2);
     readonly List<PendingAction> held = [];
@@ -57,9 +57,13 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
             && JsonSerializer.Deserialize<Intake>(asking, Json)!.AsksEmergencyContact
             || await Open("question").AnyAsync(x => x.Code == "emergency-contact" && x.PromptMessageId == before.Id, ct)
             || await LegacyQuestion(before, ct) == "emergency-contact");
-        // Each message on its own, so a negation in one does not swallow the sign in another; and joined, for a sign split across them
-        // («me duele» + «el pecho») or in a message whose job a newer one coalesced.
-        var alarm = turn.Append(latest.Body).Append(string.Join("\n", turn)).Any(text => AgentGuard.NamesEmergency(text, registering));
+        // The answer to «¿Es una emergencia?» is read over the whole turn, against the agent's message before it: a «Sí» + «es mi niña» the worker
+        // merged leaves this job with no prompt of its own (ronda 3).
+        var answered = before is not { Sender: "agent" } ? null : await Open("question").FirstOrDefaultAsync(x => x.Code == "emergency" && x.PromptMessageId == before.Id, ct);
+        var emergencyOpen = answered is not null || await LegacyQuestion(before, ct) == "emergency";
+        // SRV-15: the emergency, a minor or the model, decided once for the turn (AgentGuard.Triage); nothing below re-reads the patient for it.
+        triage = AgentGuard.Triage(turn, emergencyOpen, registering);
+        var urgentWhy = emergencyOpen ? "El paciente indica que es una emergencia." : "El paciente solicita atención personal o requiere valoración prioritaria.";
         // A reminder's «Cambiar fecha» / «Cancelar» carries the reminder (I-1): the existing flow acts on the appointment it was about.
         var fromReminder = await TappedReminder(latest.Body, ct); reminded = fromReminder?.Row.StartsAt;
         var tappedChoice = fromReminder is { } tappedReminder ? $"{tappedReminder.Verb} {tappedReminder.Row.AppointmentId}" : latest.Body;
@@ -68,14 +72,15 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
             // An emergency always gets the number. A tap of a registered patient is still served below, with no model.
             // Anything else is for the person who will answer: the patient is told so once it has been a while.
             var tap = latest.Body.Trim();
-            if (alarm) { await Handoff(conv, AgentGuard.Inbound(latest.Body, latest.Type, registering, alarm)!, ct, true); return; }
+            if (triage is AgentGuard.Route.Urgent) { await Handoff(conv, urgentWhy, ct, true); return; }
             if (contact.PatientId is null || !(tap is "AGENDAR" or "MISCITAS" or "RECETA" || tap.StartsWith("CONFIRMAR ", StringComparison.OrdinalIgnoreCase) || AgentGuard.SlotChoice(tap) is not null || AgentGuard.AppointmentChoice(tappedChoice) is not null)) { await StillWaiting(since, tenant.EmergencyPhone, ct); return; }
         }
-        else if (AgentGuard.Inbound(latest.Body, latest.Type, registering, alarm) is { } reason)
+        else if (triage is AgentGuard.Route.Urgent) { if (answered is not null) await Consume(answered, ct); await Handoff(conv, urgentWhy, ct, true); return; }
+        else if (AgentGuard.Inbound(latest.Body, latest.Type, registering) is { } reason)
         {
-            // An emergency, or a patient who asks for a person, goes at once. A file the agent cannot open is the patient's call.
-            if (!alarm && latest.Type != "text" && latest.Body == "[Archivo recibido]") await OfferPerson(reason, "Gracias por el archivo. Yo no puedo abrirlo, pero el equipo sí.", ct);
-            else await Handoff(conv, reason, ct, alarm, offerDoctor: true);
+            // A patient who asks for a person goes at once. A file the agent cannot open is the patient's call.
+            if (latest.Type != "text" && latest.Body == "[Archivo recibido]") await OfferPerson(reason, "Gracias por el archivo. Yo no puedo abrirlo, pero el equipo sí.", ct);
+            else await Handoff(conv, reason, ct, offerDoctor: true);
             return;
         }
         // The patient chose a person: with the button, or by saying yes to the offer just made. The team gets the reason the agent offered it for.
@@ -88,7 +93,7 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
             await Handoff(conv, why ?? "El paciente pidió hablar con una persona.", ct, offerDoctor: true); return;
         }
         if (latest.Body.Trim() is "MENU") { await conversations.Send(conv.Id, "Claro, aquí sigo.\n¿En qué te ayudo?", "agent", "agent:" + job.Id, ct: ct, choices: MenuNow); return; }
-        refill = AgentGuard.AsksNewPrescription(latest.Body); forOther = AgentGuard.ForSomeoneElse(latest.Body);
+        refill = AgentGuard.AsksNewPrescription(latest.Body); forOther = triage is AgentGuard.Route.Minor || AgentGuard.ForSomeoneElse(latest.Body);
         // An identifier dictated in the chat never selects whose data is read: the tools stay closed for this turn.
         foreignId = System.Text.RegularExpressions.Regex.IsMatch(latest.Body, @"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b");
         // What the agent asks follows what the hospital has set up. With no emergency number there is nothing to send the patient to:
@@ -97,15 +102,9 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
         // Asked in this conversation: the question went out and is still open, or it was answered.
         emergencyAsked = await db.PendingActions.AnyAsync(x => x.ConversationId == conv.Id && x.Kind == "question" && x.Code == "emergency" && x.PromptMessageId != null && (x.ConsumedAt != null || x.ExpiresAt > DateTimeOffset.UtcNow), ct);
         var asked = emergencyAsked || !emergencyLine;
-        // The answer to «¿Es una emergencia?» is read over the whole turn, against the agent's message before it: a «Sí» + «es mi niña» the worker
-        // merged leaves this job with no prompt of its own (ronda 3).
-        var answered = before is not { Sender: "agent" } ? null : await Open("question").FirstOrDefaultAsync(x => x.Code == "emergency" && x.PromptMessageId == before.Id, ct);
-        var emergencyOpen = answered is not null || await LegacyQuestion(before, ct) == "emergency";
-        if (emergencyOpen && turn.Any(AgentGuard.AnswersEmergency))
-        { if (answered is not null) await Consume(answered, ct); await Handoff(conv, "El paciente indica que es una emergencia.", ct, urgent: true); return; }
-        // SRV-13 (OQ-D5-7): a minor is booked by the desk with the guardian until D4; nobody tells the child to write from another WhatsApp.
-        // Never while «¿Es una emergencia?» waits for its answer: the emergency always wins, and what is not a «sí» goes to the model with the question.
-        if (!emergencyOpen && AgentGuard.ForMinor(latest.Body)) { await OfferPerson("Cita o registro de una persona menor de edad: la atiende recepción con su madre, padre o tutor.", "Las citas de menores las agenda una persona de recepción contigo, como su madre, padre o tutor.", ct, "¿Te paso con ella?", "Otra cosa"); return; }
+        // SRV-13 (OQ-D5-7), open question or not: a minor is booked by the desk with the guardian until D4, with the number for an emergency;
+        // nobody tells the child to write from another WhatsApp.
+        if (triage is AgentGuard.Route.Minor) { await OfferPerson("Cita o registro de una persona menor de edad: la atiende recepción con su madre, padre o tutor.", "Las citas de menores las agenda una persona de recepción contigo, como su madre, padre o tutor." + (emergencyLine ? $" Si es una emergencia, llama al *{tenant.EmergencyPhone}*." : ""), ct, "¿Te paso con ella?", "Otra cosa"); return; }
         if (ReminderRules.ConsentCommand(latest.Body) is {} consent)
         {
             await conversations.Send(conv.Id, consent=="on" ? "Registré tu autorización de recordatorios. Cuando tu expediente esté vinculado y el servicio activo, recibirás avisos a las 9:00 del día anterior y una hora antes. Puedes escribir BAJA para desactivarlos." : "Desactivé tus recordatorios y avisos de citas por WhatsApp. Ya no te escribiremos primero; tú puedes escribirnos cuando quieras.", "agent", "consent:"+job.Id, ct:ct);return;

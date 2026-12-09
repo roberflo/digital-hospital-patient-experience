@@ -119,6 +119,8 @@ public sealed partial class AppointmentReminderService(CrmDb db,TenantScope scop
                     }
                 await db.SaveChangesAsync(ct);
                 // The notices have their own failure: one of theirs never leaves this contact's reminders unsynced (plan §4).
+                // ponytail: the pass holds the tenant's session advisory lock; a dropped connection releases it and a second pass may send a
+                // pending notice twice. Ticket D5-T1 (aviso-de-cambio-de-cita.md, «Límite conocido»): a conditional UPDATE … WHERE status='pending' before sending.
                 try { await Observe(tenant,contact,channelId,all,now,ct); }
                 catch(Exception ex) when(ex is HospitalIntegrationException or HttpRequestException or DbUpdateException or Npgsql.NpgsqlException or JsonException or InvalidOperationException||ex is OperationCanceledException&&!ct.IsCancellationRequested)
                 { noticeFailures++; foreach(var entry in db.ChangeTracker.Entries<AppointmentNotice>().ToList()) entry.State=EntityState.Detached; } // a notice that failed to save is not saved again by the reminders

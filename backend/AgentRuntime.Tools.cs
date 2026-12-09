@@ -16,7 +16,7 @@ public sealed partial class AgentRuntime
     {
         if (++calls > AgentGuard.ToolBudget || !await Active(conv.Id, revision, ct)) { stopped = calls <= AgentGuard.ToolBudget; context.Terminate = true; return Result(new { error = "Atención automática pausada" }); }
         if (refill && context.Function.Name is "send_latest_prescription" or "send_prescription") return Result(new { error = "Piden una receta nueva o un resurtido: no entregues la anterior. Explica que una receta nueva la decide el doctor y usa handoff." });
-        if (forOther && context.Function.Name is "start_registration" or "propose_registration" or "propose_action") return Result(new { error = "La petición es para otra persona. Desde este número sólo se registra y se agenda a quien escribe: explícalo y di que esa persona escriba desde su propio WhatsApp o pase por recepción." });
+        if (forOther && context.Function.Name is "start_registration" or "propose_registration" or "propose_action") return Result(new { error = AgentGuard.OtherError(triage) });
         // hospital_contact and hospital_disciplines stay open with a foreign identifier, like the agenda: they take no argument and return what
         // the hospital says of itself to anyone, so there is nobody's data to select with them.
         if (foreignId && context.Function.Name is not ("handoff" or "record_note" or "hospital_availability" or "hospital_contact" or "hospital_disciplines")) return Result(new { error = "El mensaje trae un identificador ajeno. No consultes datos: explica que sólo atiendes al titular de esta conversación." });

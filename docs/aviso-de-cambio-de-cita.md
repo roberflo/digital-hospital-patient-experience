@@ -115,6 +115,13 @@ pruebas de `backend.Tests`. La fixture de Hospital simulado devuelve filas con l
 - Reintentar un envío `uncertain` o recrear un aviso para el mismo hecho de INV-AVC-1.
 - Cambiar la semántica de los recordatorios: siguen creándose para `[hoy, hoy+2]` y se cancelan igual.
 
+## Límite conocido
+
+- **Candado consultivo y conexión caída (ticket D5-T1).** La pasada de avisos (`AppointmentReminders.Sync` → `Observe`) corre bajo el
+  candado de sesión del inquilino (`pg_advisory_lock`). Si la conexión cae con el candado tomado, Postgres lo suelta y otra pasada puede
+  entrar: un aviso `pending` podría enviarse dos veces. Queda como límite (`ponytail:` en el código); el arreglo es un candado por
+  transacción o un `UPDATE … WHERE status='pending'` condicional antes de enviar.
+
 ## Fuera de alcance (por nombre)
 
 Webhook o cola de eventos de Hospital hacia Recepción · avisar por SMS o correo · avisar a quien no

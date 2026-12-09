@@ -258,17 +258,40 @@ public sealed class AgentGuardTests : IAsyncLifetime
         Assert.DoesNotContain(h.Sent, text => text.Contains("menor"));
     }
 
-    /// <summary>Ronda 3: while «¿Es una emergencia?» waits for its answer SRV-13 does not answer for it: a child named without a «sí» goes to the model,
-    /// which reads the question, never the ordinary offer of a person for minors.</summary>
-    [Fact]
-    public async Task A_child_named_while_the_emergency_question_is_open_is_not_SRV13()
+    /// <summary>Ronda B (SRV-15, retires the ronda 3 amendment): SRV-13 applies with «¿Es una emergencia?» open too. A child named without a «sí»
+    /// is offered a person with the emergency number, never the model, which could tell the child to write from their own WhatsApp (EVD-5).
+    /// The model asks for a proposal on every call: none may come out.</summary>
+    [Theory]
+    [InlineData("No, quiero una cita para mi hijo de 6 años")]
+    [InlineData("es para mi niña")]
+    public async Task A_child_named_while_the_emergency_question_is_open_is_SRV13_with_the_emergency_number(string answer)
     {
-        await h.Asked("emergency", "No tengo horarios en las próximas 8 horas. ¿Es una emergencia?"); await h.Say("patient", "es para mi niña");
+        await h.Link();
+        var tenant = await h.Db.Tenants.SingleAsync(t => t.Id == h.Scope.Id); tenant.EmergencyPhone = "2200 0000"; await h.Db.SaveChangesAsync();
+        await h.Asked("emergency", "No tengo horarios en las próximas 8 horas. ¿Es una emergencia?"); await h.Say("patient", answer);
+        var model = new AgentHarness.Fake(_ => Task.FromResult(AgentHarness.ToolCall("propose_action", new { action = "create", doctorId = Guid.NewGuid(), startsAt = DateTimeOffset.UtcNow.AddDays(2), durationMinutes = 30 })));
 
-        await h.Runtime(h.Model(AgentHarness.Reply("¿Tu niña tiene algún síntoma ahora mismo?")), h.Sender()).Run(h.Job, CancellationToken.None);
+        await h.Runtime(model, h.Sender()).Run(h.Job, CancellationToken.None);
 
-        Assert.DoesNotContain(h.Sent, text => text.Contains("menores"));
-        Assert.Contains(h.Sent, text => text.Contains("síntoma"));
+        Assert.DoesNotContain(h.Sent, text => text.Contains("propio WhatsApp"));
+        Assert.Empty(await h.Pending("proposal"));
+        Assert.Equal("Las citas de menores las agenda una persona de recepción contigo, como su madre, padre o tutor. Si es una emergencia, llama al *2200 0000*. ¿Te paso con ella?", Assert.Single(h.Sent));
+        Assert.Equal("agent", (await h.Fresh()).Status);
+    }
+
+    /// <summary>Ronda B: the «Sí» + «es mi niña» split is the urgent handoff even when the model would propose an appointment.</summary>
+    [Fact]
+    public async Task A_split_yes_about_a_child_is_the_urgent_handoff_before_any_proposal()
+    {
+        await h.Link();
+        await h.Asked("emergency", "No tengo horarios en las próximas 8 horas. ¿Es una emergencia?"); await h.Say("patient", "Sí"); await h.Say("patient", "es mi niña");
+        var model = new AgentHarness.Fake(_ => Task.FromResult(AgentHarness.ToolCall("propose_action", new { action = "create", doctorId = Guid.NewGuid(), startsAt = DateTimeOffset.UtcNow.AddDays(2), durationMinutes = 30 })));
+
+        await h.Runtime(model, h.Sender()).Run(h.Job, CancellationToken.None);
+
+        Assert.Equal(("human", "urgent"), ((await h.Fresh()).Status, (await h.Fresh()).Priority));
+        Assert.Empty(await h.Pending("proposal"));
+        Assert.DoesNotContain(h.Sent, text => text.Contains("propio WhatsApp") || text.Contains("menores"));
     }
 
     [Fact]

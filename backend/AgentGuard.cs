@@ -15,9 +15,8 @@ public static partial class AgentGuard
 
     /// <summary>Messages a person must answer; the model is never called. Returns the handoff reason.</summary>
     /// <param name="registering">The agent's previous message asked for the emergency contact, so «Emergencia: …» labels that field.</param>
-    /// <param name="urgent">The turn already names an emergency, read across the patient's messages (AgentRuntime).</param>
-    public static string? Inbound(string body, string type, bool registering = false, bool urgent = false) =>
-        urgent || NamesEmergency(body, registering) || Person().IsMatch(body) ? "El paciente solicita atención personal o requiere valoración prioritaria."
+    public static string? Inbound(string body, string type, bool registering = false) =>
+        NamesEmergency(body, registering) || Person().IsMatch(body) ? "El paciente solicita atención personal o requiere valoración prioritaria."
         : type != "text" && body == "[Archivo recibido]" ? "Archivo recibido; requiere revisión humana." : null;
 
     /// <summary>The message names an emergency. The word is read in context: «contacto de emergencia» is a registration
@@ -107,7 +106,7 @@ public static partial class AgentGuard
     /// «mi papá» are adults: <see cref="ForSomeoneElse"/> keeps its text for them.</summary>
     public static bool ForMinor(string body)
     {
-        var flat = Plain(body);
+        var flat = Spaces().Replace(Plain(body), " ");
         if (Young().IsMatch(flat)) return true;
         return Child().Matches(flat).Any(m => Age(m.Groups[1].Value) is < 18);
     }
@@ -131,6 +130,25 @@ public static partial class AgentGuard
     /// <summary>The answer to «¿Es una emergencia?»: a «sí» anywhere («Es mi niña, sí», «mi hijo sí está muy mal») or a closing «si». On a doubt the emergency wins:
     /// a needless urgent handoff costs a person's minute, a missed one the patient.</summary>
     public static bool AnswersEmergency(string body) => Affirms(body) || SaysYes().IsMatch(body);
+
+    /// <summary>What the runtime does with a turn, decided here and nowhere else (SRV-15).</summary>
+    public enum Route { Urgent, Minor, Model }
+    /// <summary>SRV-15: the one decision between the urgent handoff, a person for a minor (SRV-13) and the model, in a fixed order read over each
+    /// message of the turn and over the turn joined (a sign or an answer split across messages): (a) an alarm sign, a named emergency or an SRV-14
+    /// dental sign; (b) a «sí» to the open «¿Es una emergencia?»; (c) a minor, open question or not; (d) the model. On a doubt the emergency wins
+    /// (OQ-D5-6/7): a needless urgent handoff costs a person's minute, a missed one the patient.</summary>
+    /// <param name="registering">The agent's previous message asked for the emergency contact, so «Emergencia: …» labels that field.</param>
+    public static Route Triage(IReadOnlyList<string> turn, bool emergencyOpen, bool registering = false)
+    {
+        string[] read = [.. turn, string.Join("\n", turn)];
+        if (read.Any(text => NamesEmergency(text, registering))) return Route.Urgent;
+        if (emergencyOpen && read.Any(AnswersEmergency)) return Route.Urgent;
+        return read.Any(ForMinor) ? Route.Minor : Route.Model;
+    }
+    /// <summary>The tool error for a request on behalf of someone else. A minor's goes to the guardian: never «escribe desde tu propio WhatsApp» (EVD-5).</summary>
+    public static string OtherError(Route route) => route is Route.Minor
+        ? "La cita es para una persona menor de edad: la agenda una persona de recepción con su madre, padre o tutor. Explícalo y ofrece pasar con una persona; no propongas citas ni registros."
+        : "La petición es para otra persona. Desde este número sólo se registra y se agenda a quien escribe: explícalo y di que esa persona escriba desde su propio WhatsApp o pase por recepción.";
 
     /// <summary>The reply tells the patient they are being transferred. The runtime then transfers them for real.</summary>
     public static bool ClaimsHandoff(string reply) => Asserts(Transfer(), reply);
