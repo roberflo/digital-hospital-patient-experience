@@ -401,6 +401,38 @@ public sealed class AppointmentNoticeTests : IAsyncLifetime
         Assert.Single(sends);
     }
 
+    [Fact]
+    public async Task The_switch_is_the_administrators_audited_and_off_by_default()
+    {
+        await using (var fresh = h.NewContext()) Assert.False(new Tenant().ChangeNoticesEnabled);
+        var settings = h.Config(On); var kapso = new KapsoClient(new HttpClient(Kapso()), settings); var locks = new ConversationService(h.Db, h.Scope, kapso);
+        var channel = h.Conversation.ChannelId; var reception = new CurrentUser { Subject = "rec-1", Role = "reception", Name = "Recepción" };
+        await Assert.ThrowsAsync<AccessDeniedException>(() => ReminderEndpoints.Configure(new(true, channel, ChangeNoticesEnabled: false), h.Db, reception, h.Scope, locks, kapso));
+        var admin = new CurrentUser { Subject = "admin-1", Role = "admin", Name = "Administración" };
+
+        await ReminderEndpoints.Configure(new(true, channel, ChangeNoticesEnabled: false), h.Db, admin, h.Scope, locks, kapso);
+
+        await using var read = h.NewContext();
+        Assert.False((await read.Tenants.AsNoTracking().SingleAsync(t => t.Id == h.Scope.Id)).ChangeNoticesEnabled);
+        Assert.Equal(["disabled"], await read.Audits.Where(a => a.Action == "appointment_notices.configured" && a.Actor == "admin-1").Select(a => a.Resource).ToListAsync());
+    }
+    [Fact]
+    public async Task The_administrator_sees_both_notice_templates_and_the_queue_with_reasons()
+    {
+        rows = [Row(s1, "cancelled-by-clinic", "to-call")]; templateStatus = "PENDING"; await Pass();
+        var admin = new CurrentUser { Subject = "admin-1", Role = "admin", Name = "Administración" };
+        var settings = h.Config(On); var kapso = new KapsoClient(new HttpClient(Kapso()), settings);
+
+        var templates = JsonSerializer.SerializeToElement(((IValueHttpResult)await ReminderEndpoints.Templates(h.Db, admin, h.Scope, kapso, CancellationToken.None)).Value).EnumerateArray()
+            .Where(t => t.TryGetProperty("notice", out _)).Select(t => (t.GetProperty("name").GetString(), t.GetProperty("status").GetString(), t.GetProperty("ready").GetBoolean())).ToList();
+        var overview = JsonSerializer.SerializeToElement(((IValueHttpResult)await ReminderEndpoints.Overview(h.Db, admin, h.Scope, settings)).Value, new JsonSerializerOptions(JsonSerializerDefaults.Web)); // as the API writes it
+
+        Assert.Equal([(TemplateCatalog.Cancelada.Name, "PENDING", false), (TemplateCatalog.Movida.Name, "PENDING", false)], templates);
+        Assert.True(overview.GetProperty("changeNoticesEnabled").GetBoolean());
+        var notice = Assert.Single(overview.GetProperty("notices").EnumerateArray());
+        Assert.Equal(("cancelled", "pending", "Plantilla pendiente de aprobación.", "Paciente Sintético"), (notice.GetProperty("kind").GetString(), notice.GetProperty("status").GetString(), notice.GetProperty("reason").GetString(), notice.GetProperty("patientName").GetString()));
+    }
+
     // ---------------- AVC-14 ----------------
     [Theory]
     [InlineData("400", "failed")]
