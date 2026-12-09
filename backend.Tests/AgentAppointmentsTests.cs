@@ -26,6 +26,21 @@ public sealed class AgentAppointmentsTests : IAsyncLifetime
         Assert.Equal(["AGENDAR", "MISCITAS", "RECETA", "PERSONA"], Options().Select(o => o.Id));
     }
 
+    /// <summary>D5 SRV-11: an appointment with a service says the service's name; the chair it reserves is never said to the patient.</summary>
+    [Fact]
+    public async Task Service_name_shown_never_the_resource()
+    {
+        await h.Link(); var appointment = Guid.NewGuid();
+        var row = new { appointmentId = appointment, clinicianId = doctor, clinicianName = "Dra. Sintética Rivas", scheduledStart = In(3, 16), durationMinutes = 60, status = "booked",
+            service = new { serviceId = Guid.NewGuid(), serviceVersion = 1, code = "DENT-PROFI", name = "Profilaxis (limpieza dental)", discipline = "dentistry", schemaVersion = 1 },
+            resourceReservation = new { schemaVersion = 1, configurationVersion = 2, suggestedDurationMinutes = 60, resources = new[] { new { resourceId = Guid.NewGuid(), name = "Sillón Azul", version = 1 } } } };
+
+        var card = await Say("MISCITAS", h.Hospital(appointments: [row]));
+
+        Assert.Contains("*Servicio:* Profilaxis (limpieza dental)", card);
+        Assert.DoesNotContain("Sillón", card);
+    }
+
     [Fact]
     public async Task OneAppointmentIsShownWithWhatCanBeDoneToIt()
     {

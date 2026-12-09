@@ -14,7 +14,7 @@ public sealed partial class AgentIntegrationTests:IAsyncLifetime {
         var connection=Environment.GetEnvironmentVariable("TEST_DATABASE");
         if(string.IsNullOrEmpty(connection))throw new InvalidOperationException("Run scripts/test-backend.sh to provide the isolated PostgreSQL database.");
         options=new DbContextOptionsBuilder<CrmDb>().UseNpgsql(connection).Options;db=new(options,scope,protection);await db.Database.MigrateAsync();
-        config=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>{{"SEND_ENABLED","true"},{"NVIDIA_API_KEY","synthetic"},{"AI_MODEL","synthetic"},{"KAPSO_API_KEY","synthetic"}}).Build();
+        config=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>{{"SEND_ENABLED","true"},{"NVIDIA_API_KEY","synthetic"},{"AI_MODEL","synthetic"},{"KAPSO_API_KEY","synthetic"},{"AGENT_DISCLOSURE","off"}}).Build(); // RCT-18 off: these texts predate it (AgentDisclosureTests)
         db.Tenants.Add(new Tenant{Id=scope.Id,Name="Synthetic tenant",AgentEnabled=true});await db.SaveChangesAsync();
         contact=new(){TenantId=scope.Id,Name="Synthetic",Phone="50370000000",PhoneHash=Guid.NewGuid().ToString()};var channel=new Channel{TenantId=scope.Id,Name="Synthetic",PhoneNumberId=Guid.NewGuid().ToString("N"),Enabled=true};db.Add(contact);db.Add(channel);
         conversation=new(){TenantId=scope.Id,ChannelId=channel.Id,ContactId=contact.Id,Status="agent",LastInboundAt=DateTimeOffset.UtcNow};db.Add(conversation);

@@ -36,25 +36,76 @@ public sealed partial class HospitalClient(HttpClient http, IConfiguration confi
 
     /// <summary>The hospital has no phone-search API. The caller supplies its tenant-scoped
     /// contact's linked patient id; this verifies the current hospital phone before disclosure.</summary>
+    /// <param name="allowGuardian">MEN-2 (docs/agent-menores.md): the same gate also lets through a phone that is one of the patient's guardians in
+    /// Hospital while Hospital says their rights still hold (<c>guardianRightsApply</c>, computed by Hospital on this very request). Only the
+    /// link of a dependent passes it (MEN-6, MEN-17); the appointment paths keep the default until MEN-2's conversation has its own wave, as do
+    /// prescriptions and every clinical read: the patient's own phone. Recepción never
+    /// computes an age: a Hospital that does not send the fields reads as false and the guardian path stays closed.</param>
     public async Task<HospitalPatient> GetVerifiedPatientAsync(
-        Guid tenantId, Guid patientId, string senderPhone, CancellationToken ct = default)
+        Guid tenantId, Guid patientId, string senderPhone, CancellationToken ct = default, bool allowGuardian = false)
     {
         var patient = await ReadAsync<HospitalPatient>(tenantId, $"v1/patients/{patientId:D}", ct);
+        var sender = NormalizePhone(senderPhone);
         // Criterio 25: a phone Hospital marks for review is nobody's verified number, whatever its digits.
-        if (patient.PatientId != patientId || patient.PhoneNeedsReview || NormalizePhone(patient.Phone) != NormalizePhone(senderPhone)
-            || NormalizePhone(senderPhone) is null)
+        var holder = sender is not null && !patient.PhoneNeedsReview && NormalizePhone(patient.Phone) == sender;
+        var guardian = sender is not null && allowGuardian && patient.GuardianRightsApply && (patient.Guardians ?? []).Any(g => NormalizePhone(g.Phone) == sender);
+        if (patient.PatientId != patientId || !(holder || guardian))
             throw new HospitalIntegrationException("hospital.patient_phone_mismatch", HttpStatusCode.NotFound);
-        return patient;
+        return patient with { VerifiedAsGuardian = guardian };
+    }
+    /// <summary>The record as Hospital has it, with no phone check: only for a person of the team, as themselves (<see cref="AsUser"/>), who sees
+    /// the minors linked to a contact even after they turned 18 (MEN-6). Never for the agent.</summary>
+    public async Task<HospitalPatient> GetPatientForStaffAsync(Guid tenantId, Guid patientId, CancellationToken ct = default)
+    {
+        if (userBearer is null) throw new InvalidOperationException("Only a person of the team reads a record without its phone.");
+        var patient = await ReadAsync<HospitalPatient>(tenantId, $"v1/patients/{patientId:D}", ct);
+        return patient.PatientId == patientId ? patient : throw new HospitalIntegrationException("hospital.patient_not_found", HttpStatusCode.NotFound);
     }
 
-    public Task<HospitalBookingOptions> GetAvailabilityAsync(Guid tenantId, DateOnly from,
-        DateOnly to, Guid? clinicianId = null, CancellationToken ct = default)
+    /// <param name="service">D5 (SRV-1): the service the slots are for; Hospital then keeps only its eligible professionals and marks what a
+    /// resource of the service would clash with. Its <c>bookingConfiguration</c> is read and an incoherent one fails closed.</param>
+    /// <param name="durationMinutes">The service's duration, when it differs from the grid's (SRV-2).</param>
+    public async Task<HospitalBookingOptions> GetAvailabilityAsync(Guid tenantId, DateOnly from,
+        DateOnly to, Guid? clinicianId = null, CancellationToken ct = default, ServiceChoice? service = null, int? durationMinutes = null)
     {
         if (to < from || to.DayNumber - from.DayNumber > 30)
             throw new ArgumentException("Availability requires a range of at most 31 days.");
         var filter = clinicianId is { } id ? $"&clinicianId={id:D}" : "";
-        return ReadAsync<HospitalBookingOptions>(tenantId,
+        if (service is not null) filter += $"&serviceId={service.ServiceId:D}&serviceVersion={service.ServiceVersion}" + (durationMinutes is { } minutes ? $"&durationMinutes={minutes}" : "");
+        var options = await ReadAsync<HospitalBookingOptions>(tenantId,
             $"v1/agenda/booking-options?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}{filter}", ct);
+        if (service is not null && options.BookingConfiguration is { } c && (c.ServiceId != service.ServiceId || c.ConfigurationVersion < 0
+            || c.ConfigurationVersion == 0 && (c.SuggestedDurationMinutes is not null || c.Resources is { Count: > 0 })
+            || c.SuggestedDurationMinutes is { } suggested && !ServiceDuration(suggested) || c.Resources is null))
+            throw new HospitalIntegrationException("hospital.invalid_response", HttpStatusCode.BadGateway);
+        return options;
+    }
+    /// <summary>A duration Hospital accepts for a service: 5–240 minutes, in steps of 5 (<c>configuration_invalid</c> otherwise).</summary>
+    public static bool ServiceDuration(int minutes) => minutes is >= 5 and <= 240 && minutes % 5 == 0;
+    /// <summary>SRV-2 (A-12): the service's slots and the duration they are for. With a duration already known (a second page, a tap, the desk) it is
+    /// asked for at once; otherwise read without one and, when Hospital suggests another than the grid's, read again once with it.</summary>
+    public async Task<(HospitalBookingOptions Options, int? Duration)> GetServiceAvailabilityAsync(Guid tenantId, DateOnly from, DateOnly to, Guid? clinicianId, ServiceChoice service, int? known = null, CancellationToken ct = default)
+    {
+        var options = await GetAvailabilityAsync(tenantId, from, to, clinicianId, ct, service, known);
+        if (known is not null) return (options, known);
+        if (options.BookingConfiguration?.SuggestedDurationMinutes is not { } suggested) return (options, null);
+        if (options.Professionals.SelectMany(p => p.Days).SelectMany(d => d.Slots).All(slot => slot.DurationMinutes == suggested)) return (options, suggested);
+        return (await GetAvailabilityAsync(tenantId, from, to, clinicianId, ct, service, suggested), suggested);
+    }
+    /// <summary>SRV-3 (A-15, enmienda 2026-12-08): a slot is offered for a service of <paramref name="duration"/> minutes when Hospital offers it free
+    /// and, if it is shorter, the professional's next slots of that day follow it without a gap, free, and each offered or reserved only for its own
+    /// interval («resource-reserved»: Hospital already checked the resources for this start). Any other reason, a gap or another day: no.</summary>
+    public static bool CoversService(HospitalBookingDay day, HospitalSlot first, int duration)
+    {
+        if (!first.Offered || first.TakenBy != 0) return false;
+        var end = first.StartsAt.AddMinutes(duration); var covered = first.StartsAt.AddMinutes(first.DurationMinutes);
+        foreach (var next in day.Slots.Where(x => x.StartsAt > first.StartsAt).OrderBy(x => x.StartsAt))
+        {
+            if (covered >= end) break;
+            if (next.StartsAt != covered || next.TakenBy != 0 || !(next.Offered || next.Reason == "resource-reserved")) return false;
+            covered = next.StartsAt.AddMinutes(next.DurationMinutes);
+        }
+        return covered >= end;
     }
 
     /// <summary>The day agenda without the patient contact Hospital publishes on rows «por avisar» (AGB-3): Recepción has no use for it,
@@ -70,13 +121,14 @@ public sealed partial class HospitalClient(HttpClient http, IConfiguration confi
     public static DateOnly ClinicalDay(DateTimeOffset instant, string timeZone) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant,TimeZoneInfo.FindSystemTimeZoneById(timeZone)).Date);
 
-    public async Task<bool> IsSlotAvailableAsync(Guid tenantId,Guid doctor,DateTimeOffset start,int duration,string timeZone,CancellationToken ct=default)
+    public async Task<bool> IsSlotAvailableAsync(Guid tenantId,Guid doctor,DateTimeOffset start,int duration,string timeZone,CancellationToken ct=default,ServiceChoice? service=null)
     {
         ValidateAppointment(doctor,start,duration);
         var day=ClinicalDay(start,timeZone);
-        var options=await GetAvailabilityAsync(tenantId,day,day,doctor,ct);
-        return options.Professionals.Where(p=>p.ClinicianId==doctor).SelectMany(p=>p.Days).SelectMany(d=>d.Slots)
-            .Any(slot=>slot.StartsAt==start&&slot.Offered&&slot.TakenBy==0&&slot.DurationMinutes>=duration);
+        var options=await GetAvailabilityAsync(tenantId,day,day,doctor,ct,service,service is null?null:duration);
+        var days=options.Professionals.Where(p=>p.ClinicianId==doctor).SelectMany(p=>p.Days);
+        if(service is not null)return days.Any(d=>d.Slots.FirstOrDefault(slot=>slot.StartsAt==start) is {} first&&CoversService(d,first,duration));
+        return days.SelectMany(d=>d.Slots).Any(slot=>slot.StartsAt==start&&slot.Offered&&slot.TakenBy==0&&slot.DurationMinutes>=duration);
     }
 
     public async Task<JsonElement> GetPatientAppointmentRangeAsync(Guid tenantId,Guid patientId,string phone,DateOnly from,DateOnly to,CancellationToken ct=default)
@@ -131,10 +183,15 @@ public sealed partial class HospitalClient(HttpClient http, IConfiguration confi
                 startsAt = x.GetProperty("scheduledStart").GetDateTimeOffset(),
                 durationMinutes = x.GetProperty("durationMinutes").GetInt32(),
                 doctor = x.GetProperty("clinicianName").GetString(),
-                status = x.GetProperty("status").GetString()
+                status = x.GetProperty("status").GetString(),
+                // SRV-11: the service's name when the row has one; its resources (the chair) never leave here.
+                service = x.TryGetProperty("service", out var service) && service.ValueKind == JsonValueKind.Object && service.TryGetProperty("name", out var name) ? name.GetString() : null
             }).ToArray(), Json);
     }
 
+    /// <summary>D5 (SRV-6): what Hospital answers when a create or move with a service cannot go ahead. Named so the caller says why.</summary>
+    public static readonly string[] ServiceRefusals = ["scheduling.resource_conflict", "scheduling.resource_unavailable", "scheduling.configuration_changed", "scheduling.configuration_required",
+        "scheduling.service_changed", "scheduling.service_inactive", "scheduling.specialty_unavailable", "scheduling.clinician_service_ineligible", "scheduling.service_not_found"];
     /// <summary>MR-41: Hospital keeps a create's key per tenant and caller; the same key and body answers the original, another body is a
     /// 409 <c>*.idempotency_key_reused</c>. This is Hospital's own format, checked here so a key it would refuse is never sent.</summary>
     public static string IdempotencyKey(string key) =>
@@ -150,7 +207,10 @@ public sealed partial class HospitalClient(HttpClient http, IConfiguration confi
             throw new ArgumentException("Unknown hospital visit kind.");
         // Hospital deliberately accepts attributed overlaps. The caller must surface Overlaps. Sent again with the same key after a timeout,
         // Hospital answers the original appointment (MR-41); nothing here retries it, and a reused key is the caller's to reconcile.
-        using var response = await SendAsync(tenantId, HttpMethod.Post, "v1/agenda", input, ct, idempotencyKey);
+        // D5 (SRV-5, plan D-1, HD5-3): with a service, the explicit routes that keep the key, as Hospital's web chooses them; without, as before.
+        var route = input.ConfigurationVersion is not null ? "v1/agenda/resource-bookings" : input.ServiceId is not null ? "v1/agenda/service-bookings" : "v1/agenda";
+        if (input.ServiceId is null != input.ServiceVersion is null || input.ConfigurationVersion is not null && input.ServiceId is null) throw new ArgumentException("Servicio incompleto.");
+        using var response = await SendAsync(tenantId, HttpMethod.Post, route, input, ct, idempotencyKey);
         return await ParseAsync<HospitalAppointmentCreated>(response, ct);
     }
 
@@ -162,6 +222,16 @@ public sealed partial class HospitalClient(HttpClient http, IConfiguration confi
         ValidateAppointment(clinicianId, startsAt, durationMinutes);
         using var response = await SendAsync(tenantId, HttpMethod.Post,
             $"v1/agenda/{appointmentId:D}/reschedule", new { startsAt, clinicianId, durationMinutes }, ct);
+    }
+
+    /// <summary>D5 (AVC-10, HD5-2): Hospital's «por avisar» list learns that the patient got the clinic's cancellation. Always the service account:
+    /// the worker calls it, never a person (INV-HD5-2). Hospital refuses an appointment no longer cancelled by the clinic with
+    /// <c>scheduling.notice_requires_clinic_cancellation</c> (400).
+    /// Only «notified»: Hospital lets the service account write any state there (matrix HD5-2), so Recepción never names another (INV-HD5-2).</summary>
+    public async Task RecordNoticeAsync(Guid tenantId, Guid appointmentId, CancellationToken ct = default)
+    {
+        if (userBearer is not null) throw new InvalidOperationException("Hospital's notice is recorded by the service account, never by a person.");
+        using var response = await SendAsync(tenantId, HttpMethod.Post, $"v1/agenda/{appointmentId:D}/notice", new { state = "notified" }, ct);
     }
 
     public async Task CancelAppointmentAsync(Guid tenantId, Guid patientId, string senderPhone,
@@ -357,14 +427,14 @@ public sealed partial class HospitalClient(HttpClient http, IConfiguration confi
             // RXE-C5: Documents names why it refused a file (type, size); the code carries no PHI, the response's text is never read.
             var documents=body is MultipartFormDataContent && status is HttpStatusCode.BadRequest or HttpStatusCode.NotFound;
             // A keyed create refused for its key is named (MR-41): the caller reconciles it instead of reading a generic 409.
-            if(commercial || documents || idempotencyKey is not null && status==HttpStatusCode.Conflict)
+            if(commercial || documents || idempotencyKey is not null && status==HttpStatusCode.Conflict || status is HttpStatusCode.Conflict or HttpStatusCode.BadRequest && path.StartsWith("v1/agenda",StringComparison.Ordinal) && method==HttpMethod.Post)
             {
                 try
                 {
                     var problem=await response.Content.ReadFromJsonAsync<JsonElement>(ct);
                     if(problem.TryGetProperty("code",out var value)&&value.GetString() is {} named && (commercial || documents
                         ? (commercial ? named.StartsWith("commercial.",StringComparison.Ordinal) : named.StartsWith("documents.",StringComparison.Ordinal) || PatientMissing.Contains(named)) && named.Length<100 && named.All(c=>char.IsAsciiLetterOrDigit(c)||c is '.' or '_')
-                        : named is "scheduling.idempotency_key_reused" or "patient.idempotency_key_reused"))code=named;
+                        : named is "scheduling.idempotency_key_reused" or "patient.idempotency_key_reused" || ServiceRefusals.Contains(named)))code=named;
                 }
                 catch(JsonException) { }
             }
@@ -497,6 +567,8 @@ public sealed class HospitalIntegrationException(string code, HttpStatusCode sta
         "hospital.customer_identity_mismatch" => "El cliente Hospital no coincide con el teléfono o expediente de este contacto.",
         "hospital.not_configured" => "Tu cuenta del Hospital está reconocida. El administrador debe habilitar la agenda para este hospital desde la configuración de la plataforma.",
         "hospital.credentials_missing" or "hospital.token_request_failed" or "hospital.token_missing" or "hospital.token_tenant_or_expiry_invalid" => "No pudimos acceder a Hospital. Tu cuenta sigue vinculada; pide al administrador que revise la conexión.",
+        "hospital.not_guardian" => "Este teléfono no figura como tutor de ese paciente en Hospital.",
+        "hospital.patient_is_minor" => "Es menor de edad: vincúlalo como dependiente de su tutor.",
         "hospital.patient_phone_mismatch" => "El teléfono del expediente no coincide con el contacto. Corrige los datos en Hospital antes de vincular.",
         "hospital.user_forbidden" => "Tu usuario no tiene permiso para esto en Hospital.",
         "hospital.user_session_expiring" => "Tu sesión está por vencer; recarga y vuelve a intentar.",
@@ -522,16 +594,34 @@ public sealed class HospitalIntegrationException(string code, HttpStatusCode sta
     public HttpStatusCode StatusCode { get; } = statusCode;
 }
 
-public sealed record HospitalPatient(Guid PatientId, string GivenNames, string FamilyNames, string? Phone, string? Email, bool PhoneNeedsReview = false)
+/// <param name="Guardians">MEN-1: the legal guardians Hospital has, each with their phone. <paramref name="GuardianRightsApply"/>: Hospital's answer,
+/// on the clinic's day, to whether they still act for the patient; absent (an older Hospital) it is false and the guardian path stays closed.</param>
+public sealed record HospitalPatient(Guid PatientId, string GivenNames, string FamilyNames, string? Phone, string? Email, bool PhoneNeedsReview = false,
+    IReadOnlyList<HospitalGuardian>? Guardians = null, bool GuardianRightsApply = false, string? BirthDate = null)
 {
+    /// <summary>Set by <see cref="HospitalClient.GetVerifiedPatientAsync"/>: the phone was let through as a guardian's, not as the patient's own.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool VerifiedAsGuardian { get; init; }
+    /// <summary>The first given name, the only name of a minor the chat ever says (INV-M2).</summary>
+    public string FirstName => GivenNames.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
     public override string ToString() => $"HospitalPatient {PatientId}";
 }
+public sealed record HospitalGuardian(string? FullName, string? Relationship, string? Phone)
+{
+    public override string ToString() => "HospitalGuardian";
+}
 public sealed record HospitalAppointmentCreate(Guid PatientId, Guid ClinicianId, DateTimeOffset StartsAt,
-    int DurationMinutes, string VisitKind);
+    int DurationMinutes, string VisitKind,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? ServiceId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? ServiceVersion = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? ConfigurationVersion = null);
+/// <summary>D5: a service of Hospital's catalogue at the version a read published (INV-SRV-1).</summary>
+public sealed record ServiceChoice(Guid ServiceId, int ServiceVersion);
+/// <summary>D5 (SRV-1): <c>bookingConfiguration</c> of a read with a service; null when the service has none.</summary>
+public sealed record HospitalBookingConfiguration(Guid ServiceId, int ConfigurationVersion, int? SuggestedDurationMinutes, IReadOnlyList<JsonElement>? Resources);
 public sealed record HospitalAppointmentCreated(Guid AppointmentId, string Status, bool Overlaps);
 public sealed record HospitalAppointmentRow(Guid AppointmentId, Guid PatientId, string VisitKind, string Status);
 public sealed record HospitalBookingOptions(string ClinicalDayFrom, string ClinicalDayTo, int MaxDaysPerQuery,
-    string RollState, IReadOnlyList<HospitalProfessional> Professionals);
+    string RollState, IReadOnlyList<HospitalProfessional> Professionals, HospitalBookingConfiguration? BookingConfiguration = null);
 public sealed record HospitalProfessional(Guid ClinicianId, string ClinicianName, string PlaceName,
     int DefaultDurationMinutes, IReadOnlyList<HospitalBookingDay> Days);
 public sealed record HospitalBookingDay(string ClinicalDay, string State, int TakenSlotCount,

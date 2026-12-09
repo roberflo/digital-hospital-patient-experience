@@ -20,6 +20,7 @@ import {
 } from './ui/item';
 import { NativeSelect, NativeSelectOption } from './ui/native-select';
 import { Separator } from './ui/separator';
+import { Switch } from './ui/switch';
 import { inZone, zoneName } from '@/lib/format';
 
 type Reminder = {
@@ -32,8 +33,20 @@ type Reminder = {
   reason?: string;
   deliveryStatus?: string;
 };
+/** D5 (AVC-15): an automatic notice that the clinic cancelled or moved an appointment. */
+export type ChangeNotice = {
+  id: string;
+  patientName?: string;
+  kind: 'cancelled' | 'moved';
+  startsAt: string;
+  status: string;
+  reason?: string;
+  deliveryStatus?: string;
+};
 type Settings = {
   enabled: boolean;
+  changeNoticesEnabled?: boolean;
+  notices?: ChangeNotice[];
   channelId?: string;
   dayTemplate: string;
   hourTemplate: string;
@@ -77,11 +90,15 @@ export function AppointmentReminders({ me }: { me: Me }) {
   });
   const { data: channels } = useSWR<Channel[]>('/channels', fetcher);
   const [busy, setBusy] = useState(false);
-  const [templates, setTemplates] = useState<{ name: string; status: string; ready: boolean }[]>();
+  const [templates, setTemplates] =
+    useState<
+      { name: string; status: string; ready: boolean; notice?: boolean; purpose?: string }[]
+    >();
   async function save(
     enabled: boolean,
     channelId?: string,
     templates?: { dayTemplate: string; hourTemplate: string },
+    changeNoticesEnabled?: boolean,
   ) {
     setBusy(true);
     try {
@@ -89,6 +106,7 @@ export function AppointmentReminders({ me }: { me: Me }) {
         enabled,
         channelId: channelId || null,
         ...templates,
+        ...(changeNoticesEnabled === undefined ? {} : { changeNoticesEnabled }),
       });
       await mutate();
       toast.success('Recordatorios actualizados');
@@ -156,6 +174,23 @@ export function AppointmentReminders({ me }: { me: Me }) {
                   ))}
               </NativeSelect>
             </Field>
+            {/* AVC-13: the administrator decides whether the clinic's cancellations and moves are told by template. */}
+            <div className="flex items-start gap-3">
+              <Switch
+                id="change-notices"
+                checked={!!data.changeNoticesEnabled}
+                disabled={busy || !data.channelId}
+                onCheckedChange={(on) => void save(data.enabled, data.channelId, undefined, on)}
+              />
+              <label htmlFor="change-notices" className="flex flex-col gap-0.5 text-sm">
+                <span className="font-medium">Avisar cancelaciones y cambios de la clínica</span>
+                <span className={hint}>
+                  Cuando la clínica cancela o mueve una cita en Hospital, el paciente con
+                  autorización recibe una plantilla con la fecha y la hora. Nada más: ni doctor, ni
+                  motivo.
+                </span>
+              </label>
+            </div>
             <div className="flex flex-wrap gap-2">
               <Button
                 disabled={busy || !data.channelId}
@@ -220,9 +255,9 @@ export function AppointmentReminders({ me }: { me: Me }) {
                 <p className={hint}>
                   Las plantillas nuevas se leen mejor y llevan el botón «No más recordatorios».
                   Mientras no las uses se envían las actuales, solo si Meta las aprueba y son
-                  compatibles: «Comprobar plantillas» lo muestra. «Usar plantillas nuevas» se
-                  guarda solo cuando Meta ya aprobó las dos; si no, no cambia nada y hay que
-                  volver a pulsarlo después de la aprobación.
+                  compatibles: «Comprobar plantillas» lo muestra. «Usar plantillas nuevas» se guarda
+                  solo cuando Meta ya aprobó las dos; si no, no cambia nada y hay que volver a
+                  pulsarlo después de la aprobación.
                 </p>
               )}
               {!data.sendEnabled && (
@@ -242,7 +277,7 @@ export function AppointmentReminders({ me }: { me: Me }) {
               </p>
               {templates?.map((t, i) => (
                 <p key={t.name} className={hint}>
-                  {i === 0 ? 'Día anterior' : 'Una hora antes'}:{' '}
+                  {t.notice ? t.purpose : i === 0 ? 'Día anterior' : 'Una hora antes'}:{' '}
                   {t.ready
                     ? 'Aprobada y lista'
                     : t.status === 'PENDING'
@@ -263,6 +298,13 @@ export function AppointmentReminders({ me }: { me: Me }) {
                 <AlertCircle />
                 <AlertDescription>{data.error}</AlertDescription>
               </Alert>
+            )}
+            {!!data.notices?.length && (
+              <>
+                <Separator />
+                <h3 className="text-sm font-medium">Avisos de cambios de la clínica</h3>
+                <ChangeNotices notices={data.notices} format={format} />
+              </>
             )}
             <Separator />
             <h3 className="text-sm font-medium">Últimos 100 recordatorios</h3>
@@ -303,6 +345,50 @@ export function AppointmentReminders({ me }: { me: Me }) {
         )}
       </CardContent>
     </Card>
+  );
+}
+/** A notice waiting on Meta's approval: the patient does not know yet, so it is not shown as on its way. */
+const blocked = (n: ChangeNotice) =>
+  n.status === 'pending' && n.reason === 'Plantilla pendiente de aprobación.';
+/** AVC-15: each notice with its state and why, so the desk knows whom to call. */
+export function ChangeNotices({
+  notices,
+  format,
+}: {
+  notices: ChangeNotice[];
+  format: (value: string) => string;
+}) {
+  return (
+    <ItemGroup>
+      {notices.map((n, index) => (
+        <div key={n.id} role="listitem" className="flex flex-col">
+          {index > 0 && <ItemSeparator />}
+          <Item size="sm" className="px-0">
+            <ItemContent className="min-w-0">
+              <ItemTitle>{n.patientName ?? 'Paciente'}</ItemTitle>
+              <ItemDescription className="line-clamp-none">
+                {n.kind === 'cancelled'
+                  ? 'La clínica canceló la cita del'
+                  : 'La clínica movió la cita al'}{' '}
+                {format(n.startsAt)}
+              </ItemDescription>
+              {n.reason && (
+                <p className="text-xs wrap-anywhere text-muted-foreground">{n.reason}</p>
+              )}
+            </ItemContent>
+            <ItemActions>
+              {blocked(n) ? (
+                <Badge variant="destructive">Bloqueado: plantilla pendiente</Badge>
+              ) : (
+                <Badge variant={tones[shown(n)] ?? 'outline'}>
+                  {statuses[shown(n)] ?? n.status}
+                </Badge>
+              )}
+            </ItemActions>
+          </Item>
+        </div>
+      ))}
+    </ItemGroup>
   );
 }
 type Tomorrow = {

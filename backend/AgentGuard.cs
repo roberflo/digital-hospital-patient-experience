@@ -94,6 +94,17 @@ public static partial class AgentGuard
     /// <summary>The request is for someone else («registra a mi papá», «una cita a mi hijo»). A record or an appointment made from here
     /// would belong to that person and be tied to the sender's phone, so neither is offered.</summary>
     public static bool ForSomeoneElse(string body) => Other().IsMatch(body);
+    /// <summary>MEN-17 (docs/agent-menores.md): the writer speaks of their child. Read only to keep the prescription tools closed (INV-M2); it routes nothing.</summary>
+    public static bool ForAChild(string body) => Child().IsMatch(body);
+    /// <summary>SRV-9 (INV-SRV-4, A-13): a service may enter a proposal when it is the assessment visit, or when the patient named it: a distinctive word of
+    /// its name is in what they wrote («limpieza» for «Profilaxis (limpieza dental)»). Symptoms never choose a treatment.</summary>
+    public static bool AllowsService(string kind, string name, string patient)
+    {
+        if (kind == "consultation") return true;
+        var said = Plain(patient);
+        return Regex.Matches(Plain(name), @"\p{L}{5,}").Select(m => m.Value).Where(word => !GenericService.Contains(word)).Any(word => Regex.IsMatch(said, $@"\b{word}"));
+    }
+    static readonly string[] GenericService = ["dental", "dentales", "consulta", "servicio", "valoracion", "tratamiento", "control", "general", "odontologia", "odontologica"];
 
     /// <summary>The patient wants a prescription that does not exist yet. Re-sending the previous one would be a refill nobody authorised.</summary>
     public static bool AsksNewPrescription(string body) => Refill().IsMatch(body);
@@ -223,6 +234,7 @@ public static partial class AgentGuard
     [GeneratedRegex(@"^(VERCITA|CANCELAR|MOVER) ([0-9a-fA-F-]{36})(?: (\S{1,40}) ([0-9a-fA-F-]{36}) (\d{1,3})(?: (.{1,60}))?)?$")] private static partial Regex Appointment();
     // ponytail: the closed list of relatives people actually name; «para una amiga de mi tía» is left to the prompt and the evals.
     [GeneratedRegex(@"(?i)\b(?:registr|inscrib|ag[eé]nd|cita|apunt|anot)\w*\b.{0,40}?\b(?:a|para|de)\s+(?:mi|mis|nuestr[oa])\s+(?:pap[aá]|mam[aá]|padres?|madre|espos[oa]|marido|mujer|hij[oa]s?|herman[oa]|abuel[oa]|t[ií][oa]|novi[oa]|pareja|suegr[oa]|niet[oa]|sobrin[oa]|amig[oa]|vecin[oa]|jef[ea]|beb[eé]|ni[ñn][oa])\b")] private static partial Regex Other();
+    [GeneratedRegex(@"(?i)\b(?:mi|mis|nuestr[oa]s?)\s+(?:hij(?:it)?[oa]s?|ni[ñn](?:it)?[oa]s?|beb[eé]s?|pequeñ(?:it)?[oa]s?)\b")] private static partial Regex Child();
     [GeneratedRegex(@"[^\p{L}\p{M} .'-]")] private static partial Regex Unsafe();
     [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
     [GeneratedRegex(@"\d+(?:[.,]\d+)*")] private static partial Regex Number();

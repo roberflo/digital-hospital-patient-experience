@@ -11,7 +11,27 @@ public sealed class ConversationService(CrmDb db, TenantScope scope, KapsoClient
     {
         RequireKey(requestKey);
         using var lease = await Lock(id, ct);
-        var existing = await db.Messages.SingleOrDefaultAsync(x => x.RequestKey == requestKey, ct); if (existing is not null) { if (existing.ConversationId != id || existing.Body != body || existing.MediaId != mediaId || existing.Type != type) throw new ArgumentException("Clave de envío reutilizada"); return existing; }
+        // RCT-18: the agent's first message of a session (none of its own in the last 24 h) says it is an automatic assistant. A replay of the same
+        // send matches with or without it, so the key never reads as reused.
+        var tenant = sender == "agent" && kapso.DisclosesAgent ? await db.Tenants.Where(x => x.Id == scope.Id).Select(x => new { x.Name, x.EmergencyPhone }).SingleAsync(ct) : null;
+        var tenantName = tenant?.Name;
+        var disclosure = tenantName is null ? null : Disclosure(tenantName);
+        // The notice never comes in front of what to do in an emergency, nor asks to write PERSONA once a person has the conversation (a handoff,
+        // a failed turn): it follows the message, without «Escribe PERSONA», and is left out if it would cost the message its buttons (reviews).
+        var handoff = requestKey.StartsWith("handoff", StringComparison.Ordinal) || requestKey.StartsWith("failed:", StringComparison.Ordinal)
+            || body.Contains("Si es una emergencia", StringComparison.Ordinal) || tenant?.EmergencyPhone is { Length: > 0 } phone && body.Contains(phone, StringComparison.Ordinal)
+            // The triage question, in its text or as its button, is an emergency message too (review of round 2).
+            || body.Contains(AgentGuard.EmergencyQuestion, StringComparison.OrdinalIgnoreCase) || choices?.Options.Any(o => o.Id == "EMERGENCIA") == true;
+        var automatic = tenantName is null ? null : Automatic(tenantName);
+        var existing = await db.Messages.SingleOrDefaultAsync(x => x.RequestKey == requestKey, ct); if (existing is not null) { if (existing.ConversationId != id || (existing.Body != body && existing.Body != disclosure + "\n\n" + body && existing.Body != body + "\n\n" + automatic) || existing.MediaId != mediaId || existing.Type != type) throw new ArgumentException("Clave de envío reutilizada"); return existing; }
+        if (disclosure is not null && body != disclosure && type == "text" && !await db.Messages.AnyAsync(x => x.ConversationId == id && x.Sender == "agent" && x.CreatedAt > DateTimeOffset.UtcNow.AddHours(-24), ct)
+            && await db.Tenants.AnyAsync(x => x.Id == scope.Id && x.Mode != "reminders", ct))
+        {
+            if (handoff) { if (choices is null || body.Length > Choices.MaxBody || body.Length + automatic!.Length + 2 <= Choices.MaxBody) body = body + "\n\n" + automatic; }
+            // Too long to carry its buttons with the notice in front: the notice goes alone just before, so the buttons are not lost.
+            else if (choices is not null && body.Length <= Choices.MaxBody && body.Length + disclosure.Length + 2 > Choices.MaxBody) await Send(id, disclosure, "agent", requestKey.Length <= 94 ? requestKey + ":aviso" : requestKey[..94] + ":aviso", ct: ct);
+            else body = disclosure + "\n\n" + body;
+        }
         var conv = await db.Conversations.SingleAsync(x => x.Id == id, ct);
         await db.Entry(conv).ReloadAsync(ct);
         if (actingSubject is not null && conv.AssignedTo != actingSubject) throw new ArgumentException("La conversación se transfirió a otra persona. Revisa el responsable antes de responder.");
@@ -35,7 +55,13 @@ public sealed class ConversationService(CrmDb db, TenantScope scope, KapsoClient
             // succeeded. Either way retain the attempted message and never retry automatically.
             var refused = ex is HttpRequestException { StatusCode: { } code } && (int)code is >= 400 and < 500;
             message.Status = ex is ArgumentException || refused ? "failed" : "uncertain"; conv.Status = "human";
-            db.Activities.Add(new Activity { TenantId = scope.Id, ConversationId = id, ContactId = conv.ContactId, Kind = "delivery", Actor = "Sistema", ActorRole = "system", Body = message.Status == "uncertain" ? "Entrega sin confirmar. Comprueba WhatsApp antes de volver a enviar."
+            Failed(conv, message, ex, refused);
+        }
+        conv.LastMessage=body.Length>160?body[..160]:body;conv.Revision++; conv.UpdatedAt = DateTimeOffset.UtcNow; await db.SaveChangesAsync(CancellationToken.None); return message;
+    }
+    /// <summary>The delivery note of a send that failed or is in doubt, by what Kapso answered (never retried).</summary>
+    void Failed(Conversation conv, Message message, Exception ex, bool refused) =>
+            db.Activities.Add(new Activity { TenantId = scope.Id, ConversationId = conv.Id, ContactId = conv.ContactId, Kind = "delivery", Actor = "Sistema", ActorRole = "system", Body = message.Status == "uncertain" ? "Entrega sin confirmar. Comprueba WhatsApp antes de volver a enviar."
                 : !refused ? "El envío no está habilitado o fue rechazado localmente."
                 : (ex as HttpRequestException)!.StatusCode switch
                 {
@@ -43,9 +69,38 @@ public sealed class ConversationService(CrmDb db, TenantScope scope, KapsoClient
                     System.Net.HttpStatusCode.TooManyRequests => "WhatsApp limitó los envíos; el mensaje no salió. Inténtalo en unos minutos.",
                     _ => "WhatsApp rechazó el envío; el mensaje no salió."
                 } });
+    /// <summary>D5 (D-3): what a template send asked for, compared on a replay. Kept in <see cref="Message.MediaName"/> of a «template» message.
+    /// ponytail: a file-name column reused; a column of its own the day something else needs the template's body.</summary>
+    public static string TemplateRequest(string name, Guid? appointmentId) => name + "@" + (appointmentId?.ToString("D") ?? "-");
+    /// <summary>D5 (RCT-9, RCT-10): the inbox's template, once every refusal has been checked by the caller under this conversation's lock. The message
+    /// (the exact preview), the person's audit and the activity are saved before Kapso is called; a failure is «failed» or «uncertain», never retried.</summary>
+    public async Task<Message> SendTemplate(Guid id, CatalogEntry entry, IReadOnlyDictionary<string, string> values, string preview, string request, string requestKey, string language, CurrentUser actor, CancellationToken ct = default)
+    {
+        RequireKey(requestKey);
+        using var lease = await Lock(id, ct);
+        var conv = await db.Conversations.SingleAsync(x => x.Id == id, ct); await db.Entry(conv).ReloadAsync(ct);
+        var channel = await db.Channels.SingleAsync(x => x.Id == conv.ChannelId, ct); var contact = await db.Contacts.SingleAsync(x => x.Id == conv.ContactId, ct);
+        var message = new Message { TenantId = scope.Id, ConversationId = id, Body = preview, Sender = "human", RequestKey = requestKey, Type = "template", MediaName = request, Status = "sending" }; db.Add(message);
+        db.Activities.Add(new Activity { TenantId = scope.Id, ConversationId = id, ContactId = conv.ContactId, MessageId = message.Id, Kind = "response", Actor = actor.Name, ActorRole = actor.Role, ActorSubject = actor.Subject,
+            Body = $"Plantilla «{entry.Purpose}» enviada por WhatsApp." });
+        db.Audits.Add(new Audit { TenantId = scope.Id, Actor = actor.Subject, Action = "message.template_sent", Resource = message.Id.ToString() });
+        await db.SaveChangesAsync(ct);
+        try
+        {
+            message.ExternalId = (await kapso.SendTemplate(channel.PhoneNumberId, contact.Phone, entry.Name, language, entry.Parameters.Select(p => (p, values[p])).ToList(), ct)).Id; message.Status = "sent";
         }
-        conv.LastMessage=body.Length>160?body[..160]:body;conv.Revision++; conv.UpdatedAt = DateTimeOffset.UtcNow; await db.SaveChangesAsync(CancellationToken.None); return message;
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or ArgumentException)
+        {
+            var refused = ex is HttpRequestException { StatusCode: { } code } && (int)code is >= 400 and < 500;
+            message.Status = ex is ArgumentException || refused ? "failed" : "uncertain";
+            Failed(conv, message, ex, refused);
+        }
+        conv.LastMessage = preview.Length > 160 ? preview[..160] : preview; conv.Revision++; conv.UpdatedAt = DateTimeOffset.UtcNow; await db.SaveChangesAsync(CancellationToken.None); return message;
     }
+    /// <summary>RCT-18 (OQ-D5-5): what the agent says first in each session. Tuteo, like the rest of its messages (A-5).</summary>
+    public static string Disclosure(string tenant) => $"Soy el asistente automático de *{tenant}*. Escribe PERSONA para hablar con alguien.";
+    /// <summary>The notice at the end of a handoff: that it was automatic, without asking for what already happened.</summary>
+    public static string Automatic(string tenant) => $"Soy el asistente automático de *{tenant}*.";
     public static void RequireKey(string requestKey) { if (string.IsNullOrWhiteSpace(requestKey) || requestKey.Length > 100) throw new ArgumentException("Idempotency-Key requerido"); }
     /// <summary>What every send needs, checked by Send and, before it changes the conversation, by whoever takes it to reply (INV-5).</summary>
     public async Task<Channel> RequireSendable(Conversation conv, bool manual, CancellationToken ct = default)

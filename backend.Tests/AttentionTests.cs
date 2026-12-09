@@ -98,4 +98,15 @@ public sealed class AttentionTests : IAsyncLifetime
         Assert.Contains("recepción te registra", Assert.Single(h.Sent));
         Assert.Empty(await h.Pending("intake"));
     }
+
+    // D4, revisión ronda final (Important): the switch is not the tenant's to turn on. «Cómo atiende mi recepción» saves the other choices and
+    // keeps whatever is stored for it; only the owner turns it on, after the exit criterion (docs/agent-menores.md § Interruptor).
+    [Fact]
+    public void TheDependentsSwitchIsNotATenantChoice()
+    {
+        Assert.False(new Attention(Dependents: true).Over(Attention.Recommended).Dependents);
+        Assert.Equal("person", new Attention(Symptoms: "person", Dependents: true).Over(Attention.Recommended).Symptoms);
+        Assert.True(new Attention(Dependents: false).Over(new Attention(Dependents: true)).Dependents);
+        Assert.Throws<ArgumentException>(() => new Attention(Symptoms: "diagnose").Over(Attention.Recommended));
+    }
 }

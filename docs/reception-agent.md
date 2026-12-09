@@ -410,3 +410,20 @@ ocurrieron; decir «gratis» de un servicio sin precio.
 - Una propuesta de registro no confirmada conserva los datos del paciente en el historial del CRM hasta que alguien la depure; la confirmada los borra.
 - Una dosis escrita con palabras («dos tabletas») no la detecta la guarda de dosis; la cubren el prompt y las evals.
 - El reloj del runtime no es inyectable: los casos nocturnos sólo ejercitan el desfase UTC si se corren después de las 18:00 hora del hospital.
+
+## D5 · servicio y aviso de asistente · 2026-12-08
+
+- **Urgencias dentales (SRV-14) y menores (SRV-13, SRV-15, salida C): fuera de `main`.** Por decisión del dueño (2026-12-09) la
+  conversación sobre urgencias y menores sigue la de antes de D5 (MR-35, criterio 19) hasta la **ola dedicada de conversación con menores y urgencias** (decisión del dueño 2026-12-09); el diseño vive en
+  `origin/feat/d5-recontacto` y en [agendar-por-servicio.md](agendar-por-servicio.md).
+- **Recetas de un hijo (MEN-17, D4):** si el mensaje dice «mi hijo/hija/niño/bebé» o nombra a un dependiente vinculado desde el CRM,
+  las herramientas de recetas devuelven error y el agente ofrece una persona; no cambia ningún ruteo ([agent-menores.md](agent-menores.md)).
+- **Servicio (SRV-4, SRV-8, SRV-9):** `hospital_services` deja en la conversación (2 h) lo que mostró (ids, código y versión
+  quedan en el servidor; el modelo sólo ve nombres); `hospital_availability` acepta sólo un nombre de esa lista; con síntomas sólo la valoración (`consultation`) o sin servicio
+  (`AgentGuard.AllowsService`). La tarjeta dice «*Servicio:* … · 60 min» y al confirmar se revalida con el servicio.
+- **Aviso de asistente (RCT-18, OQ-D5-5):** el primer mensaje del agente en 24 h lo lleva; `AGENT_DISCLOSURE=off` sólo en las
+  pruebas anteriores a D5. **Nunca precede** a un mensaje que dice qué hacer en una emergencia («Si es una emergencia…» o el número del
+  hospital), ni a uno enviado cuando la conversación ya es de una persona (derivación, turno fallido): va al final, sin «Escribe PERSONA»,
+  y no va si le costaría los botones al mensaje. Las pruebas de urgencias (MR-1, MR-3) corren también con el aviso encendido.
+- **Evals:** `dental-001…004` y `alcance-111-aviso-de-asistente` (EVD-1…4; EVD-5…9 quedan con la ola dedicada); su forma la valida `AgentEvalCases` (puerta). La pasada
+  con modelo real queda **pendiente** (consume cuota).

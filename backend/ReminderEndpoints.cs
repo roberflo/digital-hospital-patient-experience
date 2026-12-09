@@ -3,7 +3,8 @@ using Microsoft.EntityFrameworkCore;
 using Recepcion.Integrations;
 namespace Recepcion;
 
-public record ReminderSettingsInput(bool Enabled,Guid? ChannelId,string? DayTemplate=null,string? HourTemplate=null);
+/// <param name="ChangeNoticesEnabled">D5 (AVC-13): «Avisar cancelaciones y cambios de la clínica»; null leaves it as it is.</param>
+public record ReminderSettingsInput(bool Enabled,Guid? ChannelId,string? DayTemplate=null,string? HourTemplate=null,bool? ChangeNoticesEnabled=null);
 public record ReminderConsentInput(bool Enabled);
 /// <summary>One line of «Recordatorios de mañana»: hour, contact name and state only (criterios 14, 16).</summary>
 /// <param name="ChangeRequested">The patient tapped «Cambiar fecha» or «Cancelar» on this reminder and nobody answered for the agent: the desk calls.</param>
@@ -66,31 +67,50 @@ public static class ReminderEndpoints
         if(input.DayTemplate is {} day)tenant.ReminderDayTemplate=day;
         if(input.HourTemplate is {} hour)tenant.ReminderHourTemplate=hour;
         db.Audits.Add(new Audit{TenantId=scope.Id,Actor=user.Subject,Action="appointment_reminders.configured",Resource=$"day={tenant.ReminderDayTemplate};hour={tenant.ReminderHourTemplate}"});
+        if(input.ChangeNoticesEnabled is {} notices&&notices!=tenant.ChangeNoticesEnabled)
+        {
+            tenant.ChangeNoticesEnabled=notices;
+            db.Audits.Add(new Audit{TenantId=scope.Id,Actor=user.Subject,Action="appointment_notices.configured",Resource=notices?"enabled":"disabled"});
+        }
         await db.SaveChangesAsync(ct);
+    }
+    /// <summary>The administrator's reminders page: settings, the reminder queue and, D5 (AVC-15), the clinic-change notices with their state and reason.</summary>
+    public static async Task<IResult> Overview(CrmDb db,CurrentUser user,TenantScope scope,IConfiguration config)
+    {
+        user.RequireAdmin();var t=await db.Tenants.SingleAsync(t=>t.Id==scope.Id);
+        var rows=await db.AppointmentReminders.OrderByDescending(r=>r.CreatedAt).Take(100).ToListAsync();
+        var notices=await db.AppointmentNotices.AsNoTracking().OrderByDescending(n=>n.CreatedAt).Take(100).ToListAsync();
+        var ids=rows.Select(r=>r.ContactId).OfType<Guid>().Concat(notices.Select(n=>n.ContactId)).Distinct().ToArray();var contacts=await db.Contacts.Where(c=>ids.Contains(c.Id)).ToDictionaryAsync(c=>c.Id);
+        var messageIds=rows.Select(r=>r.MessageId).Concat(notices.Select(n=>n.MessageId)).OfType<Guid>().ToArray();var deliveries=await db.Messages.Where(m=>messageIds.Contains(m.Id)).ToDictionaryAsync(m=>m.Id,m=>m.Status);
+        return Results.Ok(new{enabled=t.RemindersEnabled,channelId=t.ReminderChannelId,dayTemplate=t.ReminderDayTemplate,hourTemplate=t.ReminderHourTemplate,language=t.ReminderLanguage,
+            sendEnabled=config["REMINDERS_SEND_ENABLED"]=="true",lastSyncAt=t.ReminderLastSyncAt,error=t.ReminderSyncError,changeNoticesEnabled=t.ChangeNoticesEnabled,
+            consentingContacts=await db.Contacts.CountAsync(c=>c.PatientId!=null&&c.ReminderConsentAt!=null),
+            rows=rows.Select(r=>new{r.Id,r.AppointmentId,r.ContactId,patientName=r.ContactId is {} contact?contacts.GetValueOrDefault(contact)?.Name:null,r.StartsAt,r.DueAt,r.Window,r.Status,r.Reason,deliveryStatus=r.MessageId is {} m?deliveries.GetValueOrDefault(m):null}),
+            notices=notices.Select(n=>new{n.Id,n.AppointmentId,n.ContactId,patientName=contacts.GetValueOrDefault(n.ContactId)?.Name,n.Kind,n.PreviousStartsAt,n.StartsAt,n.Status,n.Reason,n.CreatedAt,deliveryStatus=n.MessageId is {} m?deliveries.GetValueOrDefault(m):null,n.HospitalNoticeAt})});
+    }
+    /// <summary>The templates of both reminder windows and, D5 (AVC-13), the two clinic-change notices, as Meta reports them on the reminders' number.</summary>
+    public static async Task<IResult> Templates(CrmDb db,CurrentUser user,TenantScope scope,KapsoClient kapso,CancellationToken ct)
+    {
+        user.RequireAdmin();var t=await db.Tenants.SingleAsync(t=>t.Id==scope.Id,ct);
+        var ch=await db.Channels.SingleOrDefaultAsync(c=>c.Id==t.ReminderChannelId,ct);if(ch is null)return Results.BadRequest(new{title="Guarda primero el número de recordatorios."});
+        var rows=new List<object>();foreach(var (name,window) in new[]{(t.ReminderDayTemplate,"day_before"),(t.ReminderHourTemplate,"hour_before")}){
+            var template=await kapso.ReminderTemplate(ch.PhoneNumberId,name,t.ReminderLanguage,ct);
+            rows.Add(new{name,status=template.ValueKind==JsonValueKind.Object?template.GetProperty("status").GetString():"NOT_FOUND",ready=KapsoClient.ValidReminderTemplate(template,window)});
+        }
+        var listed=await kapso.Templates(ch.PhoneNumberId,ct);
+        foreach(var entry in TemplateCatalog.Notices)
+        {
+            var template=KapsoClient.Find(listed,entry,t.ReminderLanguage);
+            rows.Add(new{name=entry.Name,status=template.ValueKind==JsonValueKind.Object?WhatsAppEndpoints.Get(template,"status")??"UNKNOWN":"NOT_FOUND",ready=KapsoClient.CatalogTemplate(template,entry),notice=true,purpose=entry.Purpose});
+        }
+        return Results.Ok(rows);
     }
     public static void MapReminderEndpoints(this WebApplication app)
     {
         var api=app.MapGroup("/api/appointment-reminders").RequireAuthorization();
-        api.MapGet("",async(CrmDb db,CurrentUser user,TenantScope scope,IConfiguration config)=>{
-            user.RequireAdmin();var t=await db.Tenants.SingleAsync(t=>t.Id==scope.Id);
-            var rows=await db.AppointmentReminders.OrderByDescending(r=>r.CreatedAt).Take(100).ToListAsync();
-            var ids=rows.Select(r=>r.ContactId).OfType<Guid>().Distinct().ToArray();var contacts=await db.Contacts.Where(c=>ids.Contains(c.Id)).ToDictionaryAsync(c=>c.Id);
-            var messageIds=rows.Select(r=>r.MessageId).OfType<Guid>().ToArray();var deliveries=await db.Messages.Where(m=>messageIds.Contains(m.Id)).ToDictionaryAsync(m=>m.Id,m=>m.Status);
-            return Results.Ok(new{enabled=t.RemindersEnabled,channelId=t.ReminderChannelId,dayTemplate=t.ReminderDayTemplate,hourTemplate=t.ReminderHourTemplate,language=t.ReminderLanguage,
-                sendEnabled=config["REMINDERS_SEND_ENABLED"]=="true",lastSyncAt=t.ReminderLastSyncAt,error=t.ReminderSyncError,
-                consentingContacts=await db.Contacts.CountAsync(c=>c.PatientId!=null&&c.ReminderConsentAt!=null),
-                rows=rows.Select(r=>new{r.Id,r.AppointmentId,r.ContactId,patientName=r.ContactId is {} contact?contacts.GetValueOrDefault(contact)?.Name:null,r.StartsAt,r.DueAt,r.Window,r.Status,r.Reason,deliveryStatus=r.MessageId is {} m?deliveries.GetValueOrDefault(m):null})});
-        });
+        api.MapGet("",(CrmDb db,CurrentUser user,TenantScope scope,IConfiguration config)=>Overview(db,user,scope,config));
         api.MapPut("/settings",async(ReminderSettingsInput input,CrmDb db,CurrentUser user,TenantScope scope,ConversationService service,KapsoClient kapso,CancellationToken ct)=>{await Configure(input,db,user,scope,service,kapso,ct);return Results.Ok();});
-        api.MapGet("/templates",async(CrmDb db,CurrentUser user,TenantScope scope,KapsoClient kapso,CancellationToken ct)=>{
-            user.RequireAdmin();var t=await db.Tenants.SingleAsync(t=>t.Id==scope.Id,ct);
-            var ch=await db.Channels.SingleOrDefaultAsync(c=>c.Id==t.ReminderChannelId,ct);if(ch is null)return Results.BadRequest(new{title="Guarda primero el número de recordatorios."});
-            var rows=new List<object>();foreach(var (name,window) in new[]{(t.ReminderDayTemplate,"day_before"),(t.ReminderHourTemplate,"hour_before")}){
-                var template=await kapso.ReminderTemplate(ch.PhoneNumberId,name,t.ReminderLanguage,ct);
-                rows.Add(new{name,status=template.ValueKind==JsonValueKind.Object?template.GetProperty("status").GetString():"NOT_FOUND",ready=KapsoClient.ValidReminderTemplate(template,window)});
-            }
-            return Results.Ok(rows);
-        });
+        api.MapGet("/templates",(CrmDb db,CurrentUser user,TenantScope scope,KapsoClient kapso,CancellationToken ct)=>Templates(db,user,scope,kapso,ct));
         api.MapGet("/tomorrow",(CrmDb db,CurrentUser user,TenantScope scope,CancellationToken ct)=>Tomorrow(db,user,scope,DateTimeOffset.UtcNow,ct));
         api.MapPost("/sync",async(HttpContext ctx,CurrentUser user,AppointmentReminderService service,CancellationToken ct)=>{user.RequireAdmin();await service.AsUser(Identity.Bearer(ctx)).SyncAsPerson(DateTimeOffset.UtcNow,ct);return Results.Ok(new{synced=true});});
         api.MapGet("/contacts/{id:guid}",async(Guid id,CrmDb db)=>{
