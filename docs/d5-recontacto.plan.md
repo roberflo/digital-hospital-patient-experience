@@ -256,3 +256,25 @@ código ya escrito y pegado en los logs `d5-rec-red1…3.log` y `d5-web-red.log`
   `AgentDisclosureTests`, `ServiceBookingTests` (SRV-1…3, 5…7, 11 del mostrador y del cliente) y `AgentServiceBookingTests`.
 - **R-0 (`docs/hospital-integration.md`)** documenta `noticeState`, `notice` y las rutas con servicio y clave (HD5-5).
 
+### 7.1 Ronda 2 (2026-12-09): revisión de la ronda 1
+
+Contra Hospital `origin/feat/d5-contrato` `f0f76b92` (simulado con su forma). Rojo pegado en `d5-r2-rec-red.log` (backend, 18 rojos
+por aserción) y `d5-r2-web-red.log` (8 rojos de `ui-tests`); verde en `d5-r2-rec-green.log` y en la suite completa
+(`d5-r2-rec-full.log`: `Passed: 1906, Failed: 0, Total: 1906`).
+
+| Hallazgo | Qué cambió |
+|---|---|
+| SRV-7 en el agente (Important) | MOVER de una cita con servicio lee `booking-options` con `serviceId/serviceVersion` de la cita y `durationMinutes` = su duración actual; el toque y la propuesta llevan esa duración y el servicio, y al confirmar el hueco se vuelve a comprobar con el servicio. El servicio retenido sólo se adjunta a un `reschedule` si es el de la cita. Prueba `Moving_an_appointment_with_a_service_reads_its_service_and_keeps_its_duration`. **Ya no es desvío.** |
+| Aviso de asistente y urgencia (Important ×2) | El traspaso (`handoff*`) ya no empieza con el aviso: empieza por el número o por «Le pasé tu consulta…» y termina con «Soy el asistente automático de *X*.», sin «Escribe PERSONA». Pruebas con el aviso **encendido** (como producción) para MR-35, SRV-14 y el traspaso normal en `AgentDisclosureTests`; evals `dental-006` y `dental-008` con `"disclosure": true`, `match` anclado al inicio y `noMatch: PERSONA`. **Desvío de RCT-18**: en un traspaso el aviso va al final y sin PERSONA (la regla «empieza con» sigue para lo demás). `AGENT_DISCLOSURE=off` sigue sólo en el arnés de las pruebas anteriores, que ya no son las únicas que cubren urgencia. |
+| Criterios sin su prueba (Important) | `tests/inbox-ux.spec.ts` RCT-14 (cuenta ≤ 2 clics en escritorio y móvil, captura de la previsualización) y `tests/reminders.spec.ts` AVC-13/AVC-15 **escritos**, typecheck y lint limpios, listados por Playwright (4 pruebas); **no corridos**: piden Keycloak. AVC-4 vuelve al recorrido completo de la tarjeta CANCELAR + Confirmar. SRV-12 vivo y la pasada real de evals siguen **pendientes**: la ola no está hecha hasta correrlos. |
+| «Novedad de cita» sobre la cita equivocada (Important) | Cada cita trae `status` y `service`; el selector dice «fecha · hora · servicio · Cancelada por la clínica»; se preselecciona la próxima `booked`. |
+| 401/403 al registrar `notified` | Ya no se toman por definitivos: motivo «Hospital no aceptó la cuenta de servicio…; se reintentará.», sin `HospitalNoticeAt`. |
+| `ExpectedStartsAt` sin limpiar | Un 4xx definitivo tras adoptar la fila provisional limpia la expectativa. |
+| INV-HD5-2 | `RecordNoticeAsync` ya no acepta `state`: siempre «notified». La política de Hospital (cualquier `state` para la cuenta de servicio) está escalada al dueño desde Hospital. |
+| Carga contra Kapso | Una lectura de plantillas por número y pasada (`listedTemplates`). |
+| AVC-11 BAJA | Por el webhook real (`BAJA_through_the_webhook_withdraws_a_pending_notice`); el caso duplicado de la teoría se retiró. La respuesta a BAJA dice que retira recordatorios y avisos. |
+| RCT-10 frente a RCT-12 | Manda RCT-12: quien envía toma la conversación (asignada y agente en pausa) **antes** de Kapso, como `SendMessage`; RCT-10 se lee como «el fallo no añade nada más». Sin cambio de código. |
+| UX de la bandeja | Fallo de Meta como línea visible (`templatesError`); `user_forbidden` de Hospital sólo afecta a «Novedad de cita»; motivo visible con `aria-describedby`; previsualización con negrita y pie; «Aprobada con otra forma: revísala en Meta»; «Enviada hoy · esperando respuesta» (`waiting`); relectura tras enviar o 409; clave nueva al cambiar de cita; «Seguimiento» pasa a «Retomar conversación». |
+| UX del agente | Menores: «Para agendar a un menor, te atiende una persona de recepción con su tutor. ¿Te paso con ella?» con «Otra cosa»; «persona.» y «Persona!» pasan con una persona. |
+| Cola de avisos | Pendiente por Meta: insignia «Bloqueado: plantilla pendiente»; un aviso fallido o incierto abre la conversación con prioridad alta. |
+
