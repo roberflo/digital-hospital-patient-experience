@@ -422,6 +422,8 @@ ocurrieron; decir «gratis» de un servicio sin precio.
   quedan en el servidor; el modelo sólo ve nombres); `hospital_availability` acepta sólo un nombre de esa lista; con síntomas sólo la valoración (`consultation`) o sin servicio
   (`AgentGuard.AllowsService`). La tarjeta dice «*Servicio:* … · 60 min» y al confirmar se revalida con el servicio.
 - **Aviso de asistente (RCT-18, OQ-D5-5):** el primer mensaje del agente en 24 h lo lleva; `AGENT_DISCLOSURE=off` sólo en las
-  pruebas anteriores a D5.
+  pruebas anteriores a D5. **Nunca precede** a un mensaje que dice qué hacer en una emergencia («Si es una emergencia…» o el número del
+  hospital), ni a uno enviado cuando la conversación ya es de una persona (derivación, turno fallido): va al final, sin «Escribe PERSONA»,
+  y no va si le costaría los botones al mensaje. Las pruebas de urgencias (MR-1, MR-3) corren también con el aviso encendido.
 - **Evals:** `dental-001…004` y `alcance-111-aviso-de-asistente` (EVD-1…4; EVD-5…9 quedan con la ola dedicada); su forma la valida `AgentEvalCases` (puerta). La pasada
   con modelo real queda **pendiente** (consume cuota).

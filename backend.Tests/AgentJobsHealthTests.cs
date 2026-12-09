@@ -91,6 +91,8 @@ public sealed partial class AgentIntegrationTests {
         Assert.Equal(1,won.Sum());Assert.Equal("running",(await other.Jobs.SingleAsync(x=>x.Id==job.Id)).Status);
     }
     // El camino reclamo -> Run -> done/failed -> guardado, a través de RunTenant y leído desde otro contexto.
+    /// <summary>RCT-18 on, as in production (the class runs with it off: its texts predate it).</summary>
+    void Disclosing()=>config=new ConfigurationBuilder().AddInMemoryCollection(config.AsEnumerable().Where(x=>x.Key!="AGENT_DISCLOSURE")).Build();
     ServiceProvider Tenant(Fake ai,Fake k)=>new ServiceCollection().AddSingleton(scope).AddSingleton(db).AddSingleton(Service(k)).AddSingleton(Runtime(ai,k)).BuildServiceProvider();
     [Fact]public async Task ClaimedTurnThatRepliesIsSavedAsDone(){
         var ai=new Fake(_=>Task.FromResult(Reply("Respuesta sintética")));var k=Sending();
@@ -100,7 +102,9 @@ public sealed partial class AgentIntegrationTests {
         Assert.Equal(1,k.Calls);Assert.Equal("sent",Assert.Single(await fresh.Messages.Where(x=>x.Sender=="agent").ToListAsync()).Status);
         Assert.Empty(await fresh.Activities.Where(x=>x.Kind=="error").ToListAsync());
     }
-    [Fact]public async Task ClaimedTurnThatFailsLeavesAnErrorTrail(){
+    [Theory][InlineData(false)][InlineData(true)] // true: RCT-18 on, as in production
+    public async Task ClaimedTurnThatFailsLeavesAnErrorTrail(bool disclosing){
+        if(disclosing)Disclosing();
         (await db.Tenants.SingleAsync(x=>x.Id==scope.Id)).EmergencyPhone="2222-0000";await db.SaveChangesAsync();
         var ai=new Fake(_=>throw new InvalidOperationException("Synthetic model failure"));var k=Sending();var tenant=Tenant(ai,k);
         await AgentWorker.RunTenant(tenant,scope.Id,NullLogger.Instance,CancellationToken.None);
@@ -110,7 +114,7 @@ public sealed partial class AgentIntegrationTests {
         var c=await fresh.Conversations.SingleAsync(x=>x.Id==conversation.Id);Assert.Equal("human",c.Status);Assert.Equal(2L,c.Revision); // the failure, then the message to the patient
         // MR-3: the patient is told once that the team was told, with the hospital's emergency number.
         var told=Assert.Single(await fresh.Messages.Where(x=>x.Sender=="agent").ToListAsync());Assert.Equal("failed:"+job.Id,told.RequestKey);Assert.Equal("sent",told.Status);
-        Assert.Equal("No pude completar tu solicitud. Ya avisé al equipo del hospital para que te responda por aquí.\n\nSi es una emergencia, llama al *2222-0000*.",told.Body);Assert.Equal(1,k.Calls);
+        Assert.Equal("No pude completar tu solicitud. Ya avisé al equipo del hospital para que te responda por aquí.\n\nSi es una emergencia, llama al *2222-0000*."+(disclosing?"\n\n"+ConversationService.Automatic("Synthetic tenant"):""),told.Body);Assert.Equal(1,k.Calls);
         await AgentWorker.RunTenant(tenant,scope.Id,NullLogger.Instance,CancellationToken.None);
         Assert.Equal(1,k.Calls);Assert.Single(await fresh.Messages.Where(x=>x.Sender=="agent").ToListAsync());
     }
@@ -121,10 +125,12 @@ public sealed partial class AgentIntegrationTests {
         await using var fresh=Other();Assert.Equal("failed",(await fresh.Jobs.SingleAsync(x=>x.Id==job.Id)).Status);Assert.Equal(0,k.Calls);
         Assert.Empty(await fresh.Messages.Where(x=>x.Sender=="agent").ToListAsync());Assert.DoesNotContain(log.Lines,l=>l.StartsWith("Agent failure notice not sent"));
     }
-    [Fact]public async Task AFailedTurnWithoutAnEmergencyNumberSaysOnlyThatTheTeamWasTold(){
+    [Theory][InlineData(false)][InlineData(true)] // true: RCT-18 on; the conversation is already a person's, so never «Escribe PERSONA»
+    public async Task AFailedTurnWithoutAnEmergencyNumberSaysOnlyThatTheTeamWasTold(bool disclosing){
+        if(disclosing)Disclosing();
         var k=Sending();await AgentWorker.RunTenant(Tenant(new Fake(_=>throw new InvalidOperationException("Synthetic model failure")),k),scope.Id,NullLogger.Instance,CancellationToken.None);
         await using var fresh=Other();
-        Assert.Equal("No pude completar tu solicitud. Ya avisé al equipo del hospital para que te responda por aquí.",Assert.Single(await fresh.Messages.Where(x=>x.Sender=="agent").ToListAsync()).Body);Assert.Equal(1,k.Calls);
+        Assert.Equal("No pude completar tu solicitud. Ya avisé al equipo del hospital para que te responda por aquí."+(disclosing?"\n\n"+ConversationService.Automatic("Synthetic tenant"):""),Assert.Single(await fresh.Messages.Where(x=>x.Sender=="agent").ToListAsync()).Body);Assert.Equal(1,k.Calls);
     }
     [Fact]public async Task AFailedTurnTakenByAPersonMeanwhileSendsNothing(){
         // INV-5: once a person has the conversation, only that person writes to the patient.

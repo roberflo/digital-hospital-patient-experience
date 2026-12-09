@@ -1,8 +1,9 @@
 # Plan — D4 · El tutor registra y agenda a sus hijos (Recepción)
 
 > **Integración en `main` (2026-12-09, rama `integra/rec-solido`).** Por decisión del dueño, de D4 entra en `main` sólo lo que rige
-> fuera del interruptor y no toca la conversación: MEN-2 (puerta del tutor en `GetVerifiedPatientAsync`, `allowGuardian` en las rutas
-> de citas), MEN-3 (migración `ContactDependents`, co-firmada 2026-12-08), MEN-4/MEN-5 (vincular y desvincular desde el CRM; un menor
+> fuera del interruptor y no toca la conversación: MEN-2 sólo como puerta (`GetVerifiedPatientAsync(allowGuardian)`, que hoy usan el vínculo
+> de MEN-4 y la guarda de MEN-17; **las rutas de citas no la pasan**: un tutor sobre un menor con teléfono propio recibe
+> `hospital.patient_phone_mismatch` como en `main`, `GuardianVerificationTests.NoAppointmentPathLetsTheGuardianThrough`), MEN-3 (migración `ContactDependents`, co-firmada 2026-12-08), MEN-4/MEN-5 (vincular y desvincular desde el CRM; un menor
 > no se vincula como titular), MEN-6 (ficha del contacto) y MEN-17 (las herramientas de recetas se cierran si el mensaje habla de
 > «mi hijo/hija» o nombra a un dependiente vinculado; no decide ruteo). El interruptor `Attention.Dependents` existe, apagado y
 > bloqueado para el hospital (`Attention.Over`), y **nada de la conversación lo lee**.

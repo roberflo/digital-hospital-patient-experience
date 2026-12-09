@@ -5,8 +5,8 @@ using Microsoft.Extensions.Configuration;
 using Recepcion.Integrations;
 using Xunit;
 
-/// <summary>docs/agent-menores.md MEN-2: the guardian path lives in the one identity gate, opens only the appointment routes, and fails closed
-/// on anything Hospital does not say. Synthetic people only.</summary>
+/// <summary>docs/agent-menores.md MEN-2: the guardian path lives in the one identity gate, used today only to link a dependent (MEN-6, MEN-17);
+/// no appointment route opens it until the dedicated wave. It fails closed on anything Hospital does not say. Synthetic people only.</summary>
 public sealed class GuardianVerificationTests
 {
     const string Guardian = "50370000002";
@@ -73,13 +73,25 @@ public sealed class GuardianVerificationTests
         Assert.DoesNotContain(calls, path => path.Contains("/prescriptions"));
     }
 
-    [Fact]
-    public async Task TheGuardianBooksAndListsTheChildsAppointments()
+    /// <summary>Owner's decision for the integration: MEN-2's conversation stays out until its dedicated wave. A guardian's phone on a teenager
+    /// with a phone of their own gets, on every appointment path, what main gives: <c>hospital.patient_phone_mismatch</c>, before any agenda call.</summary>
+    public static TheoryData<string> AppointmentPaths => new() { "range", "attendance", "create", "reschedule", "cancel" };
+    [Theory]
+    [MemberData(nameof(AppointmentPaths))]
+    public async Task NoAppointmentPathLetsTheGuardianThrough(string path)
     {
         var client = Client(Minor());
-        await client.GetPatientAppointmentRangeAsync(Tenant, minor, Guardian, DateOnly.FromDateTime(DateTime.UtcNow), DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30)));
-        var created = await client.CreateAppointmentAsync(Tenant, Guardian, new HospitalAppointmentCreate(minor, Guid.NewGuid(), DateTimeOffset.UtcNow.AddDays(2), 30, "first-visit"), "agent:synthetic");
-        Assert.NotEqual(Guid.Empty, created.AppointmentId);
-        Assert.Contains("/v1/agenda", calls);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        Task act = path switch
+        {
+            "range" => client.GetPatientAppointmentRangeAsync(Tenant, minor, Guardian, today, today.AddDays(30)),
+            "attendance" => client.GetPatientAttendanceAsync(Tenant, minor, Guardian),
+            "create" => client.CreateAppointmentAsync(Tenant, Guardian, new HospitalAppointmentCreate(minor, Guid.NewGuid(), DateTimeOffset.UtcNow.AddDays(2), 30, "first-visit"), "agent:synthetic"),
+            "reschedule" => client.RescheduleAppointmentAsync(Tenant, minor, Guardian, Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UtcNow.AddDays(2), 30),
+            _ => client.CancelAppointmentAsync(Tenant, minor, Guardian, Guid.NewGuid())
+        };
+        var error = await Assert.ThrowsAsync<HospitalIntegrationException>(() => act);
+        Assert.Equal("hospital.patient_phone_mismatch", error.Code);
+        Assert.Equal([$"/v1/patients/{minor}"], calls);
     }
 }

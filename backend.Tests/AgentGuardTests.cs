@@ -1048,19 +1048,26 @@ public sealed class AgentGuardTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("2222-0000")]
-    [InlineData(null)]
-    public async Task TheMenuWithoutAModelCarriesTheEmergencyNumber(string? phone)
+    [InlineData("2222-0000", false)]
+    [InlineData(null, false)]
+    [InlineData("2222-0000", true)] // RCT-18 on, as in production: the number is still what the patient reads first; the notice goes after it
+    [InlineData(null, true)]
+    public async Task TheMenuWithoutAModelCarriesTheEmergencyNumber(string? phone, bool disclosing)
     {
         // MR-1: with the provider down the patient still learns where to call in an emergency; without a number, the text is today's.
+        if (disclosing) h.Disclosing();
         (await h.Db.Tenants.SingleAsync(t => t.Id == h.Scope.Id)).EmergencyPhone = phone; await h.Db.SaveChangesAsync();
         var model = new AgentHarness.Fake(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = new StringContent("{}", Encoding.UTF8, "application/json") }));
 
         await h.Runtime(model, h.Sender()).Run(h.Job, CancellationToken.None);
 
-        Assert.Equal(phone is null
+        var main = phone is null
             ? "Disculpa, en este momento no puedo leer mensajes escritos.\nSí puedo ayudarte con estas opciones:"
-            : "Disculpa, en este momento no puedo leer mensajes escritos.\nSi es una emergencia, llama al *2222-0000*.\n\nSí puedo ayudarte con estas opciones:", Assert.Single(h.Sent));
+            : "Disculpa, en este momento no puedo leer mensajes escritos.\nSi es una emergencia, llama al *2222-0000*.\n\nSí puedo ayudarte con estas opciones:";
+        Assert.Equal(!disclosing ? main
+            : phone is null ? ConversationService.Disclosure("Hospital Sintético") + "\n\n" + main
+            : main + "\n\n" + ConversationService.Automatic("Hospital Sintético"), Assert.Single(h.Sent));
+        Assert.Single(h.Interactive); // the menu keeps its buttons
     }
 
     [Fact]

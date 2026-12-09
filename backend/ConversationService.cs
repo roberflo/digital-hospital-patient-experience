@@ -13,16 +13,19 @@ public sealed class ConversationService(CrmDb db, TenantScope scope, KapsoClient
         using var lease = await Lock(id, ct);
         // RCT-18: the agent's first message of a session (none of its own in the last 24 h) says it is an automatic assistant. A replay of the same
         // send matches with or without it, so the key never reads as reused.
-        var tenantName = sender == "agent" && kapso.DisclosesAgent ? await db.Tenants.Where(x => x.Id == scope.Id).Select(x => x.Name).SingleAsync(ct) : null;
+        var tenant = sender == "agent" && kapso.DisclosesAgent ? await db.Tenants.Where(x => x.Id == scope.Id).Select(x => new { x.Name, x.EmergencyPhone }).SingleAsync(ct) : null;
+        var tenantName = tenant?.Name;
         var disclosure = tenantName is null ? null : Disclosure(tenantName);
-        // A handoff (urgent or not) leads with what to do and who answers; the notice follows it, without «Escribe PERSONA»: the conversation is
-        // already a person's, and in an emergency the first thing read has to be the number (review of round 1).
-        var handoff = requestKey.StartsWith("handoff", StringComparison.Ordinal); var automatic = tenantName is null ? null : Automatic(tenantName);
+        // The notice never comes in front of what to do in an emergency, nor asks to write PERSONA once a person has the conversation (a handoff,
+        // a failed turn): it follows the message, without «Escribe PERSONA», and is left out if it would cost the message its buttons (reviews).
+        var handoff = requestKey.StartsWith("handoff", StringComparison.Ordinal) || requestKey.StartsWith("failed:", StringComparison.Ordinal)
+            || body.Contains("Si es una emergencia", StringComparison.Ordinal) || tenant?.EmergencyPhone is { Length: > 0 } phone && body.Contains(phone, StringComparison.Ordinal);
+        var automatic = tenantName is null ? null : Automatic(tenantName);
         var existing = await db.Messages.SingleOrDefaultAsync(x => x.RequestKey == requestKey, ct); if (existing is not null) { if (existing.ConversationId != id || (existing.Body != body && existing.Body != disclosure + "\n\n" + body && existing.Body != body + "\n\n" + automatic) || existing.MediaId != mediaId || existing.Type != type) throw new ArgumentException("Clave de envío reutilizada"); return existing; }
         if (disclosure is not null && body != disclosure && type == "text" && !await db.Messages.AnyAsync(x => x.ConversationId == id && x.Sender == "agent" && x.CreatedAt > DateTimeOffset.UtcNow.AddHours(-24), ct)
             && await db.Tenants.AnyAsync(x => x.Id == scope.Id && x.Mode != "reminders", ct))
         {
-            if (handoff) body = body + "\n\n" + automatic;
+            if (handoff) { if (choices is null || body.Length > Choices.MaxBody || body.Length + automatic!.Length + 2 <= Choices.MaxBody) body = body + "\n\n" + automatic; }
             // Too long to carry its buttons with the notice in front: the notice goes alone just before, so the buttons are not lost.
             else if (choices is not null && body.Length <= Choices.MaxBody && body.Length + disclosure.Length + 2 > Choices.MaxBody) await Send(id, disclosure, "agent", requestKey.Length <= 94 ? requestKey + ":aviso" : requestKey[..94] + ":aviso", ct: ct);
             else body = disclosure + "\n\n" + body;

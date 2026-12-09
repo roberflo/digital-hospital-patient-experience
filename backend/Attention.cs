@@ -10,7 +10,7 @@ namespace Recepcion;
 /// <param name="Unregistered">Someone without a record: «register» by WhatsApp; «person» leaves it to reception.</param>
 /// <param name="Menu">The options of the welcome menu, out of <see cref="MenuOptions"/>. Null shows them all.</param>
 /// <param name="Dependents">«Agenda de dependientes por WhatsApp» (docs/agent-menores.md D4): a guardian books and registers the children linked to
-/// their phone. Off, the default, every appointment for a child goes to reception (OfferPerson); only the owner turns it on, after the exit criterion of D4.</param>
+/// their phone. Off, the default; on main nothing of the conversation reads it yet (the dedicated wave of D4); only the owner turns it on.</param>
 /// <param name="Prices">A patient asks what a service costs: «off» leaves the price to reception; «on» says the list price of Hospital's catalogue and the discount of a company agreement.</param>
 public sealed record Attention(string Symptoms = "ask", string NoSlotSoon = "ask", bool DoctorChat = true, string Booking = "doctor", string Unregistered = "register", string[]? Menu = null, string Prices = "off", bool Dependents = false)
 {

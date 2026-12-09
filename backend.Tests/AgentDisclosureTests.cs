@@ -123,6 +123,35 @@ public sealed class AgentDisclosureTests : IAsyncLifetime
         Assert.DoesNotContain("PERSONA", reply);
     }
 
+    /// <summary>Review of the integration (Important): the notice never comes in front of a message that tells the patient what to do in an
+    /// emergency, whatever sent it. It goes after, without «Escribe PERSONA»; if it would cost the message its buttons, it does not go.</summary>
+    [Theory]
+    [InlineData("Hay espacio el *lunes 3 de mayo*.\n\nSi es una emergencia y no puedes esperar, toca *Emergencia*.")] // the line, no number
+    [InlineData("Para urgencias, llama al *2200 0000*.")]                                                              // the number, no line
+    public async Task A_message_that_names_the_emergency_never_has_the_notice_in_front(string body)
+    {
+        var tenant = await h.Db.Tenants.SingleAsync(t => t.Id == h.Scope.Id); tenant.EmergencyPhone = "2200 0000"; await h.Db.SaveChangesAsync();
+        var svc = Service(h.Sender());
+
+        var sent = await svc.Send(h.Conversation.Id, body, "agent", "agent:rct18-urgent");
+
+        Assert.Equal(body + "\n\n" + Automatic, sent.Body);
+        Assert.Equal([body + "\n\n" + Automatic], h.Sent);
+        Assert.Equal(sent.Id, (await svc.Send(h.Conversation.Id, body, "agent", "agent:rct18-urgent")).Id); // a replay is the same message
+    }
+
+    [Fact]
+    public async Task An_emergency_message_that_would_lose_its_buttons_goes_without_the_notice()
+    {
+        var body = "Si es una emergencia, llama al *2200 0000*." + new string('x', Choices.MaxBody - 50);
+
+        var sent = await Service(h.Sender()).Send(h.Conversation.Id, body, "agent", "agent:rct18-urgent-long", choices: new([new("MENU", "Seguir aquí")]));
+
+        Assert.Equal(body, sent.Body);
+        Assert.Equal([body], h.Sent);
+        Assert.Single(h.Interactive);
+    }
+
     /// <summary>«Escribe PERSONA» is what the notice says: the word with a period or an exclamation is still the word.</summary>
     [Theory]
     [InlineData("persona.")]

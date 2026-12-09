@@ -106,4 +106,5 @@ las plantillas del **catálogo cerrado** del repo (`integrations/kapso/templates
 - En el hilo la plantilla lleva la etiqueta «Plantilla» y su estado de entrega. Los avisos automáticos de cambio de cita (AVC)
   aparecen como «Avisos automáticos».
 - Aviso de asistente (RCT-18): el primer mensaje del agente en 24 h empieza con «Soy el asistente automático de *<clínica>*. Escribe
-  PERSONA para hablar con alguien.»; «persona» en minúsculas pasa con una persona.
+  PERSONA para hablar con alguien.»; «persona» en minúsculas pasa con una persona. En un mensaje de emergencia o de derivación va al
+  final y sin «Escribe PERSONA».

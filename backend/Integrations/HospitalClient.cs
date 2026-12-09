@@ -38,7 +38,8 @@ public sealed partial class HospitalClient(HttpClient http, IConfiguration confi
     /// contact's linked patient id; this verifies the current hospital phone before disclosure.</summary>
     /// <param name="allowGuardian">MEN-2 (docs/agent-menores.md): the same gate also lets through a phone that is one of the patient's guardians in
     /// Hospital while Hospital says their rights still hold (<c>guardianRightsApply</c>, computed by Hospital on this very request). Only the
-    /// appointment paths pass it; prescriptions and every clinical read keep the default and stay the patient's own phone. Recepción never
+    /// link of a dependent passes it (MEN-6, MEN-17); the appointment paths keep the default until MEN-2's conversation has its own wave, as do
+    /// prescriptions and every clinical read: the patient's own phone. Recepción never
     /// computes an age: a Hospital that does not send the fields reads as false and the guardian path stays closed.</param>
     public async Task<HospitalPatient> GetVerifiedPatientAsync(
         Guid tenantId, Guid patientId, string senderPhone, CancellationToken ct = default, bool allowGuardian = false)
@@ -133,7 +134,7 @@ public sealed partial class HospitalClient(HttpClient http, IConfiguration confi
     public async Task<JsonElement> GetPatientAppointmentRangeAsync(Guid tenantId,Guid patientId,string phone,DateOnly from,DateOnly to,CancellationToken ct=default)
     {
         if(to<from||to.DayNumber-from.DayNumber>30)throw new ArgumentException("Consulta hasta 31 días de citas");
-        await GetVerifiedPatientAsync(tenantId,patientId,phone,ct,allowGuardian:true);
+        await GetVerifiedPatientAsync(tenantId,patientId,phone,ct);
         return await ReadAsync<JsonElement>(tenantId,$"v1/agenda/patients/{patientId:D}?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}",ct);
     }
 
@@ -157,7 +158,7 @@ public sealed partial class HospitalClient(HttpClient http, IConfiguration confi
     /// history, so the link is verified first, as for their appointments.</summary>
     public async Task<HospitalAttendance> GetPatientAttendanceAsync(Guid tenantId, Guid patientId, string phone, CancellationToken ct = default)
     {
-        await GetVerifiedPatientAsync(tenantId, patientId, phone, ct, allowGuardian: true);
+        await GetVerifiedPatientAsync(tenantId, patientId, phone, ct);
         // Fails closed: a count Hospital did not send, or one that cannot be, is never shown as one.
         HospitalAttendance? answer;
         try { answer = await ReadAsync<HospitalAttendance>(tenantId, $"v1/agenda/patients/{patientId:D}/attendance", ct); }
@@ -200,7 +201,7 @@ public sealed partial class HospitalClient(HttpClient http, IConfiguration confi
         string senderPhone, HospitalAppointmentCreate input, string idempotencyKey, CancellationToken ct = default)
     {
         IdempotencyKey(idempotencyKey);
-        await GetVerifiedPatientAsync(tenantId, input.PatientId, senderPhone, ct, allowGuardian: true);
+        await GetVerifiedPatientAsync(tenantId, input.PatientId, senderPhone, ct);
         ValidateAppointment(input.ClinicianId, input.StartsAt, input.DurationMinutes);
         if (!VisitKinds.Contains(input.VisitKind))
             throw new ArgumentException("Unknown hospital visit kind.");
@@ -355,7 +356,7 @@ public sealed partial class HospitalClient(HttpClient http, IConfiguration confi
     private async Task VerifyAppointmentAsync(Guid tenantId, Guid patientId, string phone,
         Guid appointmentId, CancellationToken ct)
     {
-        await GetVerifiedPatientAsync(tenantId, patientId, phone, ct, allowGuardian: true);
+        await GetVerifiedPatientAsync(tenantId, patientId, phone, ct);
         var row = await ReadAsync<HospitalAppointmentRow>(tenantId,
             $"v1/agenda/{appointmentId:D}?patientId={patientId:D}", ct);
         if (row.PatientId != patientId || row.AppointmentId != appointmentId)
