@@ -95,11 +95,13 @@ public sealed partial class AgentRuntime
             // Hospital's catalogue of active services. Whether a service exists is always answered; what it costs, only when the hospital turned prices on.
             // Names, kind and discipline only: ids, codes and versions are the staff screen's business.
             var asked = words?.Trim() ?? ""; var priced = attention.Prices == "on"; HospitalCommercialPage<HospitalService> page;
+            // CPN-12: a product is sold at the desk, never something to book; the agent does not name it.
+            async Task<HospitalCommercialPage<HospitalService>> Read(string q) { var p = await hospital.Services(scope.Id, q, 1, ct); return p with { Items = p.Items.Where(s => s.Kind != "product").ToList() }; }
             try
             {
-                page = await hospital.Services(scope.Id, asked, 1, ct);
+                page = await Read(asked);
                 // Hospital looks for the whole phrase inside the name, so «limpieza de dientes» misses «Limpieza dental»: asked once more with its longest word.
-                if (page.Items.Count == 0 && asked.Split(' ', StringSplitOptions.RemoveEmptyEntries) is { Length: > 1 } parts && parts.MaxBy(part => part.Length) is { Length: >= 4 } longest) page = await hospital.Services(scope.Id, longest, 1, ct);
+                if (page.Items.Count == 0 && asked.Split(' ', StringSplitOptions.RemoveEmptyEntries) is { Length: > 1 } parts && parts.MaxBy(part => part.Length) is { Length: >= 4 } longest) page = await Read(longest);
             }
             // The catalogue adds to the guide, it does not replace it: with Hospital down the question the guide answers is still answered, not handed to a person.
             catch (Exception ex) when (ex is HttpRequestException or HospitalIntegrationException) { return Result(new { available = false, instruction = "No se pudo consultar el catálogo. Responde sólo con lo que diga la guía; si la guía tampoco lo dice, di que no lo tienes y ofrece pasar la consulta a recepción." }); }

@@ -20,6 +20,9 @@ import {
   type Service,
 } from './commercial-shared';
 
+export const kindLabel = (kind: string) =>
+  kind === 'consultation' ? 'Consulta' : kind === 'product' ? 'Producto' : 'Tratamiento';
+
 export function HospitalCompanies({ search }: { search: string }) {
   const [page, setPage] = useState(1);
   const [tab, setTab] = useState('companies');
@@ -91,9 +94,7 @@ export function HospitalCompanies({ search }: { search: string }) {
                     <Item variant="outline" asChild key={s.id}>
                       <article>
                         <ItemContent className="min-w-0 items-start">
-                          <Badge variant="outline">
-                            {s.kind === 'consultation' ? 'Consulta' : 'Tratamiento'}
-                          </Badge>
+                          <Badge variant="outline">{kindLabel(s.kind)}</Badge>
                           <ItemTitle>
                             <h3>{s.name}</h3>
                           </ItemTitle>

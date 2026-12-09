@@ -95,8 +95,32 @@ public sealed class AgentCatalogTests : IAsyncLifetime
         Assert.Contains("no consta", result.RootElement.GetProperty("instruction").GetString());
     }
 
+    // CPN-12: a product is sold at the desk, never offered as something to book.
+    static readonly object Toothbrush = new { id = Guid.NewGuid(), code = "DENT-PROD-CEPILLO", name = "Cepillo dental", kind = "product", unit = "unidad", price = 3.50m, currency = "USD", active = true, version = 1, discipline = "dentistry" };
+
+    [Fact]
+    public async Task CPN_12_AProductIsNeverOfferedAsAService()
+    {
+        await Prices("on");
+
+        await h.Runtime(Model(AgentHarness.ToolCall("hospital_services", new { }), AgentHarness.Reply("Tenemos consulta general y limpieza dental.")), h.Sender(), h.Hospital(services: [.. Catalogue, Toothbrush])).Run(h.Job, CancellationToken.None);
+
+        var result = ToolResult();
+        Assert.Contains("Consulta general", result); Assert.DoesNotContain("Cepillo", result); Assert.DoesNotContain("product", result); Assert.DoesNotContain("3.50", result);
+    }
+
+    [Fact]
+    public async Task CPN_12_OnlyAProductMatchingDoesNotConst()
+    {
+        await h.Runtime(Model(AgentHarness.ToolCall("hospital_services", new { words = "cepillo" }), AgentHarness.Reply("No me consta. ¿Paso tu consulta a recepción?")), h.Sender(), h.Hospital(services: [Toothbrush])).Run(h.Job, CancellationToken.None);
+
+        using var result = JsonDocument.Parse(ToolResult());
+        Assert.False(result.RootElement.GetProperty("found").GetBoolean());
+        Assert.DoesNotContain("Cepillo", result.RootElement.GetRawText());
+    }
+
     [Theory]
-    [InlineData("La consulta general cuesta $9.")]      // the «09:00» of the reminders is in the grounding: a figure there is not a price
+    [InlineData("La consulta general cuesta $9.")]     // the «09:00» of the reminders is in the grounding: a figure there is not a price
     [InlineData("La consulta general cuesta $40.00.")]
     [InlineData("Con dos consultas serían 50 dólares.")] // arithmetic over a real price is still a figure nobody gave
     public async Task AnAmountNoSourceGaveIsWithheldAndAPersonIsOffered(string reply)
