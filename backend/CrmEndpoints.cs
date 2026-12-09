@@ -69,6 +69,22 @@ public static class CrmEndpoints
             var row = await db.Contacts.SingleOrDefaultAsync(x => x.Id == id); if (row is null) return Results.NotFound();
             await commercial.AsUser(Identity.Bearer(ctx)).LinkPatient(row,b.PatientId,u); Audit(db, t, u, "patient.linked", id); await db.SaveChangesAsync(); return Results.Ok(row);
         });
+        // MEN-4, MEN-6: the minors this contact acts for. Read and written as the signed-in person, so Hospital's permissions and audit name them.
+        api.MapGet("/contacts/{id:guid}/dependents", async (Guid id, HttpContext ctx, CrmDb db, DependentService dependents, CancellationToken ct) =>
+        {
+            var row = await db.Contacts.SingleOrDefaultAsync(x => x.Id == id, ct); if (row is null) return Results.NotFound();
+            return Results.Ok(await dependents.AsUser(Identity.Bearer(ctx)).List(row, ct));
+        });
+        api.MapPost("/contacts/{id:guid}/dependents", async (Guid id, PatientLinkInput b, HttpContext ctx, CrmDb db, CurrentUser u, DependentService dependents, CancellationToken ct) =>
+        {
+            var row = await db.Contacts.SingleOrDefaultAsync(x => x.Id == id, ct); if (row is null) return Results.NotFound();
+            return Results.Ok(await dependents.AsUser(Identity.Bearer(ctx)).Link(row, b.PatientId, u, ct));
+        });
+        api.MapDelete("/contacts/{id:guid}/dependents/{patientId:guid}", async (Guid id, Guid patientId, CrmDb db, CurrentUser u, DependentService dependents, CancellationToken ct) =>
+        {
+            var row = await db.Contacts.SingleOrDefaultAsync(x => x.Id == id, ct); if (row is null) return Results.NotFound();
+            return await dependents.Unlink(row, patientId, u, ct) ? Results.NoContent() : Results.NotFound();
+        });
         api.MapGet("/opportunities", async (CrmDb db) => await db.Opportunities.OrderByDescending(x => x.UpdatedAt).Take(500).ToListAsync());
         api.MapPost("/opportunities", async (OpportunityInput b, CrmDb db, TenantScope t, CurrentUser u) =>
         {

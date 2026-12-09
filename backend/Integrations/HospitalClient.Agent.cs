@@ -5,9 +5,11 @@ namespace Recepcion.Integrations;
 
 public sealed partial class HospitalClient
 {
-    /// <summary>Registers an adult through Hospital's own <c>POST v1/patients</c>, so its
+    /// <summary>Registers a patient through Hospital's own <c>POST v1/patients</c>, so its
     /// validation, duplicate detection and audit apply. Never forces past a duplicate: a
     /// candidate comes back as <c>Created = false</c> and a person decides.</summary>
+    /// <remarks>MEN-9: a minor goes with their guardian (<see cref="HospitalPatientRegistration.Guardian"/>), whose phone is the conversation's,
+    /// and with no phone of their own: the guardian's phone as the minor's would keep verifying it after the minor turns 18.</remarks>
     public async Task<HospitalRegistration> RegisterPatientAsync(Guid tenantId, HospitalPatientRegistration input, string idempotencyKey, CancellationToken ct = default)
     {
         IdempotencyKey(idempotencyKey);
@@ -15,12 +17,13 @@ public sealed partial class HospitalClient
         // a wa_id is sent as it is, an old 8-digit contact as +503 (a wa_id of 8 digits in all never gets here: it is unusable).
         if (NormalizePhone(input.Phone) is null) throw new HospitalIntegrationException("hospital.patient_phone_mismatch", HttpStatusCode.BadRequest);
         var phone = Rules.WhatsAppTo(input.Phone);
+        var guardians = input.Guardian is { } g ? new[] { new { fullName = g.FullName, relationship = g.Relationship, phone } } : null;
         // Keyed (MR-41): sent again with the same key, Hospital answers the original registration instead of a second record. Nothing here retries it.
         using var response = await SendAsync(tenantId, HttpMethod.Post, "v1/patients", new
         {
             input.GivenNames, input.FamilyNames, birthDate = input.BirthDate.ToString("yyyy-MM-dd"), input.Sex,
             emergencyContacts = new[] { new { fullName = input.EmergencyName, relationship = input.EmergencyRelationship, phone = input.EmergencyPhone } },
-            forceCreateDespiteDuplicate = false, phone
+            guardians, forceCreateDespiteDuplicate = false, phone = guardians is null ? phone : null
         }, ct, idempotencyKey);
         return await ParseAsync<HospitalRegistration>(response, ct);
     }
@@ -112,9 +115,15 @@ public sealed record HospitalReminderRecipient(Guid AppointmentId, Guid PatientI
 public sealed record HospitalReminderRecipients(IReadOnlyList<HospitalReminderRecipient> Rows);
 public sealed record HospitalClinicianDiscipline(Guid ClinicianId, string? Discipline);
 public sealed record HospitalClinicianDisciplines(IReadOnlyList<HospitalClinicianDiscipline>? Clinicians);
+/// <param name="Phone">The conversation's phone: the patient's own, or with <paramref name="Guardian"/> the guardian's (MEN-9).</param>
 public sealed record HospitalPatientRegistration(string GivenNames, string FamilyNames, DateOnly BirthDate, string Sex, string Phone,
-    string EmergencyName, string EmergencyRelationship, string EmergencyPhone)
+    string EmergencyName, string EmergencyRelationship, string EmergencyPhone, HospitalGuardianInput? Guardian = null)
 {
     public override string ToString() => "HospitalPatientRegistration";
 }
 public sealed record HospitalRegistration(bool Created, Guid? PatientId);
+/// <summary>The guardian who registers a minor from WhatsApp, as they declared themselves; verified in person at the first visit (OQ-M-4).</summary>
+public sealed record HospitalGuardianInput(string FullName, string Relationship)
+{
+    public override string ToString() => "HospitalGuardianInput";
+}

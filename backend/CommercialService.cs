@@ -21,7 +21,8 @@ public sealed class CommercialService(CrmDb db,TenantScope scope,HospitalClient 
         RequireOperator(user);using var lease=await locks.Lock(contact.Id,ct);await db.Entry(contact).ReloadAsync(ct);
         await RequireNoPendingPurchase(contact.Id,ct);
         if(contact.PatientId is {} existing&&existing!=patientId)throw new ArgumentException("El contacto ya tiene otro expediente. Revisa su vínculo antes de continuar.");
-        await hospital.GetVerifiedPatientAsync(scope.Id,patientId,contact.Phone,ct);
+        // MEN-5, INV-M6: a minor linked as the holder of a contact would open their prescriptions to that phone; the guardian links them as a dependent.
+        if((await hospital.GetVerifiedPatientAsync(scope.Id,patientId,contact.Phone,ct)).GuardianRightsApply)throw new HospitalIntegrationException("hospital.patient_is_minor",HttpStatusCode.Conflict);
         HospitalCustomer? existingCustomer=null;
         if(contact.HospitalCustomerId is {} existingCustomerId){existingCustomer=await hospital.Customer(scope.Id,existingCustomerId,ct);HospitalClient.VerifyCustomer(existingCustomer,contact);}
         var customer=await hospital.LinkCustomerPatient(scope.Id,patientId,contact.Id,contact.HospitalCustomerId,existingCustomer?.Version,ct);

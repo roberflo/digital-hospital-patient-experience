@@ -50,11 +50,11 @@ public sealed partial class AgentRuntime
         // A registered patient taps one of these and gets the proposal straight away; without a record the tap opens the registration form.
         // So someone without a record who asks for another person gets no list: the form would register that person under this phone.
         var preferences = await db.ContactMemories.Where(x => x.ContactId == contact.Id).ToDictionaryAsync(x => x.Key, x => x.Value, ct);
-        if (contact.PatientId is not null || !forOther) slots.AddRange(free.Where(x => DateOnly.FromDateTime(x.Local.DateTime) == first).OrderBy(x => AgentMemory.Distance(preferences, x.Doctor.ClinicianName, x.Local)).ThenBy(x => x.Slot.StartsAt).Take(10).Select(x =>
+        if (contact.PatientId is not null || !forOther || forChild) slots.AddRange(free.Where(x => DateOnly.FromDateTime(x.Local.DateTime) == first).OrderBy(x => AgentMemory.Distance(preferences, x.Doctor.ClinicianName, x.Local)).ThenBy(x => x.Slot.StartsAt).Take(10).Select(x =>
             new Choice($"CITA {x.Local:yyyy-MM-ddTHH:mm:sszzz} {x.Doctor.ClinicianId:D} {x.Slot.DurationMinutes} {x.Doctor.ClinicianName}".TrimEnd(), $"{Weekdays[(int)x.Local.DayOfWeek][..3]} {x.Local.Day} {Months[x.Local.Month - 1][..3]} {x.Local:HH:mm}", x.Doctor.PlaceName.Length > 0 && x.Doctor.ClinicianName.Length > 0 ? $"{x.Doctor.ClinicianName} · {x.Doctor.PlaceName}" : x.Doctor.ClinicianName + x.Doctor.PlaceName)));
         // The model is told when the list was withheld: its instructions say a list always goes with the hours.
         var note = (first == day ? "" : "La fecha pedida no tiene horarios libres; estos son los del primer día siguiente con agenda. Dilo así al paciente. ")
-            + (contact.PatientId is null && forOther ? "No se adjunta lista: desde este número sólo se agenda a quien escribe. Explícalo; no pidas tocar un horario." : "");
+            + (contact.PatientId is null && forOther && !forChild ? "No se adjunta lista: desde este número sólo se agenda a quien escribe. Explícalo; no pidas tocar un horario." : "");
         var found = Result(new
         {
             requestedDate = date, date = first.ToString("yyyy-MM-dd"), weekday = Weekdays[(int)first.DayOfWeek], isRequestedDate = first == day,
@@ -102,11 +102,11 @@ public sealed partial class AgentRuntime
         $"\n\nSi es una emergencia y no puedes esperar, {(choices.Options.Count > 3 || choices.Options.Any(option => option.Description is not null) ? "elige *Emergencia* en la lista" : "toca *Emergencia*")}{(phone is { Length: > 0 } ? $" o llama al *{phone}*" : "")}.";
 
     /// <summary>Whether the hour of one of this patient's appointments has already come.</summary>
-    async Task<bool> HasPassed(Guid appointment, CancellationToken ct)
+    async Task<bool> HasPassed(Guid appointment, CancellationToken ct, Guid? patient = null)
     {
         // ponytail: Hospital answers 31 days per query, so this sees the last 30; an older appointment is not caught here. The rule belongs in Hospital's own cancel.
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).DateTime);
-        var range = await hospital.GetPatientAppointmentRangeAsync(scope.Id, contact.PatientId!.Value, contact.Phone, today.AddDays(-30), today, ct);
+        var range = await hospital.GetPatientAppointmentRangeAsync(scope.Id, patient ?? contact.PatientId!.Value, contact.Phone, today.AddDays(-30), today, ct);
         // Only what Hospital says has passed is refused: an answer that cannot be read leaves the decision to Hospital's own cancel.
         return range.ValueKind == JsonValueKind.Object && range.TryGetProperty("rows", out var rows) && rows.ValueKind == JsonValueKind.Array
             && rows.EnumerateArray().Any(row => row.TryGetProperty("appointmentId", out var id) && id.TryGetGuid(out var one) && one == appointment && row.TryGetProperty("scheduledStart", out var at) && at.TryGetDateTimeOffset(out var start) && start <= DateTimeOffset.UtcNow);
@@ -196,30 +196,38 @@ public sealed partial class AgentRuntime
         catch (Exception ex) when (ex is HttpRequestException or HospitalIntegrationException) { await OfferPerson("No se pudo entregar la receta que pidió el paciente.", "Disculpa, no pude enviarte la receta en este momento.", ct); }
     }
 
-    /// <summary>The patient's booked appointments from now on, as Hospital has them. Cancelled ones are not appointments any more.</summary>
-    async Task<List<(Guid Id, DateTimeOffset Start, string Doctor)>> Upcoming(CancellationToken ct)
+    /// <summary>The booked appointments from now on, as Hospital has them: the patient's own and, MEN-15, those of each child this phone still
+    /// acts for, with the child's first name (<c>Name</c> is null on the patient's own). Cancelled ones are not appointments any more.</summary>
+    async Task<List<(Guid Id, DateTimeOffset Start, string Doctor, Guid Patient, string? Name)>> Upcoming(CancellationToken ct)
     {
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).DateTime);
-        var range = await hospital.GetPatientAppointmentRangeAsync(scope.Id, contact.PatientId!.Value, contact.Phone, today, today.AddDays(30), ct);
-        return range.GetProperty("rows").EnumerateArray().Where(row => row.GetProperty("status").GetString() == "booked" && row.GetProperty("scheduledStart").GetDateTimeOffset() > DateTimeOffset.UtcNow)
-            .Select(row => (row.GetProperty("appointmentId").GetGuid(), row.GetProperty("scheduledStart").GetDateTimeOffset(), row.GetProperty("clinicianName").GetString() ?? "")).OrderBy(row => row.Item2).ToList();
+        List<(Guid Patient, string? Name)> whose = contact.PatientId is { } own ? [(own, null)] : [];
+        if (await db.ContactDependents.AnyAsync(x => x.ContactId == contact.Id, ct)) whose.AddRange((await Dependents(ct)).Select(c => (c.PatientId, (string?)c.Name)));
+        var all = new List<(Guid, DateTimeOffset, string, Guid, string?)>();
+        foreach (var (patient, name) in whose)
+        {
+            var range = await hospital.GetPatientAppointmentRangeAsync(scope.Id, patient, contact.Phone, today, today.AddDays(30), ct);
+            all.AddRange(range.GetProperty("rows").EnumerateArray().Where(row => row.GetProperty("status").GetString() == "booked" && row.GetProperty("scheduledStart").GetDateTimeOffset() > DateTimeOffset.UtcNow)
+                .Select(row => (row.GetProperty("appointmentId").GetGuid(), row.GetProperty("scheduledStart").GetDateTimeOffset(), row.GetProperty("clinicianName").GetString() ?? "", patient, name)));
+        }
+        return all.OrderBy(row => row.Item2).ToList();
     }
     string Short(DateTimeOffset start) { var local = TimeZoneInfo.ConvertTime(start, zone); return $"{Weekdays[(int)local.DayOfWeek][..3]} {local.Day} {Months[local.Month - 1][..3]} {local:HH:mm}"; }
-    Task ShowAppointment((Guid Id, DateTimeOffset Start, string Doctor) appointment, CancellationToken ct, string lead = "") =>
-        conversations.Send(conv.Id, $"{lead}*Cita:* {When(appointment.Start)}\n*Con:* {appointment.Doctor}\n\n¿Qué quieres hacer?", "agent", "agent:" + job.Id, ct: ct,
+    Task ShowAppointment((Guid Id, DateTimeOffset Start, string Doctor, Guid Patient, string? Name) appointment, CancellationToken ct, string lead = "") =>
+        conversations.Send(conv.Id, $"{lead}{(appointment.Name is null ? "*Cita:*" : $"*Cita de {appointment.Name}:*")} {When(appointment.Start)}\n*Con:* {appointment.Doctor}\n\n¿Qué quieres hacer?", "agent", "agent:" + job.Id, ct: ct,
             choices: new([new($"MOVER {appointment.Id}", "Cambiar fecha"), new($"CANCELAR {appointment.Id}", "Cancelar cita"), new("MENU", "Seguir aquí")]));
 
     /// <summary>«Mis citas» from the menu.</summary>
     async Task MyAppointments(CancellationToken ct)
     {
-        if (contact.PatientId is null) { await conversations.Send(conv.Id, "Aún no tienes expediente con nosotros.\n¿Quieres agendar tu primera cita?", "agent", "agent:" + job.Id, ct: ct, choices: new([new("AGENDAR", "Agendar cita"), new("MENU", "Seguir aquí")])); return; }
-        List<(Guid Id, DateTimeOffset Start, string Doctor)> upcoming;
+        if (contact.PatientId is null && !await db.ContactDependents.AnyAsync(x => x.ContactId == contact.Id, ct)) { await conversations.Send(conv.Id, "Aún no tienes expediente con nosotros.\n¿Quieres agendar tu primera cita?", "agent", "agent:" + job.Id, ct: ct, choices: new([new("AGENDAR", "Agendar cita"), new("MENU", "Seguir aquí")])); return; }
+        List<(Guid Id, DateTimeOffset Start, string Doctor, Guid Patient, string? Name)> upcoming;
         try { upcoming = await Upcoming(ct); Trace("my_appointments"); }
         catch (Exception ex) when (ex is HttpRequestException or HospitalIntegrationException) { await OfferPerson("No se pudieron consultar las citas del paciente.", "Disculpa, no pude consultar tus citas en este momento.", ct); return; }
         if (upcoming.Count == 0) { await conversations.Send(conv.Id, "No tienes citas próximas.\n¿Quieres agendar una?", "agent", "agent:" + job.Id, ct: ct, choices: new([new("AGENDAR", "Agendar cita"), new("MENU", "Seguir aquí")])); return; }
         if (upcoming.Count == 1) { await ShowAppointment(upcoming[0], ct); return; }
         await conversations.Send(conv.Id, "Estas son tus próximas citas.\nToca una para cambiarla o cancelarla.", "agent", "agent:" + job.Id, ct: ct,
-            choices: new(upcoming.Take(10).Select(a => new Choice($"VERCITA {a.Id}", Short(a.Start), a.Doctor)).ToList(), "Ver citas"));
+            choices: new(upcoming.Take(10).Select(a => new Choice($"VERCITA {a.Id}", Short(a.Start), a.Name is null ? a.Doctor : $"{a.Name} · {a.Doctor}")).ToList(), "Ver citas"));
     }
 
     /// <summary>What the patient tapped on one of their appointments. It must be one Hospital lists for this patient; then it is shown,
@@ -241,7 +249,9 @@ public sealed partial class AgentRuntime
                 await conversations.Send(conv.Id, $"Hay espacio el *{Weekdays[(int)day.DayOfWeek]} {day.Day} de {Months[day.Month - 1]}*.\nToca *Ver horarios* y elige la nueva fecha.", "agent", "agent:" + job.Id, ct: ct,
                     choices: new(slots.Select(slot => slot with { Id = $"MOVER {choice.Appointment} " + slot.Id["CITA ".Length..] }).ToList(), "Ver horarios")); return;
             }
-            await (choice.Verb == "CANCELAR" ? Propose("cancel", null, choice.Appointment.ToString(), null, null, ct) : Propose("reschedule", choice.Doctor?.ToString(), choice.Appointment.ToString(), choice.StartsAt, choice.Minutes, ct));
+            // MEN-15: a child's appointment is moved or cancelled for that child, by the same two taps.
+            Guid? forPatient = appointment.Name is null ? null : appointment.Patient;
+            await (choice.Verb == "CANCELAR" ? Propose("cancel", null, choice.Appointment.ToString(), null, null, ct, forPatient: forPatient, forName: appointment.Name) : Propose("reschedule", choice.Doctor?.ToString(), choice.Appointment.ToString(), choice.StartsAt, choice.Minutes, ct, forPatient: forPatient, forName: appointment.Name));
             Trace("propose_action");
             await Reply(summary!, ct, Confirmation());
         }

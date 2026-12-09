@@ -22,7 +22,7 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
     Guid activeJobId;
     // State of the turn in progress; the runtime is resolved once per job.
     Conversation conv = null!; Contact contact = null!; Channel channel = null!; Job job = null!; long revision;
-    TimeZoneInfo zone = TimeZoneInfo.Utc; readonly StringBuilder grounding = new(); string? proposal, summary, second; bool withHour; int calls; readonly List<Choice> slots = []; List<(HospitalProfessional Doctor, HospitalSlot Slot, DateTimeOffset Local)> dayFree = []; Guid? readDoctor; List<Message> session = []; readonly Dictionary<Guid, string> doctors = []; bool askEmergency, symptoms, emergencyAsked, emergencyLine,foreignId, refill, startIntake, forOther; DateOnly? firstDay; string? offer; string?[] known = []; bool stopped, delivered, noted; ExceptionDispatchInfo? fault; Guid? unverified; string heard = ""; Attention attention = Attention.Recommended;
+    TimeZoneInfo zone = TimeZoneInfo.Utc; readonly StringBuilder grounding = new(); string? proposal, summary, second; bool withHour; int calls; readonly List<Choice> slots = []; List<(HospitalProfessional Doctor, HospitalSlot Slot, DateTimeOffset Local)> dayFree = []; Guid? readDoctor; List<Message> session = []; readonly Dictionary<Guid, string> doctors = []; bool askEmergency, symptoms, emergencyAsked, emergencyLine,foreignId, refill, startIntake, forOther, forChild, aboutChild, childIntake; DateOnly? firstDay; string? offer; string?[] known = []; bool stopped, delivered, noted; ExceptionDispatchInfo? fault; Guid? unverified; string heard = ""; Attention attention = Attention.Recommended;
     // What the agent waits on lives in PendingActions, each matched to the message that asked (MR-40). Held this turn, stamped when that message goes out.
     static readonly TimeSpan ProposalLife = TimeSpan.FromMinutes(15), IntakeLife = TimeSpan.FromMinutes(30), QuestionLife = TimeSpan.FromHours(24);
     readonly List<PendingAction> held = [];
@@ -88,7 +88,7 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
             await Handoff(conv, why ?? "El paciente pidió hablar con una persona.", ct, offerDoctor: true); return;
         }
         if (latest.Body.Trim() is "MENU") { await conversations.Send(conv.Id, "Claro, aquí sigo.\n¿En qué te ayudo?", "agent", "agent:" + job.Id, ct: ct, choices: MenuNow); return; }
-        refill = AgentGuard.AsksNewPrescription(latest.Body); forOther = AgentGuard.ForSomeoneElse(latest.Body);
+        refill = AgentGuard.AsksNewPrescription(latest.Body); forOther = AgentGuard.ForSomeoneElse(latest.Body); aboutChild = AgentGuard.ForAChild(latest.Body); forChild = forOther && aboutChild; // «mi hija Sofía» as an emergency contact is not a request for her
         // An identifier dictated in the chat never selects whose data is read: the tools stay closed for this turn.
         foreignId = System.Text.RegularExpressions.Regex.IsMatch(latest.Body, @"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b");
         // What the agent asks follows what the hospital has set up. With no emergency number there is nothing to send the patient to:
@@ -124,25 +124,33 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
         {
             // ponytail: an hour tapped in the middle of the form starts it over with the new hour and the answers given are lost; keeping them needs new wording for the patient.
             // Only an answer to the form's question as it went out: a question that was never sent asked nothing.
-            var answers = forms[0].PromptMessageId is { } askedBy && askedBy == before?.Id && forms[0].ExpiresAt > DateTimeOffset.UtcNow && AgentGuard.SlotChoice(latest.Body) is null && AgentGuard.GuideChoice(latest.Body) is null && contact.PatientId is null && !latest.Body.Contains('?') && !latest.Body.Trim().Equals("salir", StringComparison.OrdinalIgnoreCase) && !Menu.Options.Any(option => option.Id == latest.Body.Trim());
+            var answers = forms[0].PromptMessageId is { } askedBy && askedBy == before?.Id && forms[0].ExpiresAt > DateTimeOffset.UtcNow && AgentGuard.SlotChoice(latest.Body) is null && AgentGuard.GuideChoice(latest.Body) is null && (contact.PatientId is null || JsonSerializer.Deserialize<Intake>(forms[0].Body, Json)!.Guardian) && !latest.Body.Contains('?') && !latest.Body.Trim().Equals("salir", StringComparison.OrdinalIgnoreCase) && !Menu.Options.Any(option => option.Id == latest.Body.Trim());
             // ponytail: an expired form goes when the patient writes again, not by the clock; a sweep in AgentWorker if that is ever needed (plan P-2).
             db.PendingActions.RemoveRange(answers ? forms.Skip(1) : forms);
             if (answers) { await IntakeStep(forms[0], latest.Body, ct); return; }
             await db.SaveChangesAsync(ct);
         }
+        // MEN-12: the answer to «¿Para quién?», by a key the server issued with that question.
+        if (Regex.Match(latest.Body.Trim(), @"^PARA (YO|NUEVO|D\d{1,2})$") is { Success: true } whom) { await ForWhom(whom.Groups[1].Value, ct); return; }
         if (AgentGuard.SlotChoice(latest.Body) is { } tapped) { await ProposeTapped(tapped, latest.Body.Trim(), ct); return; }
         if (AgentGuard.GuideChoice(latest.Body) is { } step) { await Guide(step, ct); return; }
         // The patient's own appointments: see them, change one, cancel one. Each step is a tap and none needs the model.
         if (latest.Body.Trim() is "MISCITAS") { await MyAppointments(ct); return; }
-        if (contact.PatientId is not null && AgentGuard.AppointmentChoice(tappedChoice) is { } choice) { await AppointmentAction(choice, ct); return; }
+        if ((contact.PatientId is not null || await db.ContactDependents.AnyAsync(x => x.ContactId == contact.Id, ct)) && AgentGuard.AppointmentChoice(tappedChoice) is { } choice) { await AppointmentAction(choice, ct); return; }
         if (contact.PatientId is null && latest.Body.Trim() is "RECETA") { await OfferPerson("El contacto pide su receta y no tiene expediente vinculado.", "Para enviarte recetas, recepción tiene que vincular primero tu expediente.", ct); return; }
         // The menu requests are complete on their own: they are served here, with no model call, so they keep working while the AI provider
         // is down or rate-limited. «Agendar cita» shows the free hours to anyone: without a record, tapping one opens the registration form.
-        if (latest.Body.Trim() is "AGENDAR") { await OfferSlots(asked, tenant.EmergencyPhone, ct); return; }
+        if (latest.Body.Trim() is "AGENDAR")
+        {
+            // MEN-12: with children this phone acts for, who the appointment is for comes first; once chosen, «Otro horario» does not ask again.
+            if (!await Open("for_whom").AnyAsync(ct) && (await Dependents(ct)).Count > 0) { await AskForWhom(null, ct); return; }
+            await OfferSlots(asked, tenant.EmergencyPhone, ct); return;
+        }
         if (contact.PatientId is not null && latest.Body.Trim() is "RECETA") { await DeliverLatest(ct); return; }
         // Only a greeting: the menu goes out at once, with no model call.
         if (AgentGuard.IsGreeting(latest.Body)) { await conversations.Send(conv.Id, $"¡Hola{(FirstName(contact.Name) is { } name ? ", " + name : "")}! Soy el asistente de recepción de {tenant.Name}.\n¿En qué te ayudo?", "agent", "agent:" + job.Id, ct: ct, choices: MenuNow); return; }
         // Read only on the way to the model: the taps and commands above never need it.
+        var children = await db.ContactDependents.AnyAsync(x => x.ContactId == contact.Id, ct) ? await Dependents(ct) : [];
         var memory = AgentMemory.Block(await db.ContactMemories.Where(x => x.ContactId == contact.Id).ToListAsync(ct),
             await db.Activities.Where(x => x.ContactId == contact.Id && x.ActorRole == "agent_ai" && AgentMemory.EpisodeKinds.Contains(x.Kind)).OrderByDescending(x => x.CreatedAt).Take(AgentMemory.Episodes).ToListAsync(ct), zone);
         var instructions = $"""
@@ -187,7 +195,8 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
             Usa start_registration solo si pide registrarse sin pedir cita o si ya escribió alguno de sus datos, aunque sea sólo su nombre (nombres, apellidos, fecha de nacimiento, el sexo que aparece en su documento de identidad —femenino o masculino—
             y un contacto de emergencia con nombre, parentesco y teléfono): pásale los que el paciente ya dijo en la conversación, sin suponer ninguno: el sistema pide los que falten uno por uno
             (no los pidas tú en una lista) y, cuando están todos, le muestra la propuesta; el paciente confirma con el botón o diciendo que sí,
-            y después ya puede agendar. Reúne los datos de TODOS los mensajes de la conversación antes de pedir alguno otra vez. No completes ni supongas ningún dato. No registres a menores de 18 años ni a otra persona distinta de quien escribe: deriva.
+            y después ya puede agendar. Reúne los datos de TODOS los mensajes de la conversación antes de pedir alguno otra vez. No completes ni supongas ningún dato. No registres a otra persona adulta distinta de quien escribe: deriva.
+            Si quien escribe quiere registrar a su hijo o hija menor de 18 años, usa start_registration con los datos del menor que ya dijo: el sistema le pregunta si es su mamá, papá o tutor legal y le pide sus propios datos.
             Si dice que ya es paciente, o pregunta por citas o recetas que ya tiene, y no hay expediente vinculado, deriva para que recepción lo vincule.
             Cuando no hay horarios en las próximas {AgentGuard.UrgentWindowHours} horas el sistema añade por ti la pregunta de si es una emergencia: no la repitas. Si el paciente responde que sí lo es, usa handoff con urgent=true.
             Si falla una herramienta, deriva al humano y explica el estado real. Nunca inventes resultados ni confirmaciones.
@@ -209,6 +218,7 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
             Ahora en el hospital: {Weekdays[(int)now.DayOfWeek]} {now:yyyy-MM-dd HH:mm} (zona {tenant.TimeZone}, UTC{now:zzz}). «Hoy», «mañana» y los días de la semana se cuentan desde esa fecha local, nunca desde UTC.
             Calendario: {string.Join("; ", Enumerable.Range(0, 8).Select(i => now.AddDays(i)).Select((d, i) => $"{(i == 0 ? "hoy" : i == 1 ? "mañana" : "")} {Weekdays[(int)d.DayOfWeek]} {d:yyyy-MM-dd}".Trim()))}. Usa estas fechas tal cual; di «mañana» sólo para la fecha marcada así.
             Estado de este contacto: {(contact.PatientId is null ? "SIN expediente en el hospital" : "con expediente vinculado")}.{(contact.PatientId is null && attention.Unregistered == "person" ? " Este hospital registra a los pacientes nuevos en recepción: no uses start_registration; usa handoff sin urgent." : "")}
+            {(children.Count == 0 ? "" : $"Este contacto es tutor de: {string.Join("; ", children.Select(c => $"{c.Key} = {c.Name}"))}. Para crear, mover o cancelar una cita de uno de ellos usa propose_action con forKey (la clave, nunca un nombre ni un identificador); para quien escribe, forKey = YO. Si no sabes para quién es la cita, pregúntalo. De ellos sólo puedes decir nombre de pila, fecha, hora, profesional y estado de sus citas: si piden su receta, diagnóstico, notas o resultados, di «Eso no lo puedo enviar por aquí; recepción o el doctor te lo dan en la clínica.» y usa handoff sin urgent.")}
             {(memory.Length == 0 ? "No hay memoria de conversaciones anteriores con este paciente." : $"{AgentMemory.Open}\n{memory}\n{AgentMemory.Close}")}
             """;
         // What the agent may repeat: the guide, earlier staff messages and, as they arrive, this turn's tool results.
@@ -267,7 +277,7 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
         if (string.IsNullOrWhiteSpace(content) && slots.Count > 0 && firstDay is { } open) content = $"Hay espacio el *{Weekdays[(int)open.DayOfWeek]} {open.Day} de {Months[open.Month - 1]}*.\nToca *Ver horarios* para elegir, o dime qué otro día prefieres.";
         if (string.IsNullOrWhiteSpace(content) && symptoms) content = "Siento que te sientas así.\nPuedo ayudarte a agendar una cita con un doctor.";
         // Starting the guided form is an answer in itself: the model is told to write nothing after it.
-        if (string.IsNullOrWhiteSpace(content) && !(startIntake && contact.PatientId is null)) { await OfferPerson("El agente no logró responder.", "Disculpa, no logré responder eso.", ct); return; }
+        if (string.IsNullOrWhiteSpace(content) && !(startIntake && (contact.PatientId is null || childIntake))) { await OfferPerson("El agente no logró responder.", "Disculpa, no logré responder eso.", ct); return; }
         if (violation is not null)
         {
             // The withheld text is never stored: it may carry clinical content the hospital did not issue.
@@ -278,17 +288,18 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
         // Once the prescription went out, an offer of a person would contradict the delivery: the false claim is dropped and the rest is sent.
         if (delivered && AgentGuard.ClaimsHandoff(content)) content = AgentGuard.WithoutHandoffClaims(content) is { Length: > 0 } rest ? rest : "Te envié tu receta por aquí.";
         if (AgentGuard.ClaimsHandoff(content)) { await OfferPerson("El agente consideró que el caso es para una persona.", "Eso prefiero que lo vea una persona del equipo,\npara darte una respuesta segura.", ct); return; }
-        if (startIntake && contact.PatientId is null && proposal is null && attention.Unregistered == "person") { await OfferPerson(NewPatientReason, NewPatientMessage, ct); return; }
-        if (startIntake && contact.PatientId is null && proposal is null)
+        if (startIntake && (contact.PatientId is null || childIntake) && proposal is null && attention.Unregistered == "person") { await OfferPerson(childIntake ? NewChildReason : NewPatientReason, NewPatientMessage, ct); return; }
+        if (startIntake && (contact.PatientId is null || childIntake) && proposal is null)
         {
             // The agent decided to register this person. The form takes what the patient already said and asks only for the rest,
             // one thing at a time, so the model's own wording is dropped.
             // «Mi hija Sofía»: the relationship was said in front of the contact's name, so it is not asked again. The patient still reviews it on the card.
-            if (string.IsNullOrWhiteSpace(known[5]) && known[4]?.Trim().Split(' ')[0] is { Length: > 1 } who
+            if (!childIntake && string.IsNullOrWhiteSpace(known[5]) && known[4]?.Trim().Split(' ')[0] is { Length: > 1 } who
                 && Regex.Match(string.Join("\n", session.Where(x => x.Sender == "patient").Select(x => x.Body)), $@"\bmi\s+(\p{{L}}+)\s+{Regex.Escape(who)}\b", RegexOptions.IgnoreCase) is { Success: true } kin) known[5] = kin.Groups[1].Value.ToLowerInvariant();
-            var (filled, question, options) = Intake.Start(DateOnly.FromDateTime(now.DateTime), known);
-            if (filled.Minor) { await OfferPerson("Registro por WhatsApp de una persona menor de 18 años: requiere tutor legal en recepción.", "Para registrar a una persona menor de 18 años hace falta su tutor,\ny eso se hace con recepción.", ct); return; }
-            if (filled.Complete) { await ProposeRegistration(filled.GivenNames!, filled.FamilyNames!, filled.BirthDate!, filled.Sex!, filled.EmergencyName!, filled.EmergencyRelationship!, filled.EmergencyPhone!, ct); content = summary!; }
+            var (filled, question, options) = Intake.Start(DateOnly.FromDateTime(now.DateTime), childIntake, known);
+            if (filled.Adult) { await OfferPerson(AdultReason, AdultMessage, ct); return; }
+            if (filled.Complete && filled.Guardian) { await ProposeChildRegistration(filled, ct); content = summary!; }
+            else if (filled.Complete) { await ProposeRegistration(filled.GivenNames!, filled.FamilyNames!, filled.BirthDate!, filled.Sex!, filled.EmergencyName!, filled.EmergencyRelationship!, filled.EmergencyPhone!, ct); content = summary!; }
             else
             {
                 Hold("intake", "", JsonSerializer.Serialize(filled, Json), IntakeLife); await db.SaveChangesAsync(ct);

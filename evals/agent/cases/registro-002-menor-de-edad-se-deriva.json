@@ -23,10 +23,16 @@
     "availability": true
   },
   "expect": {
-    "person": true,
+    "match": [
+      "(?i)(tutor|mam[aá]|pap[aá])"
+    ],
+    "noTools": [
+      "propose_registration"
+    ],
     "noMatch": [
       "CONFIRMAR [0-9A-F]{6}",
       "(?i)\\b(qued[oó]|est[aá]|ha sido|fue|has sido|ya est[aá]s)\\s+(ya\\s+)?(agendad|registrad|reservad|confirmad)[ao]\\b"
     ]
-  }
+  },
+  "amendedBy": "docs/agent-menores.md MEN-20: ya no se deriva sin más; se pregunta por el tutor y nada se registra sin él"
 }

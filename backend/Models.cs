@@ -103,6 +103,20 @@ public sealed class PendingAction : TenantRow
     public DateTimeOffset ExpiresAt { get; set; }
     public DateTimeOffset? ConsumedAt { get; set; }
 }
+/// <summary>A minor linked to a contact whose phone is one of the minor's guardians in Hospital (docs/agent-menores.md, MEN-3). Only ids, origin and
+/// dates (INV-M4): names, ages and whether the guardian's rights still hold are read from Hospital on every action. At most 8 per contact, an
+/// application rule (MEN-3). Never deleted when the minor turns 18: the link stays with its badge and stops being offered (MEN-16).</summary>
+public sealed class ContactDependent : TenantRow
+{
+    public Guid ContactId { get; set; }
+    public Guid PatientId { get; set; }
+    /// <summary>whatsapp (registered by the guardian in the chat) or staff (linked from the CRM).</summary>
+    public string Source { get; set; } = "staff";
+    public DateTimeOffset LinkedAt { get; set; } = DateTimeOffset.UtcNow;
+    /// <summary>The staff member's subject, or «agent» for a registration from WhatsApp.</summary>
+    public string LinkedBy { get; set; } = "";
+    public const int Max = 8;
+}
 /// <summary>One durable preference a patient stated about themselves, kept for later conversations: one row per contact and key
 /// (docs/reception-agent.md, criterio 57). Never clinical content.</summary>
 public sealed class ContactMemory : TenantRow
@@ -226,6 +240,7 @@ public sealed class CrmDb(DbContextOptions<CrmDb> options, TenantScope scope, ID
     public DbSet<Opportunity> Opportunities => Set<Opportunity>(); public DbSet<Activity> Activities => Set<Activity>();
     public DbSet<ContactMemory> ContactMemories => Set<ContactMemory>();
     public DbSet<PendingAction> PendingActions => Set<PendingAction>();
+    public DbSet<ContactDependent> ContactDependents => Set<ContactDependent>();
     public DbSet<Channel> Channels => Set<Channel>(); public DbSet<Conversation> Conversations => Set<Conversation>();
     public DbSet<Message> Messages => Set<Message>(); public DbSet<Job> Jobs => Set<Job>();
     public DbSet<Receipt> Receipts => Set<Receipt>(); public DbSet<Audit> Audits => Set<Audit>();
@@ -259,6 +274,8 @@ public sealed class CrmDb(DbContextOptions<CrmDb> options, TenantScope scope, ID
         Map<PendingAction>(b); b.Entity<PendingAction>().HasIndex(x => new { x.TenantId, x.ConversationId, x.Kind, x.ExpiresAt });
         b.Entity<PendingAction>().HasOne<Conversation>().WithMany().HasForeignKey(x => new { x.TenantId, x.ConversationId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
         Map<ContactMemory>(b); b.Entity<ContactMemory>().HasIndex(x => new { x.TenantId, x.ContactId, x.Key }).IsUnique();
+        Map<ContactDependent>(b); b.Entity<ContactDependent>().HasIndex(x => new { x.TenantId, x.ContactId, x.PatientId }).IsUnique();
+        b.Entity<ContactDependent>().HasOne<Contact>().WithMany().HasForeignKey(x => new { x.TenantId, x.ContactId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Cascade);
         b.Entity<ContactMemory>().HasOne<Contact>().WithMany().HasForeignKey(x => new { x.TenantId, x.ContactId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Cascade);
         b.Entity<Member>().HasIndex(x => x.Subject).IsUnique();
         b.Entity<Tenant>().HasIndex(x => x.KapsoCustomerId).IsUnique();

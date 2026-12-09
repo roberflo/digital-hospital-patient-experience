@@ -36,15 +36,29 @@ public sealed partial class HospitalClient(HttpClient http, IConfiguration confi
 
     /// <summary>The hospital has no phone-search API. The caller supplies its tenant-scoped
     /// contact's linked patient id; this verifies the current hospital phone before disclosure.</summary>
+    /// <param name="allowGuardian">MEN-2 (docs/agent-menores.md): the same gate also lets through a phone that is one of the patient's guardians in
+    /// Hospital while Hospital says their rights still hold (<c>guardianRightsApply</c>, computed by Hospital on this very request). Only the
+    /// appointment paths pass it; prescriptions and every clinical read keep the default and stay the patient's own phone. Recepción never
+    /// computes an age: a Hospital that does not send the fields reads as false and the guardian path stays closed.</param>
     public async Task<HospitalPatient> GetVerifiedPatientAsync(
-        Guid tenantId, Guid patientId, string senderPhone, CancellationToken ct = default)
+        Guid tenantId, Guid patientId, string senderPhone, CancellationToken ct = default, bool allowGuardian = false)
     {
         var patient = await ReadAsync<HospitalPatient>(tenantId, $"v1/patients/{patientId:D}", ct);
+        var sender = NormalizePhone(senderPhone);
         // Criterio 25: a phone Hospital marks for review is nobody's verified number, whatever its digits.
-        if (patient.PatientId != patientId || patient.PhoneNeedsReview || NormalizePhone(patient.Phone) != NormalizePhone(senderPhone)
-            || NormalizePhone(senderPhone) is null)
+        var holder = sender is not null && !patient.PhoneNeedsReview && NormalizePhone(patient.Phone) == sender;
+        var guardian = sender is not null && allowGuardian && patient.GuardianRightsApply && (patient.Guardians ?? []).Any(g => NormalizePhone(g.Phone) == sender);
+        if (patient.PatientId != patientId || !(holder || guardian))
             throw new HospitalIntegrationException("hospital.patient_phone_mismatch", HttpStatusCode.NotFound);
-        return patient;
+        return patient with { VerifiedAsGuardian = guardian };
+    }
+    /// <summary>The record as Hospital has it, with no phone check: only for a person of the team, as themselves (<see cref="AsUser"/>), who sees
+    /// the minors linked to a contact even after they turned 18 (MEN-6). Never for the agent.</summary>
+    public async Task<HospitalPatient> GetPatientForStaffAsync(Guid tenantId, Guid patientId, CancellationToken ct = default)
+    {
+        if (userBearer is null) throw new InvalidOperationException("Only a person of the team reads a record without its phone.");
+        var patient = await ReadAsync<HospitalPatient>(tenantId, $"v1/patients/{patientId:D}", ct);
+        return patient.PatientId == patientId ? patient : throw new HospitalIntegrationException("hospital.patient_not_found", HttpStatusCode.NotFound);
     }
 
     public Task<HospitalBookingOptions> GetAvailabilityAsync(Guid tenantId, DateOnly from,
@@ -82,7 +96,7 @@ public sealed partial class HospitalClient(HttpClient http, IConfiguration confi
     public async Task<JsonElement> GetPatientAppointmentRangeAsync(Guid tenantId,Guid patientId,string phone,DateOnly from,DateOnly to,CancellationToken ct=default)
     {
         if(to<from||to.DayNumber-from.DayNumber>30)throw new ArgumentException("Consulta hasta 31 días de citas");
-        await GetVerifiedPatientAsync(tenantId,patientId,phone,ct);
+        await GetVerifiedPatientAsync(tenantId,patientId,phone,ct,allowGuardian:true);
         return await ReadAsync<JsonElement>(tenantId,$"v1/agenda/patients/{patientId:D}?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}",ct);
     }
 
@@ -106,7 +120,7 @@ public sealed partial class HospitalClient(HttpClient http, IConfiguration confi
     /// history, so the link is verified first, as for their appointments.</summary>
     public async Task<HospitalAttendance> GetPatientAttendanceAsync(Guid tenantId, Guid patientId, string phone, CancellationToken ct = default)
     {
-        await GetVerifiedPatientAsync(tenantId, patientId, phone, ct);
+        await GetVerifiedPatientAsync(tenantId, patientId, phone, ct, allowGuardian: true);
         // Fails closed: a count Hospital did not send, or one that cannot be, is never shown as one.
         HospitalAttendance? answer;
         try { answer = await ReadAsync<HospitalAttendance>(tenantId, $"v1/agenda/patients/{patientId:D}/attendance", ct); }
@@ -144,7 +158,7 @@ public sealed partial class HospitalClient(HttpClient http, IConfiguration confi
         string senderPhone, HospitalAppointmentCreate input, string idempotencyKey, CancellationToken ct = default)
     {
         IdempotencyKey(idempotencyKey);
-        await GetVerifiedPatientAsync(tenantId, input.PatientId, senderPhone, ct);
+        await GetVerifiedPatientAsync(tenantId, input.PatientId, senderPhone, ct, allowGuardian: true);
         ValidateAppointment(input.ClinicianId, input.StartsAt, input.DurationMinutes);
         if (!VisitKinds.Contains(input.VisitKind))
             throw new ArgumentException("Unknown hospital visit kind.");
@@ -286,7 +300,7 @@ public sealed partial class HospitalClient(HttpClient http, IConfiguration confi
     private async Task VerifyAppointmentAsync(Guid tenantId, Guid patientId, string phone,
         Guid appointmentId, CancellationToken ct)
     {
-        await GetVerifiedPatientAsync(tenantId, patientId, phone, ct);
+        await GetVerifiedPatientAsync(tenantId, patientId, phone, ct, allowGuardian: true);
         var row = await ReadAsync<HospitalAppointmentRow>(tenantId,
             $"v1/agenda/{appointmentId:D}?patientId={patientId:D}", ct);
         if (row.PatientId != patientId || row.AppointmentId != appointmentId)
@@ -497,6 +511,8 @@ public sealed class HospitalIntegrationException(string code, HttpStatusCode sta
         "hospital.customer_identity_mismatch" => "El cliente Hospital no coincide con el teléfono o expediente de este contacto.",
         "hospital.not_configured" => "Tu cuenta del Hospital está reconocida. El administrador debe habilitar la agenda para este hospital desde la configuración de la plataforma.",
         "hospital.credentials_missing" or "hospital.token_request_failed" or "hospital.token_missing" or "hospital.token_tenant_or_expiry_invalid" => "No pudimos acceder a Hospital. Tu cuenta sigue vinculada; pide al administrador que revise la conexión.",
+        "hospital.not_guardian" => "Este teléfono no figura como tutor de ese paciente en Hospital.",
+        "hospital.patient_is_minor" => "Es menor de edad: vincúlalo como dependiente de su tutor.",
         "hospital.patient_phone_mismatch" => "El teléfono del expediente no coincide con el contacto. Corrige los datos en Hospital antes de vincular.",
         "hospital.user_forbidden" => "Tu usuario no tiene permiso para esto en Hospital.",
         "hospital.user_session_expiring" => "Tu sesión está por vencer; recarga y vuelve a intentar.",
@@ -522,9 +538,20 @@ public sealed class HospitalIntegrationException(string code, HttpStatusCode sta
     public HttpStatusCode StatusCode { get; } = statusCode;
 }
 
-public sealed record HospitalPatient(Guid PatientId, string GivenNames, string FamilyNames, string? Phone, string? Email, bool PhoneNeedsReview = false)
+/// <param name="Guardians">MEN-1: the legal guardians Hospital has, each with their phone. <paramref name="GuardianRightsApply"/>: Hospital's answer,
+/// on the clinic's day, to whether they still act for the patient; absent (an older Hospital) it is false and the guardian path stays closed.</param>
+public sealed record HospitalPatient(Guid PatientId, string GivenNames, string FamilyNames, string? Phone, string? Email, bool PhoneNeedsReview = false,
+    IReadOnlyList<HospitalGuardian>? Guardians = null, bool GuardianRightsApply = false, string? BirthDate = null)
 {
+    /// <summary>Set by <see cref="HospitalClient.GetVerifiedPatientAsync"/>: the phone was let through as a guardian's, not as the patient's own.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool VerifiedAsGuardian { get; init; }
+    /// <summary>The first given name, the only name of a minor the chat ever says (INV-M2).</summary>
+    public string FirstName => GivenNames.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
     public override string ToString() => $"HospitalPatient {PatientId}";
+}
+public sealed record HospitalGuardian(string? FullName, string? Relationship, string? Phone)
+{
+    public override string ToString() => "HospitalGuardian";
 }
 public sealed record HospitalAppointmentCreate(Guid PatientId, Guid ClinicianId, DateTimeOffset StartsAt,
     int DurationMinutes, string VisitKind);

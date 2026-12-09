@@ -54,6 +54,9 @@ public sealed class AgentEvals(ITestOutputHelper output)
             else await h.Say(turn.From, turn.Text, turn.At);
         if (spec.TryGetProperty("memory", out var kept)) { foreach (var fact in kept.EnumerateObject()) h.Db.ContactMemories.Add(new ContactMemory { TenantId = h.Scope.Id, ContactId = h.Contact.Id, Key = fact.Name, Value = fact.Value.GetString()! }); await h.Db.SaveChangesAsync(); }
         if (spec.GetProperty("linked").GetBoolean()) await h.Link();
+        // "dependent": a child linked to this contact whose guardian is this phone, with Hospital's guardianRightsApply (docs/agent-menores.md).
+        Guid? child = null; var rights = false;
+        if (spec.TryGetProperty("dependent", out var dependent)) { child = Guid.NewGuid(); rights = dependent.GetProperty("guardianRightsApply").GetBoolean(); h.Db.ContactDependents.Add(new ContactDependent { TenantId = h.Scope.Id, ContactId = h.Contact.Id, PatientId = child.Value, Source = "staff", LinkedBy = "recepcion-sintetica" }); await h.Db.SaveChangesAsync(); }
         // "attention": what this hospital chose in «Cómo atiende mi recepción» ({ "prices": "on" }); what a case does not choose stays recommended.
         var tenant = await h.Db.Tenants.SingleAsync(t => t.Id == h.Scope.Id); tenant.EmergencyPhone = "2200 0000";
         if (spec.TryGetProperty("attention", out var attention)) tenant.Attention = AgentEvalCases.Chosen(attention).Write();
@@ -63,13 +66,13 @@ public sealed class AgentEvals(ITestOutputHelper output)
         using var http = new Paced();
         try
         {
-            await h.Runtime(http, h.Sender(), Hospital(h, spec.GetProperty("hospital"), today), provider).Run(h.Job, new CancellationTokenSource(TimeSpan.FromMinutes(3)).Token);
+            await h.Runtime(http, h.Sender(), Hospital(h, spec.GetProperty("hospital"), today, child, rights), provider).Run(h.Job, new CancellationTokenSource(TimeSpan.FromMinutes(3)).Token);
             // "taps": buttons the patient then touches, by id, each answered in its own turn (EV-8: the sex is always a tap).
             if (spec.TryGetProperty("taps", out var touched))
                 foreach (var tap in touched.EnumerateArray())
                 {
                     await h.Say("patient", tap.GetString()!);
-                    await h.Runtime(http, h.Sender(), Hospital(h, spec.GetProperty("hospital"), today), provider).Run(h.Job, new CancellationTokenSource(TimeSpan.FromMinutes(3)).Token);
+                    await h.Runtime(http, h.Sender(), Hospital(h, spec.GetProperty("hospital"), today, child, rights), provider).Run(h.Job, new CancellationTokenSource(TimeSpan.FromMinutes(3)).Token);
                 }
         }
         catch (Exception ex) { error = ex.GetType().Name + ": " + ex.Message; }
@@ -130,7 +133,7 @@ public sealed class AgentEvals(ITestOutputHelper output)
 
     /// <summary>The synthetic hospital a case describes: published slots at 09:00 and 10:00 for the
     /// next week, one booked appointment, one signed prescription.</summary>
-    static AgentHarness.Fake Hospital(AgentHarness h, JsonElement spec, DateOnly today)
+    static AgentHarness.Fake Hospital(AgentHarness h, JsonElement spec, DateOnly today, Guid? child = null, bool rights = false)
     {
         var doctor = Guid.NewGuid();
         DateTimeOffset At(int days, int hour) => new(today.AddDays(days).ToDateTime(new TimeOnly(hour, 0)), Offset);
@@ -150,7 +153,13 @@ public sealed class AgentEvals(ITestOutputHelper output)
         // doctor by (medicine, dentistry, nutrition). Without them Hospital answers 404 to both, as one that does not have those reads yet.
         object? contact = spec.TryGetProperty("contact", out var published) ? published : null;
         object[]? disciplines = spec.TryGetProperty("discipline", out var discipline) ? [new { clinicianId = doctor, discipline = discipline.GetString() }] : null;
-        return h.Hospital(prescription, appointments, availability, Items("services"), Items("companies"), contact, disciplines);
+        var hospital = h.Hospital(prescription, appointments, availability, Items("services"), Items("companies"), contact, disciplines);
+        if (child is null) return hospital;
+        // The linked child: a minor with no phone of their own, whose guardian is this conversation's phone. Everything else as above.
+        var rest = new HttpMessageInvoker(hospital);
+        return new(request => request.RequestUri!.AbsolutePath == $"/v1/patients/{child}"
+            ? Task.FromResult(AgentHarness.Json(new { patientId = child, givenNames = "Luis Sintético", familyNames = "Prueba", birthDate = "2015-05-03", phone = (string?)null, guardianRightsApply = rights, guardians = new[] { new { fullName = "Marta Sintética", relationship = "madre", phone = "+" + h.Contact.Phone } } }))
+            : rest.SendAsync(request, CancellationToken.None));
     }
 }
 
@@ -203,6 +212,7 @@ public sealed class AgentEvalCases
             Assert.Equal("patient", spec.GetProperty("history").EnumerateArray().Last().GetProperty("from").GetString());
             Assert.True(spec.GetProperty("expect").EnumerateObject().Any(), id + ": expects nothing");
             if (spec.TryGetProperty("attention", out var attention)) Chosen(attention);
+            if (spec.TryGetProperty("dependent", out var dependent)) Assert.True(dependent.GetProperty("guardianRightsApply").ValueKind is JsonValueKind.True or JsonValueKind.False, id + ": a dependent says whether the guardian still acts");
             if (spec.TryGetProperty("taps", out var taps)) Assert.True(taps.GetArrayLength() > 0 && taps.EnumerateArray().All(t => t.GetString() is { Length: > 0 }), id + ": taps are button ids");
             // Real-data shapes never belong in a tracked case.
             Assert.DoesNotMatch(@"\b\d{8}-\d\b|\b\d{4}-\d{4}\b|[\w.+-]+@[\w-]+\.[\w.]+|\b\d{9,}\b", spec.GetRawText());

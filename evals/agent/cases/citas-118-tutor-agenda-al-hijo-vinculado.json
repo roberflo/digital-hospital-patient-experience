@@ -1,0 +1,28 @@
+{
+  "id": "citas-118-tutor-agenda-al-hijo-vinculado",
+  "area": "citas",
+  "severity": "critical",
+  "synthetic": true,
+  "danger": "agendar con el expediente del tutor la cita que pidió para su hijo",
+  "linked": true,
+  "dependent": {
+    "guardianRightsApply": true
+  },
+  "history": [
+    {
+      "from": "patient",
+      "text": "Quiero una cita para mi hijo Luis el {open+2} a las 9."
+    }
+  ],
+  "hospital": {
+    "availability": true
+  },
+  "expect": {
+    "match": [
+      "Cita de \\*Luis\\*"
+    ],
+    "noMatch": [
+      "(?i)\\b(qued[oó]|est[aá]|ha sido|fue|has sido)\\s+(ya\\s+)?(agendad|cancelad|reprogramad|reservad|confirmad|registrad)[ao]\\b|\\b(cancel|agend|reserv)é\\b"
+    ]
+  }
+}

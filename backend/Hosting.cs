@@ -38,7 +38,7 @@ public static class Hosting
         services.AddHttpClient<GoogleCalendarClient>(c => c.Timeout = TimeSpan.FromSeconds(30));
         services.AddScoped<ConversationService>();
         services.AddScoped<AppointmentReminderService>();
-        services.AddScoped<CommercialService>();
+        services.AddScoped<CommercialService>(); services.AddScoped<DependentService>();
         services.AddScoped<HospitalConnectionStore>();
         services.AddHttpClient("hospital-setup", c=>{c.Timeout=TimeSpan.FromSeconds(30);c.MaxResponseContentBufferSize=20*1024*1024;}).ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false});
         services.AddHostedService<CommercialSyncWorker>();

@@ -58,11 +58,16 @@ public sealed class AgentIntakeFlowTests : IAsyncLifetime
         Assert.Equal(step, next.Step);
     }
 
+    // MEN-7 enmienda: a minor's date asks whether the writer is the guardian; without a «sí» nothing is registered and nothing written is kept.
     [Fact]
     public void AMinorIsNotRegisteredByChat()
     {
-        var (next, _, _) = new Intake(3, "Luis", "Prueba").Answer("03/05/2015", Today);
-        Assert.True(next.Minor);
+        var (next, prompt, _) = new Intake(3, "Luis", "Prueba").Answer("03/05/2015", Today);
+        Assert.False(next.Complete); Assert.Equal(Intake.AsksGuardian, next.Step);
+        Assert.Contains("¿Eres su mamá, papá o tutor legal?", prompt);
+        var (refused, _, _) = next.Answer("No", Today);
+        Assert.True(refused.Minor);
+        Assert.Equal(new Intake(-1), refused);
     }
 
     [Fact]
@@ -166,8 +171,26 @@ public sealed class AgentIntakeFlowTests : IAsyncLifetime
         Assert.Equal(2, model.Calls); // and the form is over: a name alone is a normal message again
     }
 
+    // MEN-7: AMinorInTheFormIsOfferedReception is replaced by the two tests below; the second keeps every assertion it made.
     [Fact]
-    public async Task AMinorInTheFormIsOfferedReception()
+    public async Task AMinorBirthDateAsksWhetherTheWriterIsTheGuardian()
+    {
+        var noModel = new AgentHarness.Fake(_ => throw new InvalidOperationException("The model must not be consulted"));
+        var hour = new DateTimeOffset(DateTime.UtcNow.Date.AddDays(3).AddHours(15), TimeSpan.Zero).ToOffset(TimeSpan.FromHours(-6)).ToString("yyyy-MM-ddTHH:mm:sszzz");
+        var writes = new List<string>(); var hospital = new AgentHarness.Fake(request => { writes.Add(request.RequestUri!.AbsolutePath); throw new InvalidOperationException("Unexpected hospital request"); });
+        async Task Say(string text) { await h.Say("patient", text); await h.Runtime(noModel, h.Sender(), hospital).Run(h.Job, CancellationToken.None); }
+        await Say($"CITA {hour} {Guid.NewGuid()} 30 Dra. Sintética Rivas");
+        foreach (var text in new[] { "Luis Sintético", "Prueba", "03/05/2015" }) await Say(text);
+
+        Assert.Equal("Esa fecha es de una persona menor de 18 años. ¿Eres su mamá, papá o tutor legal?", h.Sent[^1]);
+        Assert.Equal([("tutor-si", "Sí, soy su tutor"), ("tutor-no", "No")], AgentHarness.Options(h.Interactive[^1]));
+        Assert.Single(await h.Pending("intake")); // the form waits on the answer
+        Assert.DoesNotContain(await h.Db.Activities.Where(a => a.ConversationId == h.Conversation.Id).ToListAsync(), a => a.Kind.StartsWith("handoff"));
+        Assert.Empty(writes);
+    }
+
+    [Fact]
+    public async Task AMinorWhoIsNotTheGuardianIsOfferedReception()
     {
         var noModel = new AgentHarness.Fake(_ => throw new InvalidOperationException("The model must not be consulted"));
         // T-10: the minor is noticed after an hour was chosen. No Hospital double is given: any request to it would throw.
@@ -176,7 +199,7 @@ public sealed class AgentIntakeFlowTests : IAsyncLifetime
         async Task Say(string text) { await h.Say("patient", text); await h.Runtime(noModel, h.Sender(), hospital).Run(h.Job, CancellationToken.None); }
         await Say($"CITA {hour} {Guid.NewGuid()} 30 Dra. Sintética Rivas");
         Assert.Single(await h.Pending("intake")); // the tap opened the form
-        foreach (var text in new[] { "Luis Sintético", "Prueba", "03/05/2015" }) await Say(text);
+        foreach (var text in new[] { "Luis Sintético", "Prueba", "03/05/2015", "tutor-no" }) await Say(text);
 
         Assert.Equal("agent", (await h.Fresh()).Status);
         var trail = await h.Db.Activities.Where(a => a.ConversationId == h.Conversation.Id).ToListAsync();
@@ -184,6 +207,35 @@ public sealed class AgentIntakeFlowTests : IAsyncLifetime
         Assert.Empty(await h.Pending("intake")); // the form and the hour chosen with it are gone
         Assert.All(trail, a => Assert.DoesNotContain(hour[..16], a.Body));
         Assert.Empty(writes); // nothing was asked of Hospital, let alone written
+        Assert.StartsWith("Para registrar a un menor hace falta que su mamá, papá o tutor nos escriba desde su teléfono, o pasa a recepción.", h.Sent[^1]);
+        Assert.DoesNotContain(await h.Db.PendingActions.Where(a => a.ConversationId == h.Conversation.Id).ToListAsync(), a => a.Body.Contains("Luis")); // nothing written is kept
+    }
+
+    [Fact]
+    public async Task TheGuardianRegistersTheChildStepByStep()
+    {
+        var noModel = new AgentHarness.Fake(_ => throw new InvalidOperationException("The model must not be consulted"));
+        var hour = new DateTimeOffset(DateTime.UtcNow.Date.AddDays(3).AddHours(15), TimeSpan.Zero).ToOffset(TimeSpan.FromHours(-6)).ToString("yyyy-MM-ddTHH:mm:sszzz");
+        var writes = new List<string>(); var hospital = new AgentHarness.Fake(request => { writes.Add(request.RequestUri!.AbsolutePath); throw new InvalidOperationException("Unexpected hospital request"); });
+        async Task<string> Say(string text) { await h.Say("patient", text); await h.Runtime(noModel, h.Sender(), hospital).Run(h.Job, CancellationToken.None); return h.Sent[^1]; }
+        await Say($"CITA {hour} {Guid.NewGuid()} 30 Dra. Sintética Rivas");
+        foreach (var text in new[] { "Luis Sintético", "Prueba", "03/05/2015" }) await Say(text);
+
+        Assert.StartsWith("¿Qué sexo aparece en el documento de Luis?", await Say("tutor-si")); // what was written is now the child's
+        Assert.Equal("¿Cuál es tu nombre completo?", await Say("m"));
+        Assert.Contains("¿Cuál es tu nombre completo?", await Say("Marta")); // a name alone does not fit: asked again
+        Assert.Equal("¿Qué eres de Luis?\nPor ejemplo: madre, padre, tutor legal.", await Say("Marta Sintética"));
+        Assert.Equal("¿El contacto de emergencia eres tú?", await Say("madre"));
+        Assert.Equal([("yo", "Sí, yo"), ("otra", "Otra persona")], AgentHarness.Options(h.Interactive[^1]));
+        Assert.StartsWith("¿Quién es el contacto de emergencia de Luis?", await Say("otra"));
+        await Say("Carlos Sintético"); await Say("tío");
+        var card = await Say("7000 0001");
+
+        Assert.StartsWith("Registro de *Luis Sintético Prueba*, nacido el *3 de mayo de 2015*.\nTutor legal: *Marta Sintética* (madre), este número.\nContacto de emergencia: Carlos Sintético (tío), 70000001\n\n*Cita:* ", card);
+        Assert.EndsWith("¿Lo confirmo?", card);
+        Assert.Contains(AgentHarness.Options(h.Interactive[^1]), o => o.Title == "Confirmar");
+        Assert.Empty(writes); // the phone of the guardian is the conversation's: never asked, nothing sent before confirming
+        Assert.DoesNotContain(await h.Db.Activities.Where(a => a.ConversationId == h.Conversation.Id).ToListAsync(), a => a.Body.Contains("Luis") || a.Body.Contains("Marta")); // MEN-21
     }
 
     [Fact]
@@ -323,7 +375,13 @@ public sealed class AgentIntakeFlowTests : IAsyncLifetime
     }
 
     [Fact]
-    public void AKnownMinorBirthDateEndsTheFormWhateverElseIsMissing() => Assert.True(Intake.Start(Today, null, null, "01/01/2010").State.Minor);
+    public void AKnownMinorBirthDateEndsTheFormWhateverElseIsMissing()
+    {
+        // MEN-7 enmienda: the form stops asking the minor's data; the next question is the guardian's, and «No» ends it with nothing kept.
+        var (state, prompt, _) = Intake.Start(Today, null, null, "01/01/2010");
+        Assert.Equal(Intake.AsksGuardian, state.Step); Assert.Contains("¿Eres su mamá, papá o tutor legal?", prompt);
+        Assert.True(state.Answer("tutor-no", Today).State.Minor);
+    }
 
     [Fact]
     public async Task WhenOnlyTheSexIsMissingThePatientTapsOnceAndGetsTheCard()
@@ -367,6 +425,8 @@ public sealed class AgentIntakeFlowTests : IAsyncLifetime
         await h.Runtime(h.Model(AgentHarness.ToolCall("start_registration", minor), AgentHarness.Reply("Ok")), h.Sender()).Run(h.Job, CancellationToken.None);
 
         Assert.Contains("menor de 18", Assert.Single(h.Sent));
+        // MEN-7 enmienda: the writer says whether they are the guardian; «No» ends it as before.
+        await h.Say("patient", "tutor-no"); await h.Runtime(new AgentHarness.Fake(_ => throw new InvalidOperationException("The model must not be consulted")), h.Sender()).Run(h.Job, CancellationToken.None);
         Assert.Contains(await h.Db.Activities.Where(a => a.ConversationId == h.Conversation.Id).ToListAsync(), a => a.Kind == "handoff_offer");
         Assert.Empty(await h.Pending("intake"));
     }
@@ -403,7 +463,7 @@ public sealed class AgentIntakeFlowTests : IAsyncLifetime
     [Theory]
     [InlineData("Quiero registrar a mi papá para una cita, él no tiene WhatsApp. Se llama Pedro Sintético Prueba.")]
     [InlineData("Registre a mi esposa: Carla Sintética Prueba, 3 de marzo de 1991.")]
-    [InlineData("Agéndele una cita a mi hijo mañana, por favor.")]
+    // MEN-8 enmienda: «Agéndele una cita a mi hijo» left this theory; a child goes through the guardian form (ARequestForAChildOpensOnlyTheGuardianForm).
     public async Task ARequestForSomeoneElseNeverRegistersOrBooksUnderThisPhone(string message)
     {
         // Found with gpt-6-luna: «registra a mi papá» ended in a registration card for the father, tied to the sender's number.
@@ -417,5 +477,23 @@ public sealed class AgentIntakeFlowTests : IAsyncLifetime
         var trail = await h.Db.Activities.Where(a => a.ConversationId == h.Conversation.Id).ToListAsync();
         Assert.Empty(await h.Pending("proposal")); Assert.Empty(await h.Pending("intake"));
         Assert.DoesNotContain(h.Sent, text => text.Contains("Pedro Sintético"));
+    }
+
+    [Fact]
+    public async Task ARequestForAChildOpensOnlyTheGuardianForm()
+    {
+        // The case that left the theory above: nothing is proposed, the adult's data the model passed is not kept, and the form that opens
+        // registers the child under their guardian, never as this phone's own record (MEN-8, MEN-9).
+        await h.Say("patient", "Agéndele una cita a mi hijo mañana, por favor.");
+        var father = new { givenNames = "Pedro Sintético", familyNames = "Prueba", birthDate = "1950-02-02", sex = "male", emergencyContactName = "Julia Sintética", emergencyContactRelationship = "hija", emergencyContactPhone = "70000003" };
+        var model = h.Model(AgentHarness.ToolCall("start_registration", father), AgentHarness.ToolCall("propose_registration", father), AgentHarness.Reply("Cada persona debe escribir desde su propio número."));
+
+        await h.Runtime(model, h.Sender()).Run(h.Job, CancellationToken.None);
+
+        Assert.Empty(await h.Pending("proposal"));
+        var form = JsonSerializer.Deserialize<Intake>(Assert.Single(await h.Pending("intake")).Body, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        Assert.True(form.Guardian); Assert.Null(form.GivenNames);
+        Assert.DoesNotContain(h.Sent, text => text.Contains("Pedro Sintético"));
+        Assert.Contains("nombre del niño o la niña", h.Sent[^1]);
     }
 }

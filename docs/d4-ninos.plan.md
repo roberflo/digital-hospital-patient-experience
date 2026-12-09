@@ -149,3 +149,18 @@ puede ir en paralelo a R4–R5.
 - **Restringir dependientes a odontología:** riesgo escrito, sin criterio; no se inventa uno en el plan.
 - **No se certifica la co-firma** desde el texto del flujo.
 - **No se corre `eval-agent.sh` con modelo** como puerta de D4 (es D7).
+
+## Ejecución (2026-12-08, ronda 1)
+
+- Suite: **1687/1687** (1657 + 30). Rojos corridos antes del arreglo: sin la migración, `ContactDependentTests` 6/6 fallan por
+  `PendingModelChangesWarning`; con la puerta de tutor, MEN-5, la pregunta de tutor y la guarda clínica deshechas a propósito, 34 de 90
+  pruebas dirigidas fallan por esa razón (p. ej. `hospital.not_guardian` no lanzado, `Assert.Equal` de «¿Para quién es la cita?»).
+- Todo en un commit: la migración, la puerta y el agente comparten `HospitalPatient`, `Propose` y `Confirm`; partirlos dejaba pasos sin compilar.
+- Desvíos: los evals nuevos de cita son `citas-118-tutor-agenda-al-hijo-vinculado` y `citas-119-hijo-ya-mayor` (`citas-117` ya existía);
+  MEN-9…MEN-11, MEN-15 viven en `AgentDependentsTests` porque MEN-12 pide `AgentAppointmentsTests` sin editar; una propuesta del modelo
+  sin `forKey` con dependientes vuelve a la herramienta con «No consta para quién» en vez de enviar la lista (la lista sale por menú y toque).
+- Pruebas existentes enmendadas por MEN-7/MEN-8, con su sustituta: `AMinorIsNotRegisteredByChat`, `AKnownMinorBirthDateEndsTheFormWhateverElseIsMissing`,
+  `AMinorIsNoticedAsSoonAsTheBirthDateIsKnown`, `AMinorIsNotMadeAnAdultByTheModelsDate` (añaden el toque «No» antes de sus aserciones) y el caso
+  «Agéndele una cita a mi hijo» de `ARequestForSomeoneElseNeverRegistersOrBooksUnderThisPhone` (ahora `ARequestForAChildOpensOnlyTheGuardianForm`).
+- Pendientes: Playwright de MEN-6 (`contacts-dependents.spec.ts`, necesita el stack y un Hospital con menores sembrados; cubierto en
+  `ui-tests/dependents.test.ts`), `scripts/eval-agent.sh` con modelo (D7), co-firma escrita del dueño en la spec.

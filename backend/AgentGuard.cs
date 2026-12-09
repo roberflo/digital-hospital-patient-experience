@@ -94,6 +94,8 @@ public static partial class AgentGuard
     /// <summary>The request is for someone else («registra a mi papá», «una cita a mi hijo»). A record or an appointment made from here
     /// would belong to that person and be tied to the sender's phone, so neither is offered.</summary>
     public static bool ForSomeoneElse(string body) => Other().IsMatch(body);
+    /// <summary>The writer speaks of their child (docs/agent-menores.md): a guardian may register and book them, never receive anything clinical of theirs.</summary>
+    public static bool ForAChild(string body) => Child().IsMatch(body);
 
     /// <summary>The patient wants a prescription that does not exist yet. Re-sending the previous one would be a refill nobody authorised.</summary>
     public static bool AsksNewPrescription(string body) => Refill().IsMatch(body);
@@ -222,6 +224,7 @@ public static partial class AgentGuard
     [GeneratedRegex(@"(?i)\b(?:en|por)\s+la\s+ma[ñn]ana\b|\btemprano\b")] private static partial Regex BandManana();
     [GeneratedRegex(@"^(VERCITA|CANCELAR|MOVER) ([0-9a-fA-F-]{36})(?: (\S{1,40}) ([0-9a-fA-F-]{36}) (\d{1,3})(?: (.{1,60}))?)?$")] private static partial Regex Appointment();
     // ponytail: the closed list of relatives people actually name; «para una amiga de mi tía» is left to the prompt and the evals.
+    [GeneratedRegex(@"(?i)\b(?:mi|mis|nuestr[oa]s?)\s+(?:hij[oa]s?|ni[ñn][oa]s?|beb[eé]s?|pequeñ[oa]s?)\b")] private static partial Regex Child();
     [GeneratedRegex(@"(?i)\b(?:registr|inscrib|ag[eé]nd|cita|apunt|anot)\w*\b.{0,40}?\b(?:a|para|de)\s+(?:mi|mis|nuestr[oa])\s+(?:pap[aá]|mam[aá]|padres?|madre|espos[oa]|marido|mujer|hij[oa]s?|herman[oa]|abuel[oa]|t[ií][oa]|novi[oa]|pareja|suegr[oa]|niet[oa]|sobrin[oa]|amig[oa]|vecin[oa]|jef[ea]|beb[eé]|ni[ñn][oa])\b")] private static partial Regex Other();
     [GeneratedRegex(@"[^\p{L}\p{M} .'-]")] private static partial Regex Unsafe();
     [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
