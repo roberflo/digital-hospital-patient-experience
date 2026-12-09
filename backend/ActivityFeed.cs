@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 namespace Recepcion;
 
@@ -9,8 +10,10 @@ public sealed record ActivityFeedItem(Guid Id, string Kind, string Category, str
 public sealed record ActivityFeedPage(IReadOnlyList<ActivityFeedItem> Items, int Total, int Page, int PageSize,
     IReadOnlyDictionary<string,int> CareCounts);
 
-public static class ActivityFeed
+public static partial class ActivityFeed
 {
+    /// <summary>Labels a reason the model wrote, so reception tells it from the system's own (OQ-12). Kept whole after the label.</summary>
+    public const string AgentReason = "Motivo del agente: ";
     public static string CareType(string role) => role switch
     {
         "agent_ai" => "ai", "doctor" => "doctor", "agent" => "reception",
@@ -37,8 +40,16 @@ public static class ActivityFeed
                 return actions.GetValueOrDefault(name, "Acción automática") + (activity.Body.Contains("requiere revisión",StringComparison.Ordinal)?": requiere revisión.":": completado.");
             }
         }
-        return activity.Body;
+        // OQ-12 (docs/agent-trail.md): no error type or code, and what the model wrote is named as the agent's. The stored row keeps it all.
+        if (activity.Kind == "agent_provider") return "Ningún proveedor de IA respondió. Conversación pasada a una persona.";
+        if (activity.Kind == "note" && activity.ActorRole == "agent_ai") return "Nota del agente: " + activity.Body;
+        return Shown(activity.Body);
     }
+    /// <summary>A text as reception reads it: without the Hospital reference, which the row keeps for audit and support (OQ-12).
+    /// Every sentence it ends already says what to check in Hospital.</summary>
+    public static string Shown(string text) => HospitalReference().Replace(text, "");
+    [GeneratedRegex(@" ?Referencia Hospital: [0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\.")]
+    private static partial Regex HospitalReference();
     public static string SearchText(string value) => string.Concat(value.Normalize(NormalizationForm.FormD)
         .Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)).ToLowerInvariant();
 

@@ -178,4 +178,22 @@ public sealed class AgentWaitingTests : IAsyncLifetime
         var notice = Assert.Single(h.Sent); Assert.Contains("sigue con el equipo", notice); Assert.Contains("2200 0000", notice);
         var conversation = await h.Fresh(); Assert.Equal(("human", "high"), (conversation.Status, conversation.Priority));
     }
+
+    [Theory]
+    [InlineData("agent", "open")]
+    [InlineData("agent", "closed")]
+    public async Task M11_after_a_recovery_hands_an_agent_conversation_over_an_emergency_still_gets_the_phone(string status, string state)
+    {
+        // docs/a01-recuperar-mensajes.md M-11 (asumida 2026-11-17): the recovery's handoff opens the same wait as the agent's (criterios 62–64).
+        await h.Db.Entry(h.Conversation).ReloadAsync(); h.Conversation.Status = status; h.Conversation.State = state;
+        h.Db.Activities.Add(new Activity { TenantId = h.Scope.Id, ConversationId = h.Conversation.Id, ContactId = h.Contact.Id, Kind = "handoff", Actor = "Recepción Sintética", ActorRole = "reception", ActorSubject = "staff-1", Body = "Atención automática reanudada." });
+        await h.Db.SaveChangesAsync(); await Recovered();
+        var recovered = await h.Fresh(); Assert.Equal(("human", "open"), (recovered.Status, recovered.State));
+
+        await Say("Creo que tomé una sobredosis de mis pastillas.");
+
+        var message = Assert.Single(h.Sent);
+        Assert.Contains("emergencia", message); Assert.Contains("2200 0000", message);
+        Assert.Equal("human", (await h.Fresh()).Status);
+    }
 }

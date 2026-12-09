@@ -150,6 +150,39 @@ public sealed class AgentTraceTests : IAsyncLifetime
         }
     }
 
+    // OQ-12 (docs/agent-trail.md, asumida 2026-11-17): reception reads no Hospital reference nor error type; the stored row keeps them.
+    [Fact]
+    public void OQ12_reception_reads_no_hospital_reference_nor_error_type_and_the_stored_row_keeps_them()
+    {
+        var reference = Guid.NewGuid(); var orphan = Guid.NewGuid();
+        foreach (var (kind, body, shown) in new[] {
+            ("appointment", $"Cita agendada en Hospital: lunes a las 09:00 con Dra. Sintética Rivas. Confirmada por el paciente en WhatsApp. Referencia Hospital: {reference}.", "Cita agendada en Hospital: lunes a las 09:00 con Dra. Sintética Rivas. Confirmada por el paciente en WhatsApp."),
+            ("patient_registered", $"Paciente registrado en Hospital por WhatsApp, con confirmación del paciente. Referencia Hospital: {reference}.", "Paciente registrado en Hospital por WhatsApp, con confirmación del paciente."),
+            ("prescription_delivered", $"Receta emitida entregada por WhatsApp. Referencia Hospital: {reference}.", "Receta emitida entregada por WhatsApp."),
+            ("handoff", $"Cita registrada con un solapamiento. Recepción debe verificar la disponibilidad. Referencia Hospital: {reference}.", "Cita registrada con un solapamiento. Recepción debe verificar la disponibilidad."),
+            ("handoff", $"La operación de agenda necesita conciliación. Comprueba el hospital antes de repetirla. Referencia Hospital: {reference}. Hospital creó un expediente que no se pudo verificar ni vincular: revísalo antes de registrar de nuevo. Referencia Hospital: {orphan}.",
+                "La operación de agenda necesita conciliación. Comprueba el hospital antes de repetirla. Hospital creó un expediente que no se pudo verificar ni vincular: revísalo antes de registrar de nuevo."),
+            ("agent_provider", "Ningún proveedor de IA respondió (InvalidOperationException). Conversación pasada a una persona.", "Ningún proveedor de IA respondió. Conversación pasada a una persona."),
+            ("agent_provider", "Ningún proveedor de IA respondió (429). Conversación pasada a una persona.", "Ningún proveedor de IA respondió. Conversación pasada a una persona.") })
+        {
+            var row = new Activity { Kind = kind, ActorRole = kind == "agent_provider" ? "system" : "agent_ai", Body = body };
+            Assert.Equal(shown, ActivityFeed.DisplayBody(row));
+            Assert.Equal(body, row.Body); // presentation only: the stored text is untouched
+        }
+    }
+
+    [Fact]
+    public async Task OQ12_what_the_model_wrote_is_shown_labelled_as_the_agents_and_kept_whole()
+    {
+        await h.Runtime(h.Model(AgentHarness.ToolCall("handoff", new { reason = "Pregunta por un cambio de dosis" }), AgentHarness.Reply("Ok")), h.Sender()).Run(h.Job, CancellationToken.None);
+        var offer = (await Trail()).Single(a => a.Kind == "handoff_offer");
+        Assert.Equal("Motivo del agente: Pregunta por un cambio de dosis", ActivityFeed.DisplayBody(offer));
+        Assert.Contains("Pregunta por un cambio de dosis", offer.Body);
+        // A note the model recorded reads as the agent's; a person's note reads as written.
+        Assert.Equal("Nota del agente: Prefiere la tarde", ActivityFeed.DisplayBody(new Activity { Kind = "note", ActorRole = "agent_ai", Body = "Prefiere la tarde" }));
+        Assert.Equal("Prefiere la tarde", ActivityFeed.DisplayBody(new Activity { Kind = "note", ActorRole = "reception", Body = "Prefiere la tarde" }));
+    }
+
     [Fact]
     public async Task OpeningTheTrailWritesNothing()
     {

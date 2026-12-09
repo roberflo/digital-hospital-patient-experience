@@ -48,7 +48,7 @@ public sealed partial class AgentRuntime
         {
             // Urgent goes at once, but only on the patient's word: symptoms alone are not an emergency until the patient has been asked.
             // Anything else is offered: the patient decides with a button whether to go to a person.
-            var why = Rules.Required(reason, 1000);
+            var why = ActivityFeed.AgentReason + Rules.Required(reason, 1000); // OQ-12: what the model wrote, named as the agent's
             if (urgent && !emergencyAsked && attention.Symptoms == "ask") { symptoms = true; return Result(new { transferred = false, instruction = "No se derivó: no supongas una emergencia. Atiende al paciente: dile en una frase que lo sientes y ofrécele una cita con hospital_availability." + (emergencyLine ? " El sistema añade la pregunta de si es una emergencia; no la escribas tú." : " No le preguntes si es una emergencia.") }); }
             if (urgent && emergencyAsked) { await Handoff(conv, why, ct, true); return Result(new { transferred = true }); }
             offer = why; return Result(new { offered = true, instruction = "El sistema ya le pregunta al paciente si quiere pasar con una persona. No escribas nada más." });

@@ -167,9 +167,23 @@ es nulo (MR-46 sólo cubre el agente apagado; mismo defecto, otra superficie), y
   automática». Texto de producto; el dueño puede cambiarlo sin tocar criterios.
 - **OQ-11 — asumida.** El criterio 5 cubre el aviso y la insignia de la conversación abierta; la
   tarjeta de la lista y los conteos se quedan como están.
-- **OQ-12 — bloqueante para cerrar INV-2/INV-5; decide el dueño.** El rastro aún muestra el GUID de
-  «Referencia Hospital», el nombre de una excepción y texto del modelo en notas y motivos de traspaso.
-  Enmendar los invariantes o redactar esos cuerpos en `DisplayBody`.
+- **OQ-12 — asumida (2026-11-17, instrucción del dueño de decidir con base open source y mejor UX).**
+  Base: el anti-criterio de esta spec («no mostrar identificadores ni códigos»). Lo que recepción lee pasa por
+  `ActivityFeed.DisplayBody` / `ActivityFeed.Shown`: sin «Referencia Hospital: {GUID}» (la frase que queda ya dice
+  qué comprobar en Hospital: «Recepción debe verificar la disponibilidad», «Comprueba el hospital antes de
+  repetirla», «revísalo antes de registrar de nuevo»), sin nombre de tipo de excepción ni código de proveedor
+  (`agent_provider` se lee «Ningún proveedor de IA respondió. Conversación pasada a una persona.»). El texto del
+  modelo se sigue mostrando, rotulado: el motivo de `handoff` del modelo se guarda con «Motivo del agente: »
+  delante (`ActivityFeed.AgentReason`, en la herramienta `handoff`; es el único sitio donde se sabe quién lo
+  escribió, y el texto del modelo se conserva íntegro tras el rótulo; filas anteriores quedan sin rótulo) y
+  una nota de `record_note` se lee «Nota del agente: …». El dato crudo no se borra: la fila guarda la referencia
+  y la excepción para auditoría y soporte (`Job.Error` y los logs no cambian). Superficies que redactan, todas
+  en la misma respuesta que recibe la web: `GET /api/activity-feed`, `GET /conversations` (`handoff.reason`
+  **y** `conversation.summary`, que llevaba el mismo motivo) y `GET /activities` (la lista «Historial del
+  cliente»; deja de entregar también el JSON de propuesta, parte de B-1). Pruebas:
+  `AgentTraceTests.OQ12_*`, `InboxListTests.OQ12_the_inbox_publishes_no_hospital_reference_by_the_reason_nor_by_the_summary`.
+  INV-5 queda enmendado así: se muestra texto del modelo sólo rotulado como del agente; nunca razonamiento ni
+  texto retenido.
 - **Nota — `/?view=activity` cambió con S1.** Los pasos `guard` llevan ahora la frase «El texto retenido no
   se guardó.» y la búsqueda ya no encuentra los nombres crudos de las cuatro consultas nuevas
   (`hospital_services`, `hospital_contact`, `hospital_disciplines`, `hospital_agreement`): `DisplayBody` los
