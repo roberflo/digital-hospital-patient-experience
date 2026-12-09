@@ -15,7 +15,8 @@ public sealed class AgentPendingActionsTests : IAsyncLifetime
     static string Today => DateTime.UtcNow.AddHours(-6).ToString("yyyy-MM-dd");
     static object Agenda(params DateTimeOffset[] starts) => new { clinicalDayFrom = "", clinicalDayTo = "", maxDaysPerQuery = 31, rollState = "open", professionals = new[] { new { clinicianId = Doctor, clinicianName = "Dra. Sintética", placeName = "", defaultDurationMinutes = 30, days = new[] { new { clinicalDay = "", state = "open", takenSlotCount = 0, utcOffset = "-06:00", slots = starts.Select((start, i) => new { slotId = "s" + i, startsAt = start, durationMinutes = 30, takenBy = 0, offered = true }).ToArray() } } } } };
     static string Tap(DateTimeOffset start) => $"CITA {start.ToOffset(TimeSpan.FromHours(-6)):yyyy-MM-ddTHH:mm:sszzz} {Doctor} 30 Dra. Sintética";
-    async Task Say(string text, HttpMessageHandler? model = null, HttpMessageHandler? hospital = null, Dictionary<string, string?>? extra = null) { await h.Say("patient", text); await h.Runtime(model ?? NoModel, h.Sender(), hospital, extra).Run(h.Job, CancellationToken.None); }
+    Task Say(string text, HttpMessageHandler? model = null, HttpMessageHandler? hospital = null, Dictionary<string, string?>? extra = null) => Say(h, text, model, hospital, extra);
+    static async Task Say(AgentHarness x, string text, HttpMessageHandler? model = null, HttpMessageHandler? hospital = null, Dictionary<string, string?>? extra = null) { await x.Say("patient", text); await x.Runtime(model ?? NoModel, x.Sender(), hospital, extra).Run(x.Job, CancellationToken.None); }
     Task<List<Activity>> Trail() => h.Db.Activities.Where(a => a.ConversationId == h.Conversation.Id).ToListAsync();
     /// <summary>Someone rewrites the message the agent asked with: the flow must not notice.</summary>
     async Task RewriteLastAgentMessage()
@@ -25,7 +26,8 @@ public sealed class AgentPendingActionsTests : IAsyncLifetime
     }
     /// <summary>The conversation's first message, moved back so that what is seeded after it in the past still follows it.</summary>
     async Task Earlier(TimeSpan ago) { foreach (var m in await h.Db.Messages.Where(m => m.ConversationId == h.Conversation.Id).ToListAsync()) m.CreatedAt = DateTimeOffset.UtcNow - ago; await h.Db.SaveChangesAsync(); }
-    async Task EmergencyLine() { (await h.Db.Tenants.SingleAsync(t => t.Id == h.Scope.Id)).EmergencyPhone = "2200 0000"; await h.Db.SaveChangesAsync(); }
+    Task EmergencyLine() => EmergencyLine(h);
+    static async Task EmergencyLine(AgentHarness x) { (await x.Db.Tenants.SingleAsync(t => t.Id == x.Scope.Id)).EmergencyPhone = "2200 0000"; await x.Db.SaveChangesAsync(); }
 
     /// <summary>(b) Every way the agent asks, answered «sí» after the question's text was changed in the database.</summary>
     [Theory]
@@ -39,17 +41,7 @@ public sealed class AgentPendingActionsTests : IAsyncLifetime
     public async Task TheAnswerFollowsTheQuestionAskedNotTheTextOfTheMessage(string path)
     {
         await EmergencyLine();
-        var later = DateTimeOffset.UtcNow.AddHours(30);
-        switch (path)
-        {
-            case "person": await Say("RECETA"); break;
-            case "emergency-no-slots": await Say("Quiero una cita hoy", h.Model(AgentHarness.ToolCall("hospital_availability", new { date = Today }), AgentHarness.Reply("Hoy no hay horarios.")), h.Hospital(availability: Agenda())); break;
-            case "emergency-list": await Say("Quiero una cita hoy", h.Model(AgentHarness.ToolCall("hospital_availability", new { date = Today }), AgentHarness.Reply("Esto es lo que encontré.")), h.Hospital(availability: Agenda(later))); break;
-            case "emergency-symptoms": await Say("Me siento muy mal del estómago", h.Model(AgentHarness.Reply("Siento que te sientas así. ¿Es una emergencia?"))); break;
-            case "emergency-menu": await Say("AGENDAR", hospital: h.Hospital(availability: Agenda(later))); break;
-            case "emergency-narrow": await Say("Me siento mal, quiero cita", h.Model(AgentHarness.ToolCall("hospital_availability", new { date = DateTime.UtcNow.AddHours(-6).AddDays(3).ToString("yyyy-MM-dd") }), AgentHarness.Reply("Siento que te sientas así. ¿Es una emergencia? Si no, te ayudo con la cita.")), h.Hospital(availability: TwoDoctors(DateTimeOffset.UtcNow.AddDays(3)))); break;
-            case "person-model": await Say("¿Cuánto cuesta una limpieza?", h.Model(AgentHarness.Reply("El precio lo confirma recepción.\n\n" + AgentGuard.PersonQuestion))); break;
-        }
+        await Ask(h, path);
         var person = path.StartsWith("person");
         Assert.Contains(person ? AgentGuard.PersonQuestion : AgentGuard.EmergencyQuestion, h.Sent[^1]); // the question went out: the rest measures something
         var asked = Assert.Single(await h.Pending("question"));
@@ -63,6 +55,47 @@ public sealed class AgentPendingActionsTests : IAsyncLifetime
         if (person) { Assert.StartsWith("Le pasé tu consulta", h.Sent[^1]); Assert.Equal(path == "person" ? "El contacto pide su receta y no tiene expediente vinculado." : "El paciente pidió hablar con una persona.", (await Trail()).Single(a => a.Kind == "handoff").Body); }
         else Assert.StartsWith("Si es una emergencia", h.Sent[^1]); // urgent: what to do now comes first
         Assert.Empty(await h.Pending("question")); // the answer used the question
+    }
+
+    static async Task Ask(AgentHarness x, string path)
+    {
+        var later = DateTimeOffset.UtcNow.AddHours(30);
+        switch (path)
+        {
+            case "person": await Say(x, "RECETA"); break;
+            case "emergency-no-slots": await Say(x, "Quiero una cita hoy", x.Model(AgentHarness.ToolCall("hospital_availability", new { date = Today }), AgentHarness.Reply("Hoy no hay horarios.")), x.Hospital(availability: Agenda())); break;
+            case "emergency-list": await Say(x, "Quiero una cita hoy", x.Model(AgentHarness.ToolCall("hospital_availability", new { date = Today }), AgentHarness.Reply("Esto es lo que encontré.")), x.Hospital(availability: Agenda(later))); break;
+            case "emergency-symptoms": await Say(x, "Me siento muy mal del estómago", x.Model(AgentHarness.Reply("Siento que te sientas así. ¿Es una emergencia?"))); break;
+            case "emergency-menu": await Say(x, "AGENDAR", hospital: x.Hospital(availability: Agenda(later))); break;
+            case "emergency-narrow": await Say(x, "Me siento mal, quiero cita", x.Model(AgentHarness.ToolCall("hospital_availability", new { date = DateTime.UtcNow.AddHours(-6).AddDays(3).ToString("yyyy-MM-dd") }), AgentHarness.Reply("Siento que te sientas así. ¿Es una emergencia? Si no, te ayudo con la cita.")), x.Hospital(availability: TwoDoctors(DateTimeOffset.UtcNow.AddDays(3)))); break;
+            case "person-model": await Say(x, "¿Cuánto cuesta una limpieza?", x.Model(AgentHarness.Reply("El precio lo confirma recepción.\n\n" + AgentGuard.PersonQuestion))); break;
+        }
+    }
+
+    /// <summary>Review of round 2 (Important, RCT-18): with the notice on, as in production, the emergency question of every triage path is the
+    /// message main sends, word for word and with its buttons; the notice may only follow it, without «Escribe PERSONA». A «sí» is still urgent.</summary>
+    [Theory]
+    [InlineData("emergency-no-slots")]
+    [InlineData("emergency-list")]
+    [InlineData("emergency-symptoms")]
+    [InlineData("emergency-menu")]
+    [InlineData("emergency-narrow")]
+    public async Task TheEmergencyQuestionIsNeverBehindTheNotice(string path)
+    {
+        await using var on = new AgentHarness().Disclosing(); await on.Start();
+        await EmergencyLine(); await EmergencyLine(on);
+        await Ask(h, path); await Ask(on, path);
+
+        var main = h.Sent[^1]; var sent = on.Sent[^1];
+        Assert.Contains(AgentGuard.EmergencyQuestion, main); // main asked: the rest measures something
+        Assert.Equal(h.Sent.Count, on.Sent.Count); // no notice sent on its own before the question either
+        Assert.Contains(sent, new[] { main, main + "\n\n" + ConversationService.Automatic("Hospital Sintético") });
+        Assert.Equal(h.Interactive.Count, on.Interactive.Count); // the buttons are the same
+
+        await Say(on, "Sí");
+        Assert.Equal("human", (await on.Fresh()).Status);
+        Assert.StartsWith("Si es una emergencia", on.Sent[^1]);
+        Assert.Contains(await on.Db.Activities.Where(a => a.ConversationId == on.Conversation.Id).ToListAsync(), a => a.Kind == "handoff");
     }
 
     static object TwoDoctors(DateTimeOffset at) => new { clinicalDayFrom = "", clinicalDayTo = "", maxDaysPerQuery = 31, rollState = "open", professionals = new[] { Guid.NewGuid(), Guid.NewGuid() }.Select((id, i) => new { clinicianId = id, clinicianName = i == 0 ? "Dra. Sintética" : "Dr. Modelo", placeName = "", defaultDurationMinutes = 30, days = new[] { new { clinicalDay = "", state = "open", takenSlotCount = 0, utcOffset = "-06:00", slots = new[] { new { slotId = "s" + i, startsAt = at.AddMinutes(30 * i), durationMinutes = 30, takenBy = 0, offered = true } } } } }).ToArray() };

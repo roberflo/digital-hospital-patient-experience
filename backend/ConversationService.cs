@@ -19,7 +19,9 @@ public sealed class ConversationService(CrmDb db, TenantScope scope, KapsoClient
         // The notice never comes in front of what to do in an emergency, nor asks to write PERSONA once a person has the conversation (a handoff,
         // a failed turn): it follows the message, without «Escribe PERSONA», and is left out if it would cost the message its buttons (reviews).
         var handoff = requestKey.StartsWith("handoff", StringComparison.Ordinal) || requestKey.StartsWith("failed:", StringComparison.Ordinal)
-            || body.Contains("Si es una emergencia", StringComparison.Ordinal) || tenant?.EmergencyPhone is { Length: > 0 } phone && body.Contains(phone, StringComparison.Ordinal);
+            || body.Contains("Si es una emergencia", StringComparison.Ordinal) || tenant?.EmergencyPhone is { Length: > 0 } phone && body.Contains(phone, StringComparison.Ordinal)
+            // The triage question, in its text or as its button, is an emergency message too (review of round 2).
+            || body.Contains(AgentGuard.EmergencyQuestion, StringComparison.OrdinalIgnoreCase) || choices?.Options.Any(o => o.Id == "EMERGENCIA") == true;
         var automatic = tenantName is null ? null : Automatic(tenantName);
         var existing = await db.Messages.SingleOrDefaultAsync(x => x.RequestKey == requestKey, ct); if (existing is not null) { if (existing.ConversationId != id || (existing.Body != body && existing.Body != disclosure + "\n\n" + body && existing.Body != body + "\n\n" + automatic) || existing.MediaId != mediaId || existing.Type != type) throw new ArgumentException("Clave de envío reutilizada"); return existing; }
         if (disclosure is not null && body != disclosure && type == "text" && !await db.Messages.AnyAsync(x => x.ConversationId == id && x.Sender == "agent" && x.CreatedAt > DateTimeOffset.UtcNow.AddHours(-24), ct)
