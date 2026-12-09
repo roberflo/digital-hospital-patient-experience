@@ -96,7 +96,7 @@ public sealed class AgentCatalogTests : IAsyncLifetime
     }
 
     // CPN-12: a product is sold at the desk, never offered as something to book.
-    static readonly object Toothbrush = new { id = Guid.NewGuid(), code = "DENT-PROD-CEPILLO", name = "Cepillo dental", kind = "product", unit = "unidad", price = 3.50m, currency = "USD", active = true, version = 1, discipline = "dentistry" };
+    static readonly object Toothbrush = new { id = Guid.NewGuid(), code = "DENT-PROD-CEPILLO", name = "Cepillo dental", kind = "product", unit = "unit", price = 3.50m, currency = "USD", active = true, version = 1, discipline = "dentistry" };
 
     [Fact]
     public async Task CPN_12_AProductIsNeverOfferedAsAService()

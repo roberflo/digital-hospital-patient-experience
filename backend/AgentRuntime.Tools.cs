@@ -95,8 +95,8 @@ public sealed partial class AgentRuntime
             // Hospital's catalogue of active services. Whether a service exists is always answered; what it costs, only when the hospital turned prices on.
             // Names, kind and discipline only: ids, codes and versions are the staff screen's business.
             var asked = words?.Trim() ?? ""; var priced = attention.Prices == "on"; HospitalCommercialPage<HospitalService> page;
-            // CPN-12: a product is sold at the desk, never something to book; the agent does not name it.
-            async Task<HospitalCommercialPage<HospitalService>> Read(string q) { var p = await hospital.Services(scope.Id, q, 1, ct); return p with { Items = p.Items.Where(s => s.Kind != "product").ToList() }; }
+            // CPN-12: a product is sold at the desk, never something to book; Hospital leaves it out (kind=service), so neither the page nor «more» counts it.
+            Task<HospitalCommercialPage<HospitalService>> Read(string q) => hospital.Services(scope.Id, q, 1, ct, kind: "service");
             try
             {
                 page = await Read(asked);

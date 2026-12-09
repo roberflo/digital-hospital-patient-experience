@@ -8,7 +8,7 @@ public static class CommercialEndpoints
         var api=app.MapGroup("/api/commercial").RequireAuthorization();
         api.MapGet("/settings",(HospitalClient h,TenantScope t)=>new{hospitalUrl=h.EntryUrl(t.Id,"/es/commercial")});
         api.MapGet("/companies",async(string? q,int? page,HttpContext ctx,HospitalClient h,TenantScope t)=>await h.AsUser(Identity.Bearer(ctx)).Companies(t.Id,Query(q),Page(page)));
-        api.MapGet("/services",async(string? q,int? page,HttpContext ctx,HospitalClient h,TenantScope t)=>await h.AsUser(Identity.Bearer(ctx)).Services(t.Id,Query(q),Page(page)));
+        api.MapGet("/services",async(string? q,int? page,string? kind,HttpContext ctx,HospitalClient h,TenantScope t)=>await h.AsUser(Identity.Bearer(ctx)).Services(t.Id,Query(q),Page(page),kind:kind=="service"?"service":null)); // CPN-12: quoting asks for services only
         api.MapGet("/contacts/{id:guid}",async(Guid id,int? page,HttpContext ctx,CrmDb db,TenantScope t,HospitalClient h)=>{
             h=h.AsUser(Identity.Bearer(ctx));
             var contact=await db.Contacts.SingleOrDefaultAsync(c=>c.Id==id);if(contact is null)return Results.NotFound();

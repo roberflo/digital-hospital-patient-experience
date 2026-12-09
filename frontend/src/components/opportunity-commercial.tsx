@@ -57,7 +57,7 @@ export function OpportunityCommercial({
   const { data: me } = useSWR<Me>('/me', fetcher);
   const fieldId = useId();
   const services = useSWR<Page<Service>>(
-    open ? `/commercial/services?q=${encodeURIComponent(query)}` : null,
+    open ? `/commercial/services?kind=service&q=${encodeURIComponent(query)}` : null, // a product is not quoted from Recepción (CPN scope)
     fetcher,
   );
   const companies = useSWR<Page<Company>>(

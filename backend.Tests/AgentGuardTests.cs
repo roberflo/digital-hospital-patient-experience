@@ -1193,7 +1193,13 @@ public sealed class AgentHarness(Guid? tenant = null, string phone = "5037000000
         var path = request.RequestUri!.AbsolutePath;
         if (path == "/v1/agenda/clinic-contact" && contact is not null) return Task.FromResult(Json(contact));
         if (path == "/v1/clinic/clinician-disciplines") { DisciplineReads++; if (disciplines is not null) return Task.FromResult(Json(new { clinicians = disciplines })); }
-        if (path is "/v1/commercial/services" or "/v1/commercial/companies") { var items = (path.EndsWith("services") ? services : companies) ?? []; return Task.FromResult(Json(new { items, total = items.Length, page = 1, pageSize = 100 })); }
+        if (path is "/v1/commercial/services" or "/v1/commercial/companies")
+        {
+            var items = (path.EndsWith("services") ? services : companies) ?? [];
+            // As Hospital answers ?kind=service: everything that is not a product (CPN-5).
+            if (request.RequestUri.Query.Contains("kind=service")) items = items.Where(i => JsonSerializer.SerializeToElement(i).GetProperty("kind").GetString() != "product").ToArray();
+            return Task.FromResult(Json(new { items, total = items.Length, page = 1, pageSize = 100 }));
+        }
         if (path.StartsWith("/v1/patients/")) return Task.FromResult(Json(new { patientId = Contact.PatientId, givenNames = "Paciente", familyNames = "Sintético", phone = Contact.Phone }));
         if (path.StartsWith("/v1/agenda/patients/")) return Task.FromResult(Json(new { rows = appointments ?? [], exists = appointments is { Length: > 0 } })); // «exists»: the earlier-appointment read (MR-42)
         if (path == "/v1/agenda/booking-options") return Task.FromResult(Json((availability as Func<Uri, object>)?.Invoke(request.RequestUri) ?? availability ?? new { clinicalDayFrom = "", clinicalDayTo = "", maxDaysPerQuery = 31, rollState = "open", professionals = Array.Empty<object>() }));
