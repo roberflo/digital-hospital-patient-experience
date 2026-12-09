@@ -111,6 +111,15 @@ public static partial class AgentGuard
         if (Young().IsMatch(flat)) return true;
         return Child().Matches(flat).Any(m => Age(m.Groups[1].Value) is < 18);
     }
+    /// <summary>SRV-9 (INV-SRV-4, A-13): a service may enter a proposal when it is the assessment visit, or when the patient named it: a distinctive word of
+    /// its name is in what they wrote («limpieza» for «Profilaxis (limpieza dental)»). Symptoms never choose a treatment.</summary>
+    public static bool AllowsService(string kind, string name, string patient)
+    {
+        if (kind == "consultation") return true;
+        var said = Plain(patient);
+        return Regex.Matches(Plain(name), @"\p{L}{5,}").Select(m => m.Value).Where(word => !GenericService.Contains(word)).Any(word => Regex.IsMatch(said, $@"\b{word}"));
+    }
+    static readonly string[] GenericService = ["dental", "dentales", "consulta", "servicio", "valoracion", "tratamiento", "control", "general", "odontologia", "odontologica"];
     static int? Age(string said) => int.TryParse(said, out var n) ? n : Array.IndexOf(AgeWords, said) is var i and >= 0 ? i : null;
     static readonly string[] AgeWords = ["cero", "un", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce", "trece", "catorce", "quince", "dieciseis", "diecisiete"];
 

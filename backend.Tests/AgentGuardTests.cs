@@ -589,6 +589,16 @@ public sealed class AgentGuardTests : IAsyncLifetime
         Assert.Contains("llama ya al *2200 0000*", Assert.Single(h.Sent));
     }
 
+    /// <summary>D5 SRV-9 (INV-SRV-4): from symptoms only the assessment visit; a treatment only when the patient named it.</summary>
+    [Theory]
+    [InlineData("treatment", "Profilaxis (limpieza dental)", "Desde ayer me duele mucho una muela", false)]
+    [InlineData("treatment", "Endodoncia", "me duele una muela, creo que es el nervio", false)]
+    [InlineData("treatment", "Profilaxis (limpieza dental)", "tengo dolor dental", false)] // «dental» alone does not name it
+    [InlineData("consultation", "Consulta y valoración dental", "Desde ayer me duele mucho una muela", true)]
+    [InlineData("treatment", "Profilaxis (limpieza dental)", "Quiero una limpieza dental", true)]
+    [InlineData("treatment", "Ortodoncia: control de brackets", "necesito el control de mis brackets", true)]
+    public void Symptoms_allow_only_consultation_service(string kind, string name, string patient, bool allowed) => Assert.Equal(allowed, AgentGuard.AllowsService(kind, name, patient));
+
     /// <summary>D5 SRV-13 (OQ-D5-7): a declared minor goes to a person; an adult third party keeps the existing text.</summary>
     [Theory]
     [InlineData("Quiero cita con el dentista para mi hijo de 7 años", true)]
