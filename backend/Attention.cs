@@ -9,8 +9,10 @@ namespace Recepcion;
 /// <param name="Booking">«doctor» asks for the doctor before the hours; «hours» lists the hours of every doctor.</param>
 /// <param name="Unregistered">Someone without a record: «register» by WhatsApp; «person» leaves it to reception.</param>
 /// <param name="Menu">The options of the welcome menu, out of <see cref="MenuOptions"/>. Null shows them all.</param>
+/// <param name="Dependents">«Agenda de dependientes por WhatsApp» (docs/agent-menores.md D4): a guardian books and registers the children linked to
+/// their phone. Off, the default, every appointment for a child goes to reception (OfferPerson); only the owner turns it on, after the exit criterion of D4.</param>
 /// <param name="Prices">A patient asks what a service costs: «off» leaves the price to reception; «on» says the list price of Hospital's catalogue and the discount of a company agreement.</param>
-public sealed record Attention(string Symptoms = "ask", string NoSlotSoon = "ask", bool DoctorChat = true, string Booking = "doctor", string Unregistered = "register", string[]? Menu = null, string Prices = "off")
+public sealed record Attention(string Symptoms = "ask", string NoSlotSoon = "ask", bool DoctorChat = true, string Booking = "doctor", string Unregistered = "register", string[]? Menu = null, string Prices = "off", bool Dependents = false)
 {
     public static readonly string[] MenuOptions = ["AGENDAR", "MISCITAS", "RECETA", "PERSONA"];
     public static readonly Attention Recommended = new();
@@ -35,6 +37,6 @@ public sealed record Attention(string Symptoms = "ask", string NoSlotSoon = "ask
         return this with { Menu = Menu is null || MenuOptions.All(Menu.Contains) ? null : MenuOptions.Where(Menu.Contains).ToArray() };
     }
     // The menu is a set: two records with the same options are the same reception.
-    public bool Equals(Attention? other) => other is not null && (Symptoms, NoSlotSoon, DoctorChat, Booking, Unregistered, Prices) == (other.Symptoms, other.NoSlotSoon, other.DoctorChat, other.Booking, other.Unregistered, other.Prices) && Shown.SequenceEqual(other.Shown);
-    public override int GetHashCode() => HashCode.Combine(Symptoms, NoSlotSoon, DoctorChat, Booking, Unregistered, Prices, Shown.Length);
+    public bool Equals(Attention? other) => other is not null && (Symptoms, NoSlotSoon, DoctorChat, Booking, Unregistered, Prices, Dependents) == (other.Symptoms, other.NoSlotSoon, other.DoctorChat, other.Booking, other.Unregistered, other.Prices, other.Dependents) && Shown.SequenceEqual(other.Shown);
+    public override int GetHashCode() => HashCode.Combine(Symptoms, NoSlotSoon, DoctorChat, Booking, Unregistered, Prices, Dependents, Shown.Length);
 }

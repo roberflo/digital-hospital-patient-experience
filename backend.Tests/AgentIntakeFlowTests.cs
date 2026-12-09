@@ -10,6 +10,8 @@ public sealed class AgentIntakeFlowTests : IAsyncLifetime
 {
     readonly AgentHarness h = new();
     public Task InitializeAsync() => h.Start();
+    /// <summary>D4: a child's registration over WhatsApp is behind the tenant switch, off by default.</summary>
+    async Task DependentsOn() { (await h.Db.Tenants.SingleAsync(t => t.Id == h.Scope.Id)).Attention = new Attention(Dependents: true).Write(); await h.Db.SaveChangesAsync(); }
     public Task DisposeAsync() => h.DisposeAsync().AsTask();
     static readonly DateOnly Today = new(2026, 10, 4);
     /// <summary>The patient taps one of the form's buttons; the form answers it with no model.</summary>
@@ -220,6 +222,7 @@ public sealed class AgentIntakeFlowTests : IAsyncLifetime
     [Fact]
     public async Task TheGuardianRegistersTheChildStepByStep()
     {
+        await DependentsOn();
         var noModel = new AgentHarness.Fake(_ => throw new InvalidOperationException("The model must not be consulted"));
         var hour = new DateTimeOffset(DateTime.UtcNow.Date.AddDays(3).AddHours(15), TimeSpan.Zero).ToOffset(TimeSpan.FromHours(-6)).ToString("yyyy-MM-ddTHH:mm:sszzz");
         var writes = new List<string>(); var hospital = DentalOnly(writes);
@@ -485,6 +488,7 @@ public sealed class AgentIntakeFlowTests : IAsyncLifetime
     [Fact]
     public async Task ARequestForAChildOpensOnlyTheGuardianForm()
     {
+        await DependentsOn();
         // The case that left the theory above: nothing is proposed, the adult's data the model passed is not kept, and the form that opens
         // registers the child under their guardian, never as this phone's own record (MEN-8, MEN-9).
         await h.Say("patient", "Agéndele una cita a mi hijo mañana, por favor.");
@@ -509,6 +513,7 @@ public sealed class AgentIntakeFlowTests : IAsyncLifetime
     [InlineData("hermana mayor")]
     public async Task OnlyAMotherFatherOrLegalGuardianRegistersAChild(string relationship)
     {
+        await DependentsOn();
         var writes = new List<string>(); var noModel = new AgentHarness.Fake(_ => throw new InvalidOperationException("The model must not be consulted"));
         async Task<string> Say(string text, HttpMessageHandler? model = null) { await h.Say("patient", text); await h.Runtime(model ?? noModel, h.Sender(), DentalOnly(writes)).Run(h.Job, CancellationToken.None); return h.Sent[^1]; }
         await Say("Quiero registrar a mi niño para una cita.", h.Model(AgentHarness.ToolCall("start_registration", new { }), AgentHarness.Reply("Ok")));
@@ -537,6 +542,7 @@ public sealed class AgentIntakeFlowTests : IAsyncLifetime
     [Fact]
     public async Task AChildIsNotRegisteredOverWhatsAppOutsideADentalOnlyHospital()
     {
+        await DependentsOn();
         var writes = new List<string>();
         await h.Say("patient", "Quiero registrar a mi hijo para una cita.");
         await h.Runtime(h.Model(AgentHarness.ToolCall("start_registration", new { }), AgentHarness.Reply("Ok")), h.Sender(), DentalOnly(writes, "medicine")).Run(h.Job, CancellationToken.None);
@@ -545,5 +551,16 @@ public sealed class AgentIntakeFlowTests : IAsyncLifetime
         Assert.Contains(await h.Db.Activities.Where(a => a.ConversationId == h.Conversation.Id).ToListAsync(), a => a.Kind == "handoff_offer" && a.Body.Contains("Riesgo 4"));
         Assert.Empty(await h.Pending("intake"));
         Assert.Empty(writes);
+    }
+
+    // D4, switch off (the default): the same request goes to reception before the model; no form, no card.
+    [Fact]
+    public async Task WithTheSwitchOffARequestForAChildGoesToReception()
+    {
+        await h.Say("patient", "Agéndele una cita a mi hijo mañana, por favor.");
+        await h.Runtime(new AgentHarness.Fake(_ => throw new InvalidOperationException("The model must not be consulted")), h.Sender(), DentalOnly([])).Run(h.Job, CancellationToken.None);
+
+        Assert.StartsWith("Para agendar a su hijo/a le atiende una persona de recepción en un momento.", h.Sent[^1]);
+        Assert.Empty(await h.Pending("intake")); Assert.Empty(await h.Pending("proposal"));
     }
 }

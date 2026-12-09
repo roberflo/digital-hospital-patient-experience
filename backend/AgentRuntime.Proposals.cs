@@ -20,6 +20,9 @@ public sealed partial class AgentRuntime
     {
         try
         {
+            var whom = await Open("for_whom").OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync(ct);
+            // D4, switch off: an hour tapped for a child, by any path, goes to reception and never becomes the writer's card.
+            if (await ToReception(whom is { Code: not "YO" } || (await Cards(ct)).Any(c => Card(c, "register_child") is not null), ct)) return;
             // «Otro horario» on a child's registration card: the same card again with the new hour (MEN-9).
             if (await Cards(ct) is [var childCard] && Card(childCard, "register_child") is { } child)
             {
@@ -28,7 +31,6 @@ public sealed partial class AgentRuntime
                 await Reply(summary!, ct, Confirmation()); return;
             }
             // MEN-12: with children this phone acts for, an hour tapped before saying for whom asks first, and keeps the hour.
-            var whom = await Open("for_whom").OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync(ct);
             if (whom is null && (await Dependents(ct)).Count > 0) { await AskForWhom(raw, ct); return; }
             if (whom is { Code: not "YO" } && Guid.TryParse(whom.Code, out var dependent))
             {
@@ -160,7 +162,9 @@ public sealed partial class AgentRuntime
         if (action == "create" && contact.PatientId is null && forPatient is null) return Result(new { error = "Este contacto no tiene expediente: la cita no se propone desde aquí. Consulta hospital_availability y pídele que toque un horario de la lista; el sistema le pide sus datos y le envía una sola propuesta con su registro y su cita. No derives." });
         if (forPatient is null) RequirePatient(contact);
         var target = forPatient ?? contact.PatientId!.Value;
-        await hospital.GetVerifiedPatientAsync(scope.Id, target, contact.Phone, ct, allowGuardian: forPatient is not null);
+        var verified = await hospital.GetVerifiedPatientAsync(scope.Id, target, contact.Phone, ct, allowGuardian: forPatient is not null);
+        // D4: with children linked to this phone the writer's own card names them too, so who the appointment is for is read before confirming.
+        var label = forName is not null ? $"de *{forName}*" : await db.ContactDependents.AnyAsync(x => x.ContactId == contact.Id, ct) && verified.FirstName.Length > 0 ? $"para usted, *{verified.FirstName}*" : null;
         if (action is not ("create" or "reschedule" or "cancel")) throw new ArgumentException("Acción inválida");
         // Only what a patient can say an appointment is for. First visit or follow-up stays derived on confirming: someone just registered is never booked
         // as a follow-up because the model said so. «same-day-urgent» is triage: it goes through the emergency question and handoff, never through a word the model picks.
@@ -173,7 +177,7 @@ public sealed partial class AgentRuntime
         {
             var start = Future(startsAt) ?? throw new ArgumentException("startsAt debe ser una fecha futura ISO8601 con zona");
             payload["startsAt"] = start.ToString("O");
-            summary = forName is null ? $"*{(action == "reschedule" ? "Nueva fecha" : "Cita")}:* {When(start)}" : $"{(action == "reschedule" ? "Nueva fecha de la cita" : "Cita")} de *{forName}*: {When(start)}";
+            summary = label is null ? $"*{(action == "reschedule" ? "Nueva fecha" : "Cita")}:* {When(start)}" : $"{(action == "reschedule" ? "Nueva fecha de la cita" : "Cita")} {label}: {When(start)}";
         }
         if (Guid.TryParse(channel.DoctorId, out var channelDoctor)) payload["doctorId"] = channelDoctor.ToString();
         // The card names the appointment and the doctor. An existing appointment is looked up so a cancellation says which one it is;
@@ -189,7 +193,7 @@ public sealed partial class AgentRuntime
                 foreach (var row in range.GetProperty("rows").EnumerateArray().Where(row => row.GetProperty("appointmentId").GetGuid() == existing))
                 {
                     who ??= row.GetProperty("clinicianName").GetString();
-                    if (action == "cancel") summary = forName is null ? $"*Cancelar cita:* {When(row.GetProperty("scheduledStart").GetDateTimeOffset())}" : $"Cancelar la cita de *{forName}*: {When(row.GetProperty("scheduledStart").GetDateTimeOffset())}";
+                    if (action == "cancel") summary = label is null ? $"*Cancelar cita:* {When(row.GetProperty("scheduledStart").GetDateTimeOffset())}" : $"Cancelar la cita {label}: {When(row.GetProperty("scheduledStart").GetDateTimeOffset())}";
                 }
             }
             catch (Exception ex) when (ex is HttpRequestException or HospitalIntegrationException or KeyNotFoundException or InvalidOperationException or FormatException) { }
@@ -201,7 +205,7 @@ public sealed partial class AgentRuntime
         if (forPatient is not null) { payload["patientId"] = forPatient.ToString(); payload["forName"] = forName; }
         // A child's card names the child and the doctor on one line, and never repeats what the appointment is for (INV-M2).
         var purpose = action != "create" || forPatient is not null ? null : kind switch { "procedure" => "Procedimiento", "results" => "Entrega de resultados", "paperwork" => "Trámite", _ => null };
-        summary = (summary ?? (forName is null ? "Cancelar tu cita" : $"Cancelar la cita de *{forName}*")) + (who is null ? "" : forName is null ? $"\n*Con:* {who}" : $", con {who}") + (purpose is null ? "" : $"\n*Motivo:* {purpose}") + "\n\n" + (action switch { "cancel" => "¿La cancelo?", "reschedule" => "¿La cambio?", _ => "¿La confirmo?" });
+        summary = (summary ?? (label is null ? "Cancelar tu cita" : $"Cancelar la cita {label}")) + (who is null ? "" : label is null ? $"\n*Con:* {who}" : $", con {who}") + (purpose is null ? "" : $"\n*Motivo:* {purpose}") + "\n\n" + (action switch { "cancel" => "¿La cancelo?", "reschedule" => "¿La cambio?", _ => "¿La confirmo?" });
         db.PendingActions.RemoveRange(await Cards(ct)); // one card at a time: the one before stops existing
         Hold("proposal", code, payload.ToJsonString(), ProposalLife); await db.SaveChangesAsync(ct);
         proposal = code; second = action == "cancel" ? "No cancelar" : "Otro horario"; return Result(new { confirmationRequired = true, instruction = "El sistema ya envía al paciente la propuesta con su botón. No escribas nada más.", details = payload });

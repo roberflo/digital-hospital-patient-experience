@@ -22,7 +22,7 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
     Guid activeJobId;
     // State of the turn in progress; the runtime is resolved once per job.
     Conversation conv = null!; Contact contact = null!; Channel channel = null!; Job job = null!; long revision;
-    TimeZoneInfo zone = TimeZoneInfo.Utc; readonly StringBuilder grounding = new(); string? proposal, summary, second; bool withHour; int calls; readonly List<Choice> slots = []; List<(HospitalProfessional Doctor, HospitalSlot Slot, DateTimeOffset Local)> dayFree = []; Guid? readDoctor; List<Message> session = []; readonly Dictionary<Guid, string> doctors = []; bool askEmergency, symptoms, emergencyAsked, emergencyLine,foreignId, refill, startIntake, forOther, forChild, aboutChild, childIntake; DateOnly? firstDay; string? offer; string?[] known = []; bool stopped, delivered, noted; ExceptionDispatchInfo? fault; Guid? unverified; string heard = ""; Attention attention = Attention.Recommended;
+    TimeZoneInfo zone = TimeZoneInfo.Utc; readonly StringBuilder grounding = new(); string? proposal, summary, second; bool withHour; int calls; readonly List<Choice> slots = []; List<(HospitalProfessional Doctor, HospitalSlot Slot, DateTimeOffset Local)> dayFree = []; Guid? readDoctor; List<Message> session = []; readonly Dictionary<Guid, string> doctors = []; bool askEmergency, symptoms, emergencyAsked, emergencyLine,foreignId, refill, startIntake, forOther, forChild, aboutChild, childIntake; DateOnly? firstDay; string? offer, offerText; string?[] known = []; bool stopped, delivered, noted; ExceptionDispatchInfo? fault; Guid? unverified; string heard = ""; Attention attention = Attention.Recommended;
     // What the agent waits on lives in PendingActions, each matched to the message that asked (MR-40). Held this turn, stamped when that message goes out.
     static readonly TimeSpan ProposalLife = TimeSpan.FromMinutes(15), IntakeLife = TimeSpan.FromMinutes(30), QuestionLife = TimeSpan.FromHours(24);
     readonly List<PendingAction> held = [];
@@ -92,6 +92,8 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
         // For whom, as last said in this session: «una cita para mi hijo» and, a turn later, «mañana a las 10» or the hour tapped are still for the child,
         // until the writer says it is for them («para mí»). «mi hija Sofía» as an emergency contact is not a request for her.
         forChild = session.Where(x => x.Sender == "patient").Reverse().Select(x => AgentGuard.ForSomeoneElse(x.Body) ? AgentGuard.ForAChild(x.Body) : AgentGuard.ForTheWriter(x.Body) ? false : (bool?)null).FirstOrDefault(x => x is not null) ?? false;
+        // D4, switch off: «una cita para mi hijo» goes to reception as soon as it is said.
+        if (forOther && await ToReception(false, ct)) return;
         // An identifier dictated in the chat never selects whose data is read: the tools stay closed for this turn.
         foreignId = System.Text.RegularExpressions.Regex.IsMatch(latest.Body, @"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b");
         // What the agent asks follows what the hospital has set up. With no emergency number there is nothing to send the patient to:
@@ -146,6 +148,7 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
         if (latest.Body.Trim() is "AGENDAR")
         {
             // MEN-12: with children this phone acts for, who the appointment is for comes first; once chosen, «Otro horario» does not ask again.
+            if (await ToReception(false, ct)) return; // D4, switch off: «Otro horario» after «para mi hijo»
             if (!await Open("for_whom").AnyAsync(ct) && (await Dependents(ct)).Count > 0) { await AskForWhom(null, ct); return; }
             await OfferSlots(asked, tenant.EmergencyPhone, ct); return;
         }
@@ -262,7 +265,7 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
         if (stopped || conv.Status != "agent" || conv.State != "open" || !await Active(conv.Id, revision, ct)) return;
         if (calls > AgentGuard.ToolBudget) { await OfferPerson("El agente superó el límite de acciones del turno.", "Disculpa, no logré completar lo que pediste.", ct); return; }
         // Free hours found in this turn are a better answer than a non-urgent offer of a person: the patient asked for an appointment.
-        if (offer is not null && proposal is null && slots.Count == 0) { await OfferPerson(offer, "Eso prefiero que lo vea una persona del equipo,\npara darte una respuesta segura.", ct); return; }
+        if (offer is not null && proposal is null && (slots.Count == 0 || offerText is not null)) { await OfferPerson(offer, offerText ?? "Eso prefiero que lo vea una persona del equipo,\npara darte una respuesta segura.", ct); return; }
         // A proposal reaches the patient as the server's card and nothing else: the model's own sentence about it repeated the card
         // or, worse, could say it was already done. Otherwise the model's closing message, with Markdown bold turned into WhatsApp's.
         var content = proposal is not null ? summary! : Final(response).Replace("**", "*");

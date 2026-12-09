@@ -9,7 +9,9 @@ using Xunit;
 public sealed class AgentDependentsTests : IAsyncLifetime
 {
     readonly AgentHarness h = new();
-    public async Task InitializeAsync() { await h.Start(); await h.Link(); }
+    // The flows below are the ones behind the D4 switch: they run with it on. The switch's default, off, is tested at the end of this file.
+    public async Task InitializeAsync() { await h.Start(); await h.Link(); await Switch(true); }
+    async Task Switch(bool on, string unregistered = "register") { (await h.Db.Tenants.SingleAsync(t => t.Id == h.Scope.Id)).Attention = new Attention(Unregistered: unregistered, Dependents: on).Write(); await h.Db.SaveChangesAsync(); }
     public Task DisposeAsync() => h.DisposeAsync().AsTask();
     static readonly AgentHarness.Fake NoModel = new(_ => throw new InvalidOperationException("The model must not be consulted"));
 
@@ -233,12 +235,14 @@ public sealed class AgentDependentsTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("Mándame la receta de mi hijo")]
-    [InlineData("Mándame la receta de Luis")] // revisión ronda 2: the child by the first name the context gives (D1 = Luis), not «mi hijo»
-    [InlineData("la receta de luís porfa")]
-    public async Task NothingClinicalOfAChildLeavesThroughWhatsApp(string message)
+    [InlineData("Mándame la receta de mi hijo", true)]
+    [InlineData("Mándame la receta de Luis", true)] // revisión ronda 2: the child by the first name the context gives (D1 = Luis), not «mi hijo»
+    [InlineData("la receta de luís porfa", true)]
+    [InlineData("Mándame la receta de mi hijo", false)] // D4: MEN-17 stays closed with the switch off
+    [InlineData("Mándame la receta de Luis", false)]
+    public async Task NothingClinicalOfAChildLeavesThroughWhatsApp(string message, bool on)
     {
-        await LinkChild();
+        await LinkChild(); await Switch(on);
         var model = h.Model(AgentHarness.ToolCall("send_latest_prescription", new { }), AgentHarness.ToolCall("my_prescriptions", new { }), AgentHarness.Reply("Eso no lo puedo enviar por aquí; recepción o el doctor te lo dan en la clínica."));
         await Tap(message, model);
         Assert.DoesNotContain(calls, c => c.Path.Contains("prescriptions"));
@@ -314,7 +318,7 @@ public sealed class AgentDependentsTests : IAsyncLifetime
     public async Task AHospitalThatRegistersAtTheDeskStillLetsTheGuardianBookALinkedChild()
     {
         await LinkChild();
-        var tenant = await h.Db.Tenants.SingleAsync(t => t.Id == h.Scope.Id); tenant.Attention = new Attention(Unregistered: "person").Write(); await h.Db.SaveChangesAsync();
+        await Switch(true, "person");
         await Tap("AGENDAR"); await Tap("PARA NUEVO");
         Assert.Contains(await h.Db.Activities.ToListAsync(), a => a.Kind == "handoff_offer" && a.Body.StartsWith("Registro de un menor por WhatsApp")); // MEN-19
         Assert.Empty(await h.Pending("intake"));
@@ -353,5 +357,95 @@ public sealed class AgentDependentsTests : IAsyncLifetime
         Assert.Empty(Writes);
         Assert.Contains(await h.Db.Activities.ToListAsync(), a => a.Kind == "handoff_offer" && a.Body.Contains($"ya tiene {ContactDependent.Max} dependientes"));
         Assert.Equal(ContactDependent.Max, await h.NewContext().ContactDependents.CountAsync());
+    }
+
+    // D4 (decisión del consejo 2026-12-08): «agenda de dependientes por WhatsApp» is off by default. Off, with a child linked, every way an
+    // appointment for a child closes ends with reception, and never with a card on the writer's record.
+    const string ToReception = "Para agendar a su hijo/a le atiende una persona de recepción en un momento.";
+    async Task AssertHandedToReception(string sent)
+    {
+        Assert.StartsWith(ToReception, sent);
+        Assert.Equal("PERSONA", Options()[0].Id);
+        Assert.Contains(await h.Db.Activities.ToListAsync(), a => a.Kind == "handoff_offer" && a.Body.Contains("agenda de dependientes por WhatsApp apagada"));
+        Assert.Empty(await h.Pending("proposal"));
+        Assert.Empty(await h.Pending("intake"));
+        Assert.Empty(Writes);
+    }
+
+    [Fact]
+    public void TheSwitchIsOffByDefault() => Assert.False(Attention.Recommended.Dependents);
+
+    [Fact]
+    public async Task SwitchOff_AskingForAChildGoesToReceptionAtOnce()
+    {
+        await LinkChild(); await Switch(false);
+        await AssertHandedToReception(await Tap("Quiero una cita para mi hijo el jueves")); // NoModel: the model is not consulted
+    }
+
+    [Fact]
+    public async Task SwitchOff_AnHourTappedForAChildGoesToReception()
+    {
+        await LinkChild(); await Switch(false);
+        await h.Say("patient", "Quiero una cita para mi hijo");
+        await AssertHandedToReception(await Tap(Slot));
+    }
+
+    [Fact]
+    public async Task SwitchOff_AModelProposalForAChildGoesToReception()
+    {
+        await LinkChild(); await Switch(false);
+        await h.Say("patient", "Quiero una cita para mi hijo");
+        var model = h.Model(AgentHarness.ToolCall("propose_action", new { action = "create", doctorId = doctor.ToString(), startsAt = start.ToString("O"), durationMinutes = 30, forKey = "YO" }), AgentHarness.Reply("Listo"));
+        await AssertHandedToReception(await Tap("el jueves a las 9", model));
+    }
+
+    [Fact]
+    public async Task SwitchOff_AnotherHourAfterAskingForAChildGoesToReception()
+    {
+        await LinkChild(); await Switch(false);
+        await h.Say("patient", "Quiero una cita para mi hijo");
+        await AssertHandedToReception(await Tap("AGENDAR")); // «Otro horario» on a card is this same command
+    }
+
+    [Theory]
+    [InlineData("PARA D1")]
+    [InlineData("PARA NUEVO")]
+    public async Task SwitchOff_AChildChosenFromAListIssuedBeforeGoesToReception(string tap)
+    {
+        await LinkChild();
+        Assert.Equal("¿Para quién es la cita?", await Tap(Slot)); // asked while the switch was on
+        await Switch(false);
+        await AssertHandedToReception(await Tap(tap));
+    }
+
+    [Fact]
+    public async Task SwitchOff_AnHourChosenForAChildBeforeGoesToReception()
+    {
+        await LinkChild();
+        await Tap("AGENDAR"); await Tap("PARA D1");
+        await Switch(false);
+        await AssertHandedToReception(await Tap(Slot));
+    }
+
+    [Fact]
+    public async Task SwitchOff_TheWriterIsBookedAsAlwaysAndTheirCardNamesThem()
+    {
+        await LinkChild(); await Switch(false);
+        Assert.DoesNotContain("¿Para quién", await Tap("AGENDAR"));
+        Assert.DoesNotContain(Options(), o => o.Id.StartsWith("PARA "));
+        var card = await Tap(Slot);
+        Assert.StartsWith("Cita para usted, *Marta*: ", card);
+        Assert.DoesNotContain("Luis", card);
+        Assert.DoesNotContain(child.ToString(), Assert.Single(await h.Pending("proposal")).Body);
+        Assert.DoesNotContain("Luis", await Tap("MISCITAS")); // MEN-15 is behind the switch too
+    }
+
+    [Fact]
+    public async Task SwitchOff_SayingItIsForTheWriterAfterAChildBooksTheWriter()
+    {
+        await LinkChild(); await Switch(false);
+        await h.Say("patient", "Quiero una cita para mi hijo");
+        await h.Say("patient", "no, mejor para mí");
+        Assert.StartsWith("Cita para usted, *Marta*: ", await Tap(Slot));
     }
 }

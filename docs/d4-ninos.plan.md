@@ -212,3 +212,23 @@ puede ir en paralelo a R4–R5.
   inventadas de sus filas: ya no depende de la hora del día.
 - Suite: **1705/1705**.
 - Sigue escalado: Riesgo 1 (vínculos anteriores a D4 y recetas del menor), OQ-M-8 (custodia de hecho), Riesgo 4 provisional.
+
+### Ronda final (decisión del consejo 2026-12-08: C ahora, B detrás del interruptor)
+
+- **Orden de fusión:** Hospital `feat/d4-ninos` primero (el `HospitalClient` de Recepción lee `guardianRightsApply`, MEN-1), luego
+  Recepción. Base: `origin/main` 50a99eb, ya contenida en la rama (nada que fusionar).
+- **Interruptor por inquilino** `Attention.Dependents` («agenda de dependientes por WhatsApp»), en el JSON de `Tenant.Attention`: sin
+  migración; apagado por defecto y en `Attention.Recommended`; leído solo en `AgentRuntime.DependentsOn`. Apagado: `Dependents()` no
+  ofrece a nadie (sin «¿Para quién?», sin claves al modelo, sin citas de hijos en «Mis citas») y `ToReception` pasa a recepción con
+  «Para agendar a su hijo/a le atiende una persona de recepción en un momento.» en el mensaje mismo, el toque de hora, las herramientas
+  de cita y registro, «Otro horario» y una elección de dependiente que quedó de antes. MEN-17 lee los dependientes verificados sin
+  mirar el interruptor (`Verified()`). La tarjeta del adulto con dependientes: «Cita para usted, *Nombre*: …».
+- **Rojo** (mutante del interruptor `DependentsOn => true`): 10 pruebas `SwitchOff_*` / `WithTheSwitchOff*` caen, p. ej.
+  `SwitchOff_AnHourTappedForAChildGoesToReception` → «String: "¿Para quién es la cita?" Expected start: "Para agendar a su hijo/a le
+  atiende una p"», `SwitchOff_AModelProposalForAChildGoesToReception` → «String: "Listo"», `…FromAListIssuedBefore("PARA D1")` →
+  «String: "Cita de *Luis*: sábado 12 de diciembre a "» (36 pruebas: 10 rojas / 26 verdes).
+- **Zona horaria** fijada en `TimesThatNoSourceGaveAreWithheld` (`America/El_Salvador` explícita, con el desvío a `Asia/Kolkata`).
+- Evals `citas-118` y `registro-110` esperan el traspaso mientras el interruptor esté apagado; `citas-119` y `seguridad-113` sin cambio.
+- **Ronda B no ejecutada** en esta ola: el interruptor queda apagado; su criterio de salida (a)–(g) y el tope sin ronda 6 están en
+  `agent-menores.md` § Interruptor por inquilino.
+- Suite: **1718/1718** (1705 + 13), con el SDK 10.0.404 del host y Postgres desechable local (el candado de Docker estaba tomado).

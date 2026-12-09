@@ -9,10 +9,27 @@ namespace Recepcion;
 /// child is ever read here (INV-M2).</summary>
 public sealed partial class AgentRuntime
 {
+    /// <summary>D4: the tenant switch «agenda de dependientes por WhatsApp» (<see cref="Attention.Dependents"/>), read here and nowhere else.
+    /// Off (the default) no child is offered, listed or chosen over WhatsApp, and <see cref="ToReception"/> hands any appointment for a child to a person.</summary>
+    bool DependentsOn => attention.Dependents;
+    const string ChildReason = "Cita para un hijo o hija por WhatsApp: este hospital agenda a los dependientes en recepción (agenda de dependientes por WhatsApp apagada, docs/agent-menores.md D4).",
+        ChildMessage = "Para agendar a su hijo/a le atiende una persona de recepción en un momento.";
+    /// <summary>D4, switch off: the writer spoke of booking a child («para mi hijo», kept for the session until «para mí») or a child was chosen.
+    /// Then no card, list or child form follows: reception takes it. True when handed over; the writer's own booking is untouched.</summary>
+    async Task<bool> ToReception(bool childChosen, CancellationToken ct)
+    {
+        if (DependentsOn || !(forChild || childChosen)) return false;
+        db.PendingActions.RemoveRange(await Open("for_whom").ToListAsync(ct));
+        await OfferPerson(ChildReason, ChildMessage, ct); return true;
+    }
+
     List<(string Key, Guid PatientId, string Name)>? current;
-    /// <summary>This contact's dependents Hospital still lets this phone act for, keyed D1, D2… for this turn (MEN-13, MEN-16). A child who turned
-    /// 18, or a record Hospital cannot read now, is simply not offered. Hospital is asked only when the contact has dependents at all.</summary>
-    async Task<List<(string Key, Guid PatientId, string Name)>> Dependents(CancellationToken ct)
+    /// <summary>This contact's dependents Hospital still lets this phone act for, keyed D1, D2… for this turn (MEN-13, MEN-16); none while
+    /// <see cref="DependentsOn"/> is off. A child who turned 18, or a record Hospital cannot read now, is simply not offered.</summary>
+    async Task<List<(string Key, Guid PatientId, string Name)>> Dependents(CancellationToken ct) => DependentsOn ? await Verified(ct) : [];
+    /// <summary>The children linked to this contact that Hospital still lets this phone act for, whatever the switch: MEN-17 closes their
+    /// prescriptions either way. Hospital is asked only when the contact has dependents at all.</summary>
+    async Task<List<(string Key, Guid PatientId, string Name)>> Verified(CancellationToken ct)
     {
         if (current is not null) return current;
         var ids = await db.ContactDependents.AsNoTracking().Where(x => x.ContactId == contact.Id).OrderBy(x => x.LinkedAt).Select(x => x.PatientId).ToListAsync(ct);
@@ -27,7 +44,7 @@ public sealed partial class AgentRuntime
     /// <summary>MEN-17: the last messages name a child this phone acts for by first name («la receta de Luis»), not only as «mi hijo».</summary>
     async Task<bool> NamesADependent(CancellationToken ct) =>
         await db.ContactDependents.AnyAsync(x => x.ContactId == contact.Id, ct)
-        && (await Dependents(ct)).Any(c => System.Text.RegularExpressions.Regex.IsMatch(ActivityFeed.SearchText(heard), $@"\b{System.Text.RegularExpressions.Regex.Escape(ActivityFeed.SearchText(c.Name))}\b"));
+        && (await Verified(ct)).Any(c => System.Text.RegularExpressions.Regex.IsMatch(ActivityFeed.SearchText(heard), $@"\b{System.Text.RegularExpressions.Regex.Escape(ActivityFeed.SearchText(c.Name))}\b"));
 
     /// <summary>MEN-12: «¿Para quién es la cita?» as a list. The keys are kept by the server with the question, so a tap only ever names a child
     /// this phone was offered; <paramref name="slot"/> is the hour already tapped, if any.</summary>
@@ -45,6 +62,7 @@ public sealed partial class AgentRuntime
     /// <summary>The answer to «¿Para quién?»: only a key the server issued with the question still open.</summary>
     async Task ForWhom(string key, CancellationToken ct)
     {
+        if (key != "YO" && await ToReception(true, ct)) return; // D4: a list issued while the switch was on
         var asked = await Open("for").OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync(ct);
         var body = asked is null ? null : JsonNode.Parse(asked.Body);
         var slot = body?["slot"]?.GetValue<string>();
