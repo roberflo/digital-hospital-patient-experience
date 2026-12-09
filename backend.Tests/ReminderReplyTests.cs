@@ -368,7 +368,7 @@ public sealed class ReminderReplyTests : IAsyncLifetime
         await using (var read = h.NewContext()) Assert.Null((await read.Contacts.AsNoTracking().SingleAsync(c => c.Id == h.Contact.Id)).ReminderConsentAt);
         Assert.Equal("El paciente retiró su autorización de recordatorios.", Assert.Single(await Notes(), a => a.Kind == "reminder_consent").Body);
         await h.Runtime(NoModel, h.Sender(), h.Hospital(appointments: [Booked(start)])).Run(job, CancellationToken.None);
-        if (state == "agent") Assert.Equal("Desactivé tus recordatorios de citas por WhatsApp.", Assert.Single(h.Sent));
+        if (state == "agent") Assert.Equal("Desactivé tus recordatorios y avisos de citas por WhatsApp. Ya no te escribiremos primero; tú puedes escribirnos cuando quieras.", Assert.Single(h.Sent)); // OQ-D5-2: BAJA withdraws notices and outreach too
         else Assert.Empty(h.Sent);
         Assert.Empty(h.HospitalWrites); // own number: no withdrawal in Hospital (A19, A-S5-6)
 

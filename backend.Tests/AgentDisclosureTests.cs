@@ -94,4 +94,44 @@ public sealed class AgentDisclosureTests : IAsyncLifetime
         var tenant = await h.Db.Tenants.SingleAsync(t => t.Id == h.Scope.Id); tenant.Mode = "reminders"; await h.Db.SaveChangesAsync();
         Assert.Equal("Hola", (await Service(h.Sender()).Send(h.Conversation.Id, "Hola", "agent", "agent:rct18-general")).Body);
     }
+
+    // ---------------- Review of round 1 (Important): the notice in a handoff ----------------
+    const string Automatic = "Soy el asistente automático de *Hospital Sintético*.";
+    /// <summary>With the notice on, as in production: in an emergency the first thing the patient reads is the number. The notice still says the
+    /// message is automatic, after it and without «Escribe PERSONA», which would be the wrong instruction and does nothing once handed off.</summary>
+    [Theory]
+    [InlineData("Me duele el pecho")]                   // MR-35
+    [InlineData("Se me salió un diente por un golpe")]  // SRV-14
+    public async Task An_emergency_leads_with_the_number_and_never_asks_to_write_PERSONA(string message)
+    {
+        var tenant = await h.Db.Tenants.SingleAsync(t => t.Id == h.Scope.Id); tenant.EmergencyPhone = "2200 0000"; await h.Db.SaveChangesAsync();
+
+        var reply = await Turn(message);
+
+        Assert.StartsWith("Si es una emergencia, llama ya al *2200 0000*", Assert.Single(h.Sent));
+        Assert.EndsWith("\n\n" + Automatic, reply);
+        Assert.DoesNotContain("PERSONA", reply);
+        Assert.Equal("human", (await h.Fresh()).Status);
+    }
+
+    [Fact]
+    public async Task A_handoff_as_the_first_message_says_who_answers_and_then_that_it_is_automatic()
+    {
+        var reply = await Turn("quiero hablar con una persona");
+
+        Assert.StartsWith("Le pasé tu consulta al equipo del hospital.", Assert.Single(h.Sent));
+        Assert.EndsWith("\n\n" + Automatic, reply);
+        Assert.DoesNotContain("PERSONA", reply);
+    }
+
+    /// <summary>«Escribe PERSONA» is what the notice says: the word with a period or an exclamation is still the word.</summary>
+    [Theory]
+    [InlineData("persona.")]
+    [InlineData("Persona!")]
+    public async Task The_word_with_punctuation_hands_off_too(string text)
+    {
+        await Turn();
+        await Turn(text);
+        Assert.Equal("human", (await h.Fresh()).Status);
+    }
 }

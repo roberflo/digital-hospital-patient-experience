@@ -113,10 +113,11 @@ public sealed partial class AgentRuntime
     }
     /// <summary>The patient decides. The agent says what it could not do and offers a person with a button; the reason is kept for the team,
     /// never shown in the chat.</summary>
-    async Task OfferPerson(string reason, string message, CancellationToken ct)
+    /// <param name="question">Asked after <paramref name="message"/>, in one line with it when given; <paramref name="stay"/> labels the way out.</param>
+    async Task OfferPerson(string reason, string message, CancellationToken ct, string? question = null, string stay = "Seguir aquí")
     {
         // The reason goes with the question: a «sí» to it hands off with what the team needs to know.
         db.Activities.Add(new Activity { TenantId = scope.Id, ConversationId = conv.Id, ContactId = contact.Id, Kind = "handoff_offer", Actor = "Agente", ActorRole = "agent_ai", Body = reason }); Hold("question", "person", reason, QuestionLife); await db.SaveChangesAsync(ct);
-        await Reply(message + "\n\n" + AgentGuard.PersonQuestion, ct, new([new("PERSONA", "Hablar con persona"), new("MENU", "Seguir aquí")]));
+        await Reply(message + (question is null ? "\n\n" + AgentGuard.PersonQuestion : " " + question), ct, new([new("PERSONA", "Hablar con persona"), new("MENU", stay)]));
     }
 }

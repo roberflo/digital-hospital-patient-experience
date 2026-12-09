@@ -13,13 +13,18 @@ public sealed class ConversationService(CrmDb db, TenantScope scope, KapsoClient
         using var lease = await Lock(id, ct);
         // RCT-18: the agent's first message of a session (none of its own in the last 24 h) says it is an automatic assistant. A replay of the same
         // send matches with or without it, so the key never reads as reused.
-        var disclosure = sender == "agent" && kapso.DisclosesAgent ? Disclosure(await db.Tenants.Where(x => x.Id == scope.Id).Select(x => x.Name).SingleAsync(ct)) : null;
-        var existing = await db.Messages.SingleOrDefaultAsync(x => x.RequestKey == requestKey, ct); if (existing is not null) { if (existing.ConversationId != id || (existing.Body != body && existing.Body != disclosure + "\n\n" + body) || existing.MediaId != mediaId || existing.Type != type) throw new ArgumentException("Clave de envío reutilizada"); return existing; }
+        var tenantName = sender == "agent" && kapso.DisclosesAgent ? await db.Tenants.Where(x => x.Id == scope.Id).Select(x => x.Name).SingleAsync(ct) : null;
+        var disclosure = tenantName is null ? null : Disclosure(tenantName);
+        // A handoff (urgent or not) leads with what to do and who answers; the notice follows it, without «Escribe PERSONA»: the conversation is
+        // already a person's, and in an emergency the first thing read has to be the number (review of round 1).
+        var handoff = requestKey.StartsWith("handoff", StringComparison.Ordinal); var automatic = tenantName is null ? null : Automatic(tenantName);
+        var existing = await db.Messages.SingleOrDefaultAsync(x => x.RequestKey == requestKey, ct); if (existing is not null) { if (existing.ConversationId != id || (existing.Body != body && existing.Body != disclosure + "\n\n" + body && existing.Body != body + "\n\n" + automatic) || existing.MediaId != mediaId || existing.Type != type) throw new ArgumentException("Clave de envío reutilizada"); return existing; }
         if (disclosure is not null && body != disclosure && type == "text" && !await db.Messages.AnyAsync(x => x.ConversationId == id && x.Sender == "agent" && x.CreatedAt > DateTimeOffset.UtcNow.AddHours(-24), ct)
             && await db.Tenants.AnyAsync(x => x.Id == scope.Id && x.Mode != "reminders", ct))
         {
+            if (handoff) body = body + "\n\n" + automatic;
             // Too long to carry its buttons with the notice in front: the notice goes alone just before, so the buttons are not lost.
-            if (choices is not null && body.Length <= Choices.MaxBody && body.Length + disclosure.Length + 2 > Choices.MaxBody) await Send(id, disclosure, "agent", requestKey.Length <= 94 ? requestKey + ":aviso" : requestKey[..94] + ":aviso", ct: ct);
+            else if (choices is not null && body.Length <= Choices.MaxBody && body.Length + disclosure.Length + 2 > Choices.MaxBody) await Send(id, disclosure, "agent", requestKey.Length <= 94 ? requestKey + ":aviso" : requestKey[..94] + ":aviso", ct: ct);
             else body = disclosure + "\n\n" + body;
         }
         var conv = await db.Conversations.SingleAsync(x => x.Id == id, ct);
@@ -89,6 +94,8 @@ public sealed class ConversationService(CrmDb db, TenantScope scope, KapsoClient
     }
     /// <summary>RCT-18 (OQ-D5-5): what the agent says first in each session. Tuteo, like the rest of its messages (A-5).</summary>
     public static string Disclosure(string tenant) => $"Soy el asistente automático de *{tenant}*. Escribe PERSONA para hablar con alguien.";
+    /// <summary>The notice at the end of a handoff: that it was automatic, without asking for what already happened.</summary>
+    public static string Automatic(string tenant) => $"Soy el asistente automático de *{tenant}*.";
     public static void RequireKey(string requestKey) { if (string.IsNullOrWhiteSpace(requestKey) || requestKey.Length > 100) throw new ArgumentException("Idempotency-Key requerido"); }
     /// <summary>What every send needs, checked by Send and, before it changes the conversation, by whoever takes it to reply (INV-5).</summary>
     public async Task<Channel> RequireSendable(Conversation conv, bool manual, CancellationToken ct = default)

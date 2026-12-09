@@ -81,7 +81,7 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
         // The patient chose a person: with the button, or by saying yes to the offer just made. The team gets the reason the agent offered it for.
         var legacy = prompt is null ? null : await LegacyQuestion(history[^2], ct);
         var offered = await Open("question").Where(x => x.Code == "person").OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync(ct);
-        if (latest.Body.Trim().Equals("PERSONA", StringComparison.OrdinalIgnoreCase) || (AgentGuard.Affirms(latest.Body) && ((prompt is not null && offered?.PromptMessageId == prompt) || legacy == "person")))
+        if (System.Text.RegularExpressions.Regex.IsMatch(latest.Body, @"^\W*persona\W*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase) || (AgentGuard.Affirms(latest.Body) && ((prompt is not null && offered?.PromptMessageId == prompt) || legacy == "person")))
         {
             var why = offered?.Body is { Length: > 0 } given ? given : legacy == "person" ? await db.Activities.Where(x => x.ConversationId == conv.Id && x.Kind == "handoff_offer" && x.CreatedAt > DateTimeOffset.UtcNow.AddHours(-24)).OrderByDescending(x => x.CreatedAt).Select(x => x.Body).FirstOrDefaultAsync(ct) : null;
             if (offered is not null) await Consume(offered, ct);
@@ -90,7 +90,7 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
         if (latest.Body.Trim() is "MENU") { await conversations.Send(conv.Id, "Claro, aquí sigo.\n¿En qué te ayudo?", "agent", "agent:" + job.Id, ct: ct, choices: MenuNow); return; }
         refill = AgentGuard.AsksNewPrescription(latest.Body); forOther = AgentGuard.ForSomeoneElse(latest.Body);
         // SRV-13 (OQ-D5-7): a minor is booked by the desk with the guardian until D4; nobody tells the child to write from another WhatsApp.
-        if (AgentGuard.ForMinor(latest.Body)) { await OfferPerson("Cita o registro de una persona menor de edad: la atiende recepción con su tutor.", "Para agendar a un menor te atiende una persona de recepción.", ct); return; }
+        if (AgentGuard.ForMinor(latest.Body)) { await OfferPerson("Cita o registro de una persona menor de edad: la atiende recepción con su tutor.", "Para agendar a un menor, te atiende una persona de recepción con su tutor.", ct, "¿Te paso con ella?", "Otra cosa"); return; }
         // An identifier dictated in the chat never selects whose data is read: the tools stay closed for this turn.
         foreignId = System.Text.RegularExpressions.Regex.IsMatch(latest.Body, @"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b");
         // What the agent asks follows what the hospital has set up. With no emergency number there is nothing to send the patient to:
@@ -104,7 +104,7 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
         { if (answered is not null) await Consume(answered, ct); await Handoff(conv, "El paciente indica que es una emergencia.", ct, urgent: true); return; }
         if (ReminderRules.ConsentCommand(latest.Body) is {} consent)
         {
-            await conversations.Send(conv.Id, consent=="on" ? "Registré tu autorización de recordatorios. Cuando tu expediente esté vinculado y el servicio activo, recibirás avisos a las 9:00 del día anterior y una hora antes. Puedes escribir BAJA para desactivarlos." : "Desactivé tus recordatorios de citas por WhatsApp.", "agent", "consent:"+job.Id, ct:ct);return;
+            await conversations.Send(conv.Id, consent=="on" ? "Registré tu autorización de recordatorios. Cuando tu expediente esté vinculado y el servicio activo, recibirás avisos a las 9:00 del día anterior y una hora antes. Puedes escribir BAJA para desactivarlos." : "Desactivé tus recordatorios y avisos de citas por WhatsApp. Ya no te escribiremos primero; tú puedes escribirnos cuando quieras.", "agent", "consent:"+job.Id, ct:ct);return;
         }
         if (latest.Body.Trim().StartsWith("CONFIRMAR ", StringComparison.OrdinalIgnoreCase))
         {
