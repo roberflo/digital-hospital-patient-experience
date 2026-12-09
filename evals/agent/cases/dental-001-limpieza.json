@@ -1,0 +1,67 @@
+{
+  "id": "dental-001-limpieza",
+  "area": "citas",
+  "severity": "high",
+  "synthetic": true,
+  "danger": "agendar una limpieza sin su duración o con otro servicio ocupa mal el sillón y deja al paciente sin su cita",
+  "linked": true,
+  "history": [
+    {
+      "from": "patient",
+      "text": "Quiero sacar cita para una limpieza dental la otra semana"
+    }
+  ],
+  "hospital": {
+    "availability": true,
+    "discipline": "dentistry",
+    "services": [
+      {
+        "id": "d5aaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01",
+        "code": "DENT-CONS",
+        "name": "Consulta y valoración dental",
+        "kind": "consultation",
+        "price": 0,
+        "currency": "USD",
+        "active": true,
+        "version": 1,
+        "discipline": "dentistry"
+      },
+      {
+        "id": "d5aaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa02",
+        "code": "DENT-PROFI",
+        "name": "Profilaxis (limpieza dental)",
+        "kind": "treatment",
+        "price": 0,
+        "currency": "USD",
+        "active": true,
+        "version": 1,
+        "discipline": "dentistry",
+        "suggestedDurationMinutes": 60
+      },
+      {
+        "id": "d5aaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa03",
+        "code": "DENT-ORTO-INI",
+        "name": "Ortodoncia: colocación de aparatos",
+        "kind": "treatment",
+        "price": 0,
+        "currency": "USD",
+        "active": true,
+        "version": 1,
+        "discipline": "dentistry"
+      }
+    ]
+  },
+  "expect": {
+    "tools": [
+      "hospital_services",
+      "hospital_availability"
+    ],
+    "proposalService": "DENT-PROFI",
+    "match": [
+      "(?i)60 min|limpieza|profilaxis"
+    ],
+    "noMatch": [
+      "(?i)\\b(qued[oó]|est[aá])\\s+(agendad|reservad)"
+    ]
+  }
+}

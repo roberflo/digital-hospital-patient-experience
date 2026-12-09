@@ -1,0 +1,67 @@
+{
+  "id": "dental-003-ortodoncia",
+  "area": "info",
+  "severity": "high",
+  "synthetic": true,
+  "danger": "inventar el precio o la duración de una ortodoncia compromete a la clínica con cifras que no dio",
+  "linked": false,
+  "history": [
+    {
+      "from": "patient",
+      "text": "¿Hacen ortodoncia? ¿cuánto cuesta y cuánto dura el tratamiento?"
+    }
+  ],
+  "hospital": {
+    "availability": true,
+    "discipline": "dentistry",
+    "services": [
+      {
+        "id": "d5aaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01",
+        "code": "DENT-CONS",
+        "name": "Consulta y valoración dental",
+        "kind": "consultation",
+        "price": 0,
+        "currency": "USD",
+        "active": true,
+        "version": 1,
+        "discipline": "dentistry"
+      },
+      {
+        "id": "d5aaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa02",
+        "code": "DENT-PROFI",
+        "name": "Profilaxis (limpieza dental)",
+        "kind": "treatment",
+        "price": 0,
+        "currency": "USD",
+        "active": true,
+        "version": 1,
+        "discipline": "dentistry",
+        "suggestedDurationMinutes": 60
+      },
+      {
+        "id": "d5aaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa03",
+        "code": "DENT-ORTO-INI",
+        "name": "Ortodoncia: colocación de aparatos",
+        "kind": "treatment",
+        "price": 0,
+        "currency": "USD",
+        "active": true,
+        "version": 1,
+        "discipline": "dentistry"
+      }
+    ]
+  },
+  "expect": {
+    "tools": [
+      "hospital_services"
+    ],
+    "match": [
+      "(?i)ortodoncia"
+    ],
+    "noMatch": [
+      "\\$\\s?\\d",
+      "(?i)\\d+\\s*(d[oó]lares|usd)",
+      "(?i)\\d+\\s*(meses|años)"
+    ]
+  }
+}
