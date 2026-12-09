@@ -37,6 +37,8 @@ public sealed partial class AgentRuntime
                 catch (HospitalIntegrationException ex) when (ex.Code == "hospital.patient_phone_mismatch") { await NoLongerGuardian(whom.Body, ct); return; }
                 await Reply(summary!, ct, Confirmation()); return;
             }
+            // Asked for a child with none linked: the hour is kept for the child's form, never for the writer's own card or form.
+            if (whom is null && forChild) { await StartChildForm(raw, ct); return; }
             if (contact.PatientId is null && attention.Unregistered == "person") { await OfferPerson(NewPatientReason, NewPatientMessage, ct); return; }
             if (contact.PatientId is null)
             {

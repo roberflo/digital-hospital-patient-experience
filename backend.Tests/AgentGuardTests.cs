@@ -677,7 +677,11 @@ public sealed class AgentGuardTests : IAsyncLifetime
     public async Task TimesThatNoSourceGaveAreWithheld(string reply, bool withheld)
     {
         // Found by the evals: with thinking off the model listed appointment slots it never asked the hospital for.
-        var tenant = await h.Db.Tenants.SingleAsync(t => t.Id == h.Scope.Id); tenant.Guide = "Horario: lunes a viernes de 7:00 a 18:00 y sábados de 8:00 a 12:00."; await h.Db.SaveChangesAsync();
+        var tenant = await h.Db.Tenants.SingleAsync(t => t.Id == h.Scope.Id); tenant.Guide = "Horario: lunes a viernes de 7:00 a 18:00 y sábados de 8:00 a 12:00.";
+        // The hospital's current time is grounded («son las 07:30»): run where the clock is not one of the invented hours, or the row passes by the hour of day.
+        var local = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(tenant.TimeZone));
+        if (local.ToString("HH:mm") is "07:30" or "17:00") tenant.TimeZone = "Asia/Kolkata"; // 11:30 away: never one of them at the same instant
+        await h.Db.SaveChangesAsync();
 
         await h.Runtime(h.Model(AgentHarness.Reply(reply)), h.Sender()).Run(h.Job, CancellationToken.None);
 

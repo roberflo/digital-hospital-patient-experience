@@ -200,4 +200,15 @@ puede ir en paralelo a R4–R5.
 - Suite: **1700/1701** (1697 + 4). El rojo, `AgentGuardTests.TimesThatNoSourceGaveAreWithheld("Consultando disponibilidad… 07:00, 07:30 y 08:00", true)`,
   es de reloj y no de D4: la suite pasó por las 07:30 locales y la hora del hospital es fuente admitida (`AgentRuntime.cs:225`); sola,
   un minuto después, `5/5`. `test:ui` 45/45, typecheck y lint limpios.
+### Ronda 4 (revisión de la ronda 3, 2026-12-09)
+
+- **El toque tras «cita para mi hijo»** (Important): sin dependientes, el horario tocado abría el formulario de quien escribe o su tarjeta
+  «*Cita:*». Ahora abre el formulario del menor (MEN-8) con esa hora. Rojo: `AnHourTappedAfterAskingForAChildOpensTheChildsFormNeverTheWriters`
+  → «String: "*Cita:* sábado 12 de diciembre a las 09:0"» (con expediente) y «"Para apartar el *sábado 12 de diciembre a"» (sin él).
+- **Para quién, en varios turnos** (Minor): `forChild` es lo último que se dijo en la sesión sobre para quién, hasta un «para mí»
+  (`AgentGuard.ForTheWriter`). Rojo: `AChildAskedForInAnEarlierTurnIsStillNotBookedUnderTheWriter` → «Not found: "nunca a nombre de quien
+  escribe"». `SayingItIsForTheWriterAfterAskingForAChildBooksForTheWriter` cae si `ForTheWriter` devuelve siempre `false` (mutante).
+- **Reloj** (Minor): `TimesThatNoSourceGaveAreWithheld` corre en `Asia/Kolkata` cuando la hora de El Salvador es 07:30 o 17:00, las horas
+  inventadas de sus filas: ya no depende de la hora del día.
+- Suite: **1705/1705**.
 - Sigue escalado: Riesgo 1 (vínculos anteriores a D4 y recetas del menor), OQ-M-8 (custodia de hecho), Riesgo 4 provisional.

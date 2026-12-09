@@ -28,10 +28,10 @@ public sealed partial record Intake(int Step, string? GivenNames = null, string?
 
     public static (Intake State, string Prompt, Choices? Choices) Start() => Ask(new Intake(1), "Con gusto. Para darte cita necesito registrarte: son 7 datos cortos.\n\n");
 
-    /// <summary>Starts for someone who tapped a free hour first. The tap is kept as it came, as working state of the form: it is not one of the
-    /// patient's seven data and nothing is reserved with it.</summary>
     /// <summary>«Otro niño o niña» (MEN-12): the form straight in guardian mode, with the hour tapped if there was one.</summary>
     public static (Intake State, string Prompt, Choices? Choices) StartChild(string? slot = null) => Ask(new Intake(1, Slot: slot, Guardian: true), "Con gusto. Para registrar al niño o la niña necesito unos datos cortos.\n\n");
+    /// <summary>Starts for someone who tapped a free hour first. The tap is kept as it came, as working state of the form: it is not one of the
+    /// patient's seven data and nothing is reserved with it.</summary>
     public static (Intake State, string Prompt, Choices? Choices) Start(string slot, string when) => Ask(new Intake(1, Slot: slot), $"Para apartar el *{when}* necesito registrarte: son 7 datos cortos.\n\n");
 
     /// <summary>Starts with what the patient already said, wherever it sits in the form, so it is not asked again. Each known answer goes through

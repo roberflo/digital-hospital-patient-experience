@@ -88,7 +88,10 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
             await Handoff(conv, why ?? "El paciente pidió hablar con una persona.", ct, offerDoctor: true); return;
         }
         if (latest.Body.Trim() is "MENU") { await conversations.Send(conv.Id, "Claro, aquí sigo.\n¿En qué te ayudo?", "agent", "agent:" + job.Id, ct: ct, choices: MenuNow); return; }
-        refill = AgentGuard.AsksNewPrescription(latest.Body); forOther = AgentGuard.ForSomeoneElse(latest.Body); aboutChild = AgentGuard.ForAChild(latest.Body); forChild = forOther && aboutChild; // «mi hija Sofía» as an emergency contact is not a request for her
+        refill = AgentGuard.AsksNewPrescription(latest.Body); forOther = AgentGuard.ForSomeoneElse(latest.Body); aboutChild = AgentGuard.ForAChild(latest.Body);
+        // For whom, as last said in this session: «una cita para mi hijo» and, a turn later, «mañana a las 10» or the hour tapped are still for the child,
+        // until the writer says it is for them («para mí»). «mi hija Sofía» as an emergency contact is not a request for her.
+        forChild = session.Where(x => x.Sender == "patient").Reverse().Select(x => AgentGuard.ForSomeoneElse(x.Body) ? AgentGuard.ForAChild(x.Body) : AgentGuard.ForTheWriter(x.Body) ? false : (bool?)null).FirstOrDefault(x => x is not null) ?? false;
         // An identifier dictated in the chat never selects whose data is read: the tools stay closed for this turn.
         foreignId = System.Text.RegularExpressions.Regex.IsMatch(latest.Body, @"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b");
         // What the agent asks follows what the hospital has set up. With no emergency number there is nothing to send the patient to:

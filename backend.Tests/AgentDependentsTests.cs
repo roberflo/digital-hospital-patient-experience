@@ -139,6 +139,56 @@ public sealed class AgentDependentsTests : IAsyncLifetime
         Assert.Empty(Writes);
     }
 
+    // Revisión ronda 3 (Important): the hours went out for «mi hijo» and the tap made the parent's own card, or opened the parent's own form.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnHourTappedAfterAskingForAChildOpensTheChildsFormNeverTheWriters(bool hasRecord)
+    {
+        if (!hasRecord) { h.Contact.PatientId = null; await h.Db.SaveChangesAsync(); }
+        var model = h.Model(AgentHarness.ToolCall("hospital_availability", new { date = start.ToString("yyyy-MM-dd") }), AgentHarness.Reply("Hay espacio el jueves. Elige una hora."));
+        await Tap("Quiero agendar una cita para mi hijo", model);
+        Assert.Contains(Options(), o => o.Id == Slot); // the hours still go out: the tap is what decides
+
+        var sent = await Tap(Slot);
+
+        Assert.StartsWith("Con gusto. Para registrar al niño o la niña", sent);
+        Assert.DoesNotContain("Cita", sent); Assert.DoesNotContain("registrarte", sent);
+        Assert.Empty(await h.Pending("proposal"));
+        var form = JsonSerializer.Deserialize<JsonElement>(Assert.Single(await h.Pending("intake")).Body);
+        Assert.True(form.GetProperty("guardian").GetBoolean());
+        Assert.Equal(Slot, form.GetProperty("slot").GetString()); // the hour is kept for the child's card
+        Assert.Empty(Writes);
+    }
+
+    // Revisión ronda 3 (Minor): «para mi hijo» in one turn and the hour in the next still never books under the writer.
+    [Fact]
+    public async Task AChildAskedForInAnEarlierTurnIsStillNotBookedUnderTheWriter()
+    {
+        await Tap("Quiero una cita para mi hijo", h.Model(AgentHarness.Reply("¿Para qué día?")));
+        var bodies = new List<string>(); var turn = 0;
+        var model = new AgentHarness.Fake(async request =>
+        {
+            bodies.Add(await request.Content!.ReadAsStringAsync());
+            return ++turn == 1 ? AgentHarness.ToolCall("propose_action", new { action = "create", doctorId = doctor.ToString(), startsAt = start.ToString("O"), durationMinutes = 30, forKey = "YO" }) : AgentHarness.Reply("¿Lo registro?");
+        });
+        await Tap("mañana a las 10", model);
+
+        Assert.Contains("nunca a nombre de quien escribe", bodies[1]);
+        Assert.Empty(await h.Pending("proposal"));
+    }
+
+    [Fact]
+    public async Task SayingItIsForTheWriterAfterAskingForAChildBooksForTheWriter()
+    {
+        await Tap("Quiero una cita para mi hijo", h.Model(AgentHarness.Reply("¿Para qué día?")));
+        var model = h.Model(AgentHarness.ToolCall("propose_action", new { action = "create", doctorId = doctor.ToString(), startsAt = start.ToString("O"), durationMinutes = 30, forKey = "YO" }), AgentHarness.Reply("Listo"));
+
+        await Tap("Mejor la cita es para mí", model);
+
+        Assert.Single(await h.Pending("proposal"));
+    }
+
     [Fact]
     public async Task AChildUnlinkedInTheCrmIsNotBookedFromAnOpenCard()
     {
