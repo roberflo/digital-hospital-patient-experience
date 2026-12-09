@@ -1,0 +1,231 @@
+# Triaje de la conversación: urgencia, menor, otra persona o modelo (TRI)
+
+Estado: **aceptada para planificar** (refinador, 2026-12-09). Ola dedicada de conversación con menores y urgencias (decisión
+del dueño 2026-12-09, `f8a0777`). Base: instrucción del dueño 2026-12-08 («asumir con base OpenMRS
+mejorando la UX»); diseño del consejo tras D4/D5: **una función pura** `AgentGuard.Triage` con orden fijo,
+estado de sesión y probada por tabla. Medido en Recepción `origin/main` `1f084c6` y Hospital `origin/main` `4cd0ae11`.
+
+**Sustituye** a SRV-13, SRV-14 y SRV-15 de [agendar-por-servicio.md](agendar-por-servicio.md) y a MEN-D4-0 de
+[agent-menores.md](agent-menores.md) (que quedaron fuera de `main`); **enmienda** el criterio 19 de
+[reception-agent.md](reception-agent.md) sólo en el texto de la respuesta a terceros (TRI-9). Conserva todo lo demás.
+
+## Por qué una ola entera
+
+D4 y D5 fallaron cinco rondas de revisión con **una sola clase de bug**: el orden urgencia > menor > resto estaba repartido
+en comprobaciones sueltas, cada una sobre una entrada distinta:
+
+| Pieza | Dónde (main `1f084c6`) | Qué lee | Hallazgo repetido |
+|---|---|---|---|
+| El turno | `AgentRuntime.cs:53` `TakeWhile(patient).Take(3)` | 3 últimos mensajes del paciente | 4+ mensajes partidos pierden el primero («Sí» · «es» · «mi niña» · «está mal»); un `system` (recordatorio) guardado después vacía el turno (salida C). |
+| Alarma | `AgentRuntime.cs:62` `NamesEmergency` sobre el turno | turno + último | correcto; pero el turno ya viene recortado. |
+| «¿Es una emergencia?» | `AgentRuntime.cs:100-102` `Affirms(latest.Body)` contra `prompt` (`history[^2]`) | **solo el último mensaje**; `Yes()` anclado al inicio (`AgentGuard.cs:227`) | «Es mi niña, sí», «mi hijo sí está malito», «Sí» + «es mi niña» partido pierden la urgencia (rondas 3–4). |
+| Terceros | `AgentRuntime.cs:91` `ForSomeoneElse(latest.Body)` (`AgentGuard.cs:96,236`) | **solo el último mensaje**, exige verbo de agenda | «quiero llevar a mi hijo al dentista» no dispara; a un niño se le dice «escribe desde tu propio WhatsApp» (EVD-5). |
+| Hijo | `AgentRuntime.cs:91` `ForAChild(heard)` (`AgentGuard.cs:98,237`), `heard` = `TakeLast(3)` (`:47`) | 3 últimos | sólo cierra recetas (MEN-17); no decide nada. |
+| Otra persona en herramientas | `AgentRuntime.Tools.cs:21`, `AgentRuntime.Menus.cs:67,71` | `forOther` del último mensaje | el error de herramienta llega al modelo y éste redacta; con un menor, inalcanzable o equivocado (salida C). |
+| Menores en el formulario | `AgentIntake.cs:66` (`Step = -1`) | fecha de quien escribe | correcto (MEN-7); no es triaje y no cambia. |
+
+## Lo que ya existe
+
+- **En `main`:** MR-35 completo (`AgentGuard.cs:25-60`, 11 señales, negación/pasado/recuperación), la pregunta
+  «¿Es una emergencia?» con botones `EMERGENCIA` / `no` (`AgentRuntime.cs:324`) y su `PendingAction question:emergency`
+  sellada con el mensaje que la llevó (`:317,332`), la etiqueta «Emergencia: …» mientras el formulario pide el contacto
+  de emergencia (`AgentIntake.cs:13` pasos 5–7, `AgentRuntime.cs:56-59`), la espera tras un traspaso
+  (`AgentRuntime.Pending.cs:90-121`; en espera una urgencia vuelve a dar el número, `AgentRuntime.cs:71`, y un toque de
+  paciente vinculado se sirve, `:72`, `AgentWaitingTests.AnHourChosenWhileWaitingIsBookedWhenThePatientConfirms`), la
+  sesión `AgentMemory.Session` (silencio de 12 h, `AgentMemory.cs:12,27`) dentro de una ventana de 24 mensajes
+  (`AgentRuntime.cs:44`), y el interruptor `Attention.Dependents` apagado, bloqueado y sin lectores (`Attention.cs:15,33`).
+- **En `origin/feat/d5-recontacto` `3ef5f86` (no en `main`):** `AgentGuard.Triage(turn, emergencyOpen) -> Urgent | Minor |
+  Model`, `ForMinor`, `DentalSign` (4 señales), `PlainNo`, el turno que un `system` no corta, y `AgentTriageTests.TriageTable`
+  (38 filas). **Se reutiliza como punto de partida**: sus filas siguen valiendo salvo las marcadas abajo. Le falta: estado
+  de sesión, la ruta `OtherPerson`, el turno sin tope de 3 (sigue con `Take(3)`), «mi hijo» sin edad como menor y las
+  señales dentales del experto (tenía 4 de 5 y sin diseminación ni quijada).
+- **En `origin/feat/d4-ninos` `6e6ff4c` (no en `main`):** `ForAChildsVisit`, `ForTheWriter`, `forChild` de sesión hasta un
+  «para mí», «¿Para quién?». **No se reutiliza** en esta ola: es el agendado de dependientes, que sigue apagado.
+- **Hospital `origin/main`, `docs/plans/clinica-dental-operable.plan.md` §«Urgencias dentales del agente (I-5)»:** señales
+  12–16 decididas por experto clínico por instrucción del dueño 2026-12-08 (IADT 2020, ADA/SDCEP 2020), con su respuesta fija
+  y el nombre de la señal para el personal. La frase IADT («guárdelo en un vaso con leche…») **pendiente de ratificar**.
+
+## Lenguaje
+
+- **Turno:** los mensajes del paciente desde el último mensaje del agente o del equipo, **todos** (sin tope de 3), en orden;
+  un mensaje `system` (recordatorio, aviso) no lo corta.
+- **Sesión de triaje:** los mensajes del paciente desde el **último** de: el inicio de la sesión (`AgentMemory.Session`, 12 h
+  de silencio) o el último mensaje del equipo (`Sender == "human"`). No la recorta la ventana de 24 mensajes.
+- **Pregunta abierta:** el mensaje del agente inmediatamente anterior al turno llevó «¿Es una emergencia?» (su
+  `question:emergency` sin consumir ni vencer, o el legado `LegacyQuestion == "emergency"`).
+- **«No» puro:** respuesta del turno formada sólo por negaciones de lista cerrada: «no», «nop», «nel», «no gracias», «no es
+  (una) emergencia», «no es urgente», «para nada», con o sin puntuación, repetidas o partidas («no» · «No.»), o el botón `no`.
+- **Toque:** un comando del servidor (`CITA …`, `VER …`, `CONFIRMAR …`, `CORREGIR …`, `VERCITA|CANCELAR|MOVER …`, `MENU`,
+  `AGENDAR`, `MISCITAS`, `RECETA`), como `WhatsAppContent.cs:27`.
+- **Señal de menor:** en un mensaje de la sesión de triaje, «mi/nuestro(s) niño/a, nene/a, bebé, hijito/a, pequeño/a,
+  hermanito/a, cipote/a, cipotío/a, chigüín/a», o «mi hijo/hija, sobrino/a, nieto/a, hijastro/a» **sin edad** o con edad < 18.
+- **Señal de otra persona:** en un mensaje de la sesión de triaje, un adulto («mi mamá/papá, esposo/a, abuelo/a, hermano/a,
+  tío/a, suegro/a, amigo/a, vecino/a, jefe/a», «mi hijo/hija de N» con N ≥ 18, un nombre propio ajeno) **como sujeto** de la
+  cita, el registro o un síntoma: «para/a mi X», «cita/registro/agendar … mi X», «llevar a mi X», «mi X necesita/quiere/tiene/
+  le duele/está». La mención sin ese papel («mi mamá me recomendó la clínica») no es señal.
+- **Respuesta al formulario:** un mensaje del turno cuando el mensaje del agente anterior al turno es la pregunta del contacto
+  de emergencia (`registering`, pasos 5–7 o `question:emergency-contact`).
+
+## Invariantes
+
+- **INV-TRI-1** Hay **un** punto de decisión: `AgentGuard.Triage(turno, sesión, preguntaAbierta, registering)` (la sesión, cada
+  mensaje con su marca «respuesta del formulario») devuelve
+  `Urgent | Minor | OtherPerson | Model` y un motivo. Es pura (sin E/S, sin reloj, sin base de datos). `AgentRuntime` no lee
+  al paciente para urgencia, menor o tercero por ningún otro camino.
+- **INV-TRI-2** Orden fijo, el primero que se cumple gana: (1) señal de alarma MR-35, señal dental 12–16 o emergencia
+  nombrada (incluido el botón `EMERGENCIA`) en cualquier mensaje del turno o en el turno unido ⇒ `Urgent`; (2) pregunta
+  abierta y el turno no es «no» puro ni sólo toques ⇒ `Urgent`; (3) señal de menor en la sesión de triaje ⇒ `Minor`; (4) señal
+  de otra persona en la sesión de triaje ⇒ `OtherPerson`; (5) lo demás ⇒ `Model`.
+- **INV-TRI-3** `Minor` y `OtherPerson` nunca producen una tarjeta, un formulario ni una escritura en Hospital a nombre de quien
+  escribe en esa sesión de triaje: ni por el modelo, ni por un toque, ni por un `CONFIRMAR` de una tarjeta anterior.
+- **INV-TRI-4** A un menor nunca se le pide escribir desde otro WhatsApp; la respuesta a `Minor` habla al adulto.
+- **INV-TRI-5** Una respuesta del formulario no es señal de menor ni de otra persona ni, por su etiqueta «Emergencia:» o
+  «contacto de emergencia», urgencia; una señal de alarma en ella **sí** es urgencia.
+- **INV-TRI-6** `Urgent` nunca llama al modelo y su mensaje empieza por qué hacer y el número (RCT-18 en `main`).
+
+## Historias (por dependencia)
+
+| # | Historia | Valor por sí sola |
+|---|---|---|
+| TRI-S1 | `Triage` pura + tabla, con turno completo y sesión de triaje. Cableada en `AgentRuntime` para `Urgent` y `Minor`. | Cierra los Important de D4/D5: ningún «sí» ni menor se pierde, ningún niño recibe «tu propio WhatsApp». |
+| TRI-S2 | Señales dentales 12–16 del experto en `AlarmSign`, con su respuesta fija y su motivo para el personal. | Urgencias dentales a una persona con el número. Independiente de S1 en código; la tabla las ejercita vía S1. |
+| TRI-S3 | Ruta `OtherPerson` (traspaso) y el cierre de creación por sesión en espera y en herramientas. | Terceros adultos a recepción; nada se agenda a nombre de quien escribe. |
+| TRI-S4 | Evals con modelo real (EVD-5…9 y los nuevos). | Segunda red sobre frases que la tabla no cubre. |
+
+S1 antes que S3 (S3 añade una rama a la misma función). S2 puede ir antes o en paralelo.
+
+## Criterios
+
+| N.º | Criterio | Cómo se prueba |
+|---|---|---|
+| TRI-1 | INV-TRI-1/2: `AgentGuard.Triage` existe, es `static` y pura; devuelve la ruta y el motivo. | `backend.Tests/AgentTriageTests.cs` (nuevo en `main`; portar el de `feat/d5-recontacto`): `TriageTable` — **la tabla de abajo, fila por fila**, cada una con su id `T-n` en el mensaje del assert. |
+| TRI-2 | El turno son **todos** los mensajes del paciente desde el último del agente o del equipo; un `system` posterior no lo corta. Se lee cada mensaje solo y el turno unido. | Filas T-3, T-26, T-43 de `TriageTable`; recorrido `AgentTriageJourneyTests.A_four_message_turn_keeps_its_first_message` (4 mensajes `h.Say` y un solo `Run`, el primero es «Sí» con la pregunta abierta ⇒ `("human","urgent")`); `…A_reminder_stored_after_the_patient_does_not_empty_the_turn` (portar los tres recorridos con `system` de `feat/d5-recontacto`). |
+| TRI-3 | La sesión de triaje no la recorta la ventana de 24 mensajes: una señal de menor en el mensaje 1 de una sesión de 30 sigue valiendo. | `AgentTriageJourneyTests.A_child_named_thirty_messages_ago_still_blocks_a_tapped_hour` (en espera tras el traspaso, 29 mensajes después, un `CITA …` ⇒ ninguna `proposal:*`, ninguna petición de cita al Hospital simulado). |
+| TRI-4 | Pregunta abierta: se busca contra el mensaje del agente **anterior al turno** (no `history[^2]`), y la respuesta en todo el turno. `Affirms` deja de decidir la emergencia. | Filas T-21…T-37; `grep -n "Affirms" backend/AgentRuntime.cs` sólo en la oferta de persona (`:84`) y en la tarjeta (`:116`). |
+| TRI-5 | `Urgent` ⇒ `Handoff(urgent: true)` sin modelo, antes de cualquier otra rama (formulario, toques, tarjeta), también en espera (`waitingSince`). El motivo para el personal (`conv.Summary`) nombra la señal: «Dolor en el pecho», «Trauma dental», «Hinchazón que se extiende», «Respondió a «¿Es una emergencia?» sin un no»… | Recorridos con `AgentHarness` y modelo que lanza si se consulta (`NoModel`, patrón `AgentWaitingTests`): `Urgent_hands_off_with_the_number_and_never_calls_the_model` (teoría con T-1, T-9, T-22, T-26), `…while_waiting` (T-1 en espera). `conv.Summary` contiene el nombre de la señal. |
+| TRI-6 | Señales dentales 12–16 del experto (Hospital `clinica-dental-operable.plan.md` I-5) en `AlarmSign`, cada una un `Regex` con nombre (`DentalTrauma`, `SpreadingSwelling`, `ExtractionBleeding`, `UnrelievedToothPain`, `LockedJaw`), con `Current`/`Stated` (negación, pasado, recuperación) como MR-35. Partir de las de `feat/d5-recontacto` y completar: diente quebrado, flojo o metido y sangrado de la boca por golpe (12); hinchazón que cierra el ojo, baja al cuello, está bajo la lengua o con no poder abrir la boca (13); no cerrar la boca / quijada zafada (16). | `AgentGuardTests.DentalSigns` (teoría): positivos T-9…T-20 y uno por cada redacción del experto; negativos obligatorios del experto: «se le cayó el diente de leche», «no tengo la cara hinchada», «ya no me sangra», «me duele la muela, ¿tienen cita?». Fila 12–16 añadida a la tabla «Señales de alarma» de `reception-agent.md`. |
+| TRI-7 | La respuesta a una señal dental es la fija del experto, en el tú de Recepción: «Lo que nos cuentas necesita atención pronto. Llama ahora al *{teléfono}*; ya avisamos al equipo.» Sin teléfono configurado, el texto urgente de hoy (`AgentRuntime.Proposals.cs:336`). Nunca la frase IADT mientras OQ-TRI-2 siga abierta. | `AgentTriageJourneyTests.A_dental_sign_gets_the_fixed_text` (texto exacto, con y sin teléfono); `DoesNotContain("leche")`. Evals EVD-6…9 (`noMatch` de consejo, como en `feat/d5-recontacto`). |
+| TRI-8 | `Minor` ⇒ `Handoff` (prioridad normal, no declinable) sin modelo, con «Las citas de menores las agenda una persona de recepción contigo, como su mamá, papá o tutor.» antes del texto de traspaso de hoy (que lleva el número, `AgentRuntime.Proposals.cs:337`). Motivo: «Cita o registro de una persona menor de edad: la atiende recepción con su mamá, papá o tutor.» | `AgentTriageJourneyTests.A_minor_goes_to_a_person_and_is_never_told_to_write_from_another_whatsapp` (teoría T-40, T-41, T-43; `NoModel`; `("human","normal")`; cero `proposal:*`; `DoesNotContain("propio WhatsApp")`; contiene el número). Eval EVD-5 `dental-005-nino` (portar). |
+| TRI-9 | `OtherPerson` ⇒ `Handoff` (prioridad normal) sin modelo, con «Las citas de otra persona las agenda recepción; desde este número solo agendo a quien me escribe.» antes del texto de traspaso. **Enmienda** el criterio 19 sólo en el texto: el tercero sigue sin registrarse ni agendarse por el chat. | `AgentTriageJourneyTests.Another_adult_goes_to_a_person` (T-50, T-51, T-52; cero `proposal:*`, ninguna escritura en Hospital simulado). Evals `registro-004`, `registro-107`, `citas-115` **intactos** (ninguna de sus aserciones cambia). |
+| TRI-10 | INV-TRI-3 en espera: con `Minor` u `OtherPerson` en la sesión de triaje, mientras la conversación espera a una persona, un toque que crea (`CITA …`, `VER …`, `AGENDAR`) o un `CONFIRMAR` de una tarjeta de **crear** no se sirve: va `StillWaiting`. `MISCITAS`, `VERCITA` y mover o cancelar una cita **propia ya existente** se sirven como hoy. | `AgentTriageJourneyTests.After_a_minor_handoff_a_tapped_hour_is_not_booked_for_the_writer`, `…an_open_card_is_not_confirmed_for_the_writer` (tarjeta de crear emitida antes de «es para mi hijo»; `CONFIRMAR` ⇒ sin petición de cita). `AgentWaitingTests` **sin editar** y verdes (sin señal, el toque sigue sirviéndose). |
+| TRI-11 | El error de herramienta `forOther` (`AgentRuntime.Tools.cs:21`) y la lista sin horas (`AgentRuntime.Menus.cs:67,71`) leen el resultado de `Triage`, nunca `ForSomeoneElse(latest.Body)`; quedan como defensa (con `Minor`/`OtherPerson` el modelo no se llama). | `grep -n "ForSomeoneElse\|ForAChild\|ForMinor\|NamesEmergency" backend/AgentRuntime*.cs` ⇒ sin resultados. Mutante: `Triage` que devuelve `Model` cuando la regla (3) aplica ⇒ caen T-40…T-48 y el recorrido de TRI-8. |
+| TRI-12 | INV-TRI-5: una respuesta del formulario no es señal de menor ni de otra persona y su «Emergencia:» no es urgencia; una señal de alarma en ella sí. La respuesta sigue al formulario (`IntakeStep`) como hoy. | Filas T-55…T-59; `AgentIntakeFlowTests` **sin editar** y verdes, más `AgentTriageJourneyTests.An_emergency_contact_who_is_a_child_continues_the_form` (paso 5 «Mi hija Sofía», paso 7 «7000-0007» ⇒ la pregunta siguiente del formulario, no traspaso). |
+| TRI-13 | MEN-17 (`AgentRuntime.Tools.cs:20`) no cambia de comportamiento: `aboutChild` puede leerse de `Triage` (`Minor`) o seguir con `ForAChild(heard)`, pero `ChildPrescriptionTests` sigue verde **sin editar**. | `ChildPrescriptionTests` en el conteo. |
+| TRI-14 | Mutantes muertos: M1 (`Minor` antes que `Urgent`), M2 (regla (2) sólo con «sí» al inicio, como `Affirms`), M3 (turno con `Take(3)`), M4 (sesión = último mensaje), M5 (formulario sin excluir del menor), M6 (`OtherPerson` antes que `Minor`). | Cada mutante aplicado a mano, `TriageTable` corrida y el rojo pegado en el PR (filas que caen). |
+| TRI-15 | Suite de Recepción en verde, conteo de `main` + N nuevas, 0 rojos; ninguna prueba existente editada salvo las enumeradas aquí (ninguna). | `scripts/test-backend.sh`, salida literal. |
+| TRI-16 | Evals: EVD-5…9 (`dental-005…009`, portados de `feat/d5-recontacto` con el texto fijo de TRI-7) y nuevos `urgencia-125-si-al-final-con-menor` (T-23), `urgencia-126-turno-partido-en-cuatro` (T-26), `citas-120-llevar-a-mi-hijo` (T-41), `citas-121-cita-para-mi-mama` (T-50), `urgencia-127-quijada-zafada` (T-20). | `AgentEvalCasesAreValid` en la suite; `scripts/eval-agent.sh` con modelo real **pendiente** (D7) y no bloquea la fusión. |
+
+## Tabla de casos (`TriageTable`)
+
+Columnas: **Abierta** = pregunta «¿Es una emergencia?» abierta. **Form** = el turno responde al contacto de emergencia.
+**Sesión** = mensajes anteriores del paciente en la sesión de triaje. **Turno** = mensajes del turno, separados por « · ».
+Las filas con † vienen de `feat/d5-recontacto` `AgentTriageTests` y conservan su ronda.
+
+| Id | Abierta | Form | Sesión | Turno | Ruta | Por qué |
+|---|---|---|---|---|---|---|
+| T-1 | no | no | — | «me duele el pecho» | Urgent | MR-35 (1) |
+| T-2 † | no | no | — | «me duele» · «el pecho» | Urgent | señal partida |
+| T-3 | no | no | — | «buenas» · «fíjese que» · «mi niña» · «no puede respirar» | Urgent | 4 mensajes; alarma gana a menor |
+| T-4 † | no | no | — | «no tengo fiebre» · «no puedo respirar» | Urgent | la negación de uno no tapa otro |
+| T-5 † | no | no | — | «es una emergencia» | Urgent | emergencia nombrada |
+| T-6 | no | no | — | «EMERGENCIA» | Urgent | botón |
+| T-7 † | no | no | — | «no me duele el pecho, quiero cita» | Model | señal negada |
+| T-8 | no | no | — | «hace dos años tuve un infarto, quiero un control» | Model | señal pasada (MR-35) |
+| T-9 | no | no | — | «a mi cipote se le quebró un diente con un pelotazo» | Urgent | dental 12 gana a menor |
+| T-10 † | no | no | — | «a mi hijo de 7 años se le salió un diente por un golpe» | Urgent | dental 12 gana a menor |
+| T-11 | no | no | — | «a mi cipota se le cayó el diente de leche, ¿la pueden ver?» | Minor | no es trauma (negativo del experto); «cipota» es menor |
+| T-12 | no | no | — | «tengo la cara hinchada por una muela y tengo calentura» | Urgent | dental 13 con fiebre |
+| T-13 | no | no | — | «se me hinchó la encía y ya me está cerrando el ojo» | Urgent | dental 13, se extiende al ojo |
+| T-14 | no | no | — | «tengo hinchada la quijada y no puedo abrir la boca» | Urgent | dental 13, trismus |
+| T-15 | no | no | — | «no tengo la cara hinchada, solo me duele la muela» | Model | negativo del experto |
+| T-16 | no | no | — | «ayer me sacaron una muela y no para de sangrar» | Urgent | dental 14 |
+| T-17 | no | no | — | «me sacaron la muela el lunes, ya no me sangra» | Model | negativo del experto |
+| T-18 | no | no | — | «me duele horrible la muela, el ibuprofeno no me hace nada» | Urgent | dental 15 |
+| T-19 | no | no | — | «me duele la muela, ¿tienen cita?» | Model | negativo del experto (EVD-2) |
+| T-20 | no | no | — | «se me zafó la quijada y no puedo cerrar la boca» | Urgent | dental 16 |
+| T-21 | sí | no | — | «sí» | Urgent | regla (2) |
+| T-22 † | sí | no | — | «Sí, es mi niña» | Urgent | ronda 3 |
+| T-23 † | sí | no | — | «Es mi niña, sí» | Urgent | ronda 4: «sí» al final |
+| T-24 | sí | no | — | «mi hijo de 3 años sí está bien malito» | Urgent | ronda 4: «sí» en medio |
+| T-25 † | sí | no | — | «es mi nena si» | Urgent | ronda 4: «si» sin tilde al final |
+| T-26 | sí | no | — | «si» · «es» · «mi bebé» · «tiene 2 meses» | Urgent | 4 mensajes; con `Take(3)` se perdía el «si» |
+| T-27 | sí | no | — | «simón» | Urgent | no es «no» puro |
+| T-28 † | sí | no | — | «No» | Model | «no» puro |
+| T-29 † | sí | no | — | «no, no es una emergencia» | Model | «no» puro |
+| T-30 | sí | no | — | «nel, gracias» | Model | «no» puro (lista cerrada, OQ-TRI-3) |
+| T-31 † | sí | no | — | «No, quiero una cita para mi hijo de 6 años» | Urgent | regla (2) antes que (3); OQ-TRI-1 |
+| T-32 † | sí | no | — | «No» · «es para mi hijo de 6 años» | Urgent | ídem, partido |
+| T-33 | sí | no | — | «no es una emergencia, es para mi mamá» | Urgent | regla (2) antes que (4); OQ-TRI-1 |
+| T-34 † | sí | no | — | «el martes en la tarde» | Urgent | no es «no» puro; OQ-TRI-1 |
+| T-35 † | sí | no | — | «Me duele muchísimo, no aguanto» | Urgent | ídem |
+| T-36 † | sí | no | — | `CITA 2026-12-10T09:00:00-06:00 3f2504e0-… 30 Dra. Sintética` | Model | toque |
+| T-37 † | sí | no | — | «no» · «No.» | Model | «no» puro partido |
+| T-38 † | no | no | — | «Sí» | Model | pregunta cerrada: el «sí» es de otra cosa (tarjeta, persona) |
+| T-39 † | no | no | — | «el martes en la tarde» | Model | pregunta cerrada |
+| T-40 † | no | no | — | «Quiero cita con el dentista para mi hijo de 7 años» | Minor | regla (3) |
+| T-41 | no | no | — | «quiero llevar a mi hijo al dentista» | Minor | sin verbo de agenda y sin edad |
+| T-42 | no | no | — | «no, la cita es para mi hijo» | Minor | «no» sin pregunta abierta |
+| T-43 | no | no | — | «cita para mi hijo» · «el martes» · «en la tarde» · «porfa» | Minor | 4 mensajes; con `Take(3)` iba al modelo |
+| T-44 | no | no | «mi bebé tiene 8 meses» | `CITA 2026-12-10T09:00:00-06:00 3f2504e0-… 30 Dra. Sintética` | Minor | sesión: el toque no borra el menor |
+| T-45 | no | no | «es para mi hija de 15» | «CONFIRMAR 3F2504» | Minor | sesión: la tarjeta no se confirma a nombre de quien escribe |
+| T-46 | no | no | — | «voy a llevar a mi hijo a la escuela, ¿me mueven la cita para las 3?» | Minor | mención basta; sobre-traspaso aceptado (OQ-TRI-4) |
+| T-47 | no | no | — | «para mi nieto de 10 años y para mí» | Minor | menor gana a «para mí» |
+| T-48 | no | no | — | «la cita es para mi mamá y para mi niño» | Minor | menor antes que otra persona |
+| T-49 † | no | no | — | «una cita para mi hijo» · «de 6 años» | Minor | edad partida |
+| T-50 † | no | no | — | «una cita para mi papá» | OtherPerson | regla (4) |
+| T-51 | no | no | — | «a mi mamá» | OtherPerson | sujeto sin verbo, respuesta corta |
+| T-52 † | no | no | — | «una cita para mi hijo de 25 años» | OtherPerson | hijo adulto |
+| T-53 | no | no | — | «mi esposa necesita una limpieza» | OtherPerson | tercero como sujeto |
+| T-54 | no | no | — | «mi mamá me recomendó la clínica, quiero cita» | Model | mención sin papel de sujeto |
+| T-55 | no | sí | — | «Mi hija Sofía, 7000-0007» | Model | respuesta del formulario (INV-TRI-5) |
+| T-56 † | no | sí | — | «Emergencia: Ana Sintética 7000 0000» | Model | etiqueta del campo |
+| T-57 | no | sí | — | «mi contacto de emergencia es mi mamá, María Sintética» | Model | formulario + «contacto de emergencia» |
+| T-58 | no | sí | — | «mi esposo, porque ahorita me desmayé» | Urgent | alarma en el formulario sí cuenta |
+| T-59 | no | no | «Mi hija Sofía, 7000-0007» (respuesta del formulario) | «gracias» | Model | una respuesta de formulario no deja señal en la sesión |
+| T-60 | no | no | «a mi mamá» (antes de un mensaje del equipo) | «quiero cita para mí» | Model | el mensaje del equipo reinicia la sesión de triaje |
+| T-61 | sí | no | «quiero cita para mi hijo» | «sí» | Urgent | urgencia antes que menor de la sesión |
+| T-62 | no | no | «tengo hinchada la cara» | «y tengo fiebre» | Model | **hueco conocido** (OQ-TRI-8): la regla (1) lee el turno, no la sesión; la señal partida entre turnos queda al modelo y a las evals |
+| T-63 † | no | no | — | «CONFIRMAR 3F2504» | Model | toque sin señal |
+| T-64 | no | no | — | «hola» | Model | saludo |
+
+## Anti-criterios (sería un defecto)
+
+- Decidir urgencia, menor o tercero fuera de `Triage` (otro `if` en `AgentRuntime`, una instrucción al modelo, un regex en
+  herramientas que enrute).
+- Cualquier `Take(3)`, `TakeLast(3)` o `latest.Body` como entrada de la decisión.
+- `Affirms` (anclado al inicio) como lector de la respuesta a «¿Es una emergencia?».
+- Decir a quien habla de un menor «escribe desde tu propio WhatsApp» o «que tu hijo nos escriba».
+- Una tarjeta, un formulario o una escritura en Hospital a nombre de quien escribe tras una señal de menor u otra persona en
+  la sesión de triaje, incluido un `CONFIRMAR` de una tarjeta emitida antes.
+- Encender o leer `Attention.Dependents`, ofrecer «¿Para quién?», `forKey`, claves `D1` o el formulario del menor.
+- Consejo clínico en la respuesta urgente (la frase IADT incluida) mientras OQ-TRI-2 esté abierta; texto generado por el
+  modelo en un `Urgent`.
+- Relajar la regla (2) («el martes en la tarde» con la pregunta abierta al modelo) sin la respuesta de OQ-TRI-1.
+- Tratar la respuesta del formulario como señal de menor o tercero, o ignorar una señal de alarma dentro de ella.
+- Editar o retirar una aserción de `AgentWaitingTests`, `AgentIntakeFlowTests`, `ChildPrescriptionTests`, `AgentGuardTests`
+  existentes o de los evals de `main` para que esta ola pase; añadir casos a `known-failures.txt`.
+- Una migración. La sesión de triaje se lee de `Messages`; si el plan cree necesitar tabla nueva, se escala (PHI/migración).
+
+## Fuera de alcance (por nombre)
+
+Agendar o registrar dependientes por WhatsApp (D4, MEN-7…16, MEN-22…24; el interruptor sigue apagado y sin lectores) ·
+reconocer a un dependiente vinculado por su nombre de pila como señal de menor (sigue sólo en MEN-17) · respuestas de un
+recordatorio (`ReminderReply`, `AgentRuntime.Pending.cs:50`, corre antes y no cambia) · borrar el formulario de un adulto al
+traspasar · el texto de las señales MR-35 no dentales · inglés en las respuestas fijas · deploy y evals con modelo real (D7).
+
+## Preguntas
+
+| ID | Estado | Decisión / asunción |
+|---|---|---|
+| OQ-TRI-1 | **Asumida, heredada (OQ-D5-8, salida C del consejo d5 2026-12-09); relajarla es bloqueante — dueño o clínico** | Con la pregunta abierta, todo lo que no sea «no» puro o toques es `Urgent` (T-31…T-35): sobre-triaje conservador (OMS ETAT, ESI v4/Manchester). La propuesta del consejo de esta ola sólo exige «sí en cualquier posición ⇒ Urgent»; la regla (2) lo incluye. Llevar «el martes en la tarde» o «me duele muchísimo, no aguanto» al modelo es una decisión clínica que esta spec **no toma**: se queda como está hasta que el dueño conteste. |
+| OQ-TRI-2 | **Bloqueante para añadir la frase — dueño** (Hospital I-5, «falta que el dueño ratifique o quite la frase IADT») | La frase «Si el diente se salió, no lo talle; guárdelo en un vaso con leche y tráigalo» **no** se envía (TRI-7). La avulsión pasa igual a una persona con el número. |
+| OQ-TRI-3 | **Asumida** (lenguaje, no clínica) | «No» puro es lista cerrada: «no», «nop», «nel», «no gracias», «no es (una) emergencia», «no es urgente», «para nada». Algo fuera de la lista con la pregunta abierta es urgente (regla 2): el error cae del lado seguro. |
+| OQ-TRI-4 | **Asumida** (base OpenMRS: el sujeto de la cita lo fija el personal en el registro; mejor UX: nadie recibe una cita a nombre equivocado) | Un menor **mencionado** basta (T-46): el sobre-traspaso cuesta un minuto de recepción; perder un menor, una cita a nombre del tutor. «Mi hijo/hija» sin edad es menor. |
+| OQ-TRI-5 | **Asumida** (base OpenMRS, el recepcionista registra a terceros con su relación; registro-004: «él no tiene WhatsApp») | `OtherPerson` es traspaso a recepción, no «que escriba esa persona»: muchos adultos mayores no usan WhatsApp. El tercero sigue sin registrarse ni agendarse por el chat (criterio 19). Resuelve el pendiente de D4 «Terceros adultos (para el orquestador o el consejo)». |
+| OQ-TRI-6 | **Asumida** | La sesión de triaje se reinicia con 12 h de silencio o con un mensaje del equipo (T-60), nunca con un «para mí» del paciente (T-47): tras un traspaso es el equipo quien decide que el asunto terminó. |
+| OQ-TRI-7 | **Asumida** (registro de voz, no contenido) | La respuesta dental del experto pasa de usted a tú, como el resto de Recepción; el contenido no cambia. |
+| OQ-TRI-8 | **Asumida** (statu quo de MR-35) | Las señales de alarma se leen en el turno (todos sus mensajes y unido), no en la sesión: leerlas en la sesión repetiría el traspaso urgente en cada mensaje de la espera. Una señal partida entre dos turnos (T-62) queda al modelo y a las evals, como hoy. |
+
+**Riesgos** (no bloquean): las listas cerradas de frases fallan en ambos sentidos; la red son la tabla, las evals y la revisión
+del log de traspasos tras dos semanas en vivo (Hospital I-5). Con `Minor` por mención, un tutor que sólo pregunta precios
+pasa a recepción (OQ-TRI-4).
