@@ -197,23 +197,25 @@ public sealed partial class AgentRuntime
     }
 
     /// <summary>The patient's booked appointments from now on, as Hospital has them. Cancelled ones are not appointments any more.</summary>
-    async Task<List<(Guid Id, DateTimeOffset Start, string Doctor)>> Upcoming(CancellationToken ct)
+    async Task<List<(Guid Id, DateTimeOffset Start, string Doctor, string? Service)>> Upcoming(CancellationToken ct)
     {
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).DateTime);
         var range = await hospital.GetPatientAppointmentRangeAsync(scope.Id, contact.PatientId!.Value, contact.Phone, today, today.AddDays(30), ct);
         return range.GetProperty("rows").EnumerateArray().Where(row => row.GetProperty("status").GetString() == "booked" && row.GetProperty("scheduledStart").GetDateTimeOffset() > DateTimeOffset.UtcNow)
-            .Select(row => (row.GetProperty("appointmentId").GetGuid(), row.GetProperty("scheduledStart").GetDateTimeOffset(), row.GetProperty("clinicianName").GetString() ?? "")).OrderBy(row => row.Item2).ToList();
+            .Select(row => (row.GetProperty("appointmentId").GetGuid(), row.GetProperty("scheduledStart").GetDateTimeOffset(), row.GetProperty("clinicianName").GetString() ?? "",
+                // SRV-11: the service by its name; the resource it reserves (the chair) is never said to the patient.
+                row.TryGetProperty("service", out var service) && service.ValueKind == JsonValueKind.Object && service.TryGetProperty("name", out var name) ? name.GetString() : null)).OrderBy(row => row.Item2).ToList();
     }
     string Short(DateTimeOffset start) { var local = TimeZoneInfo.ConvertTime(start, zone); return $"{Weekdays[(int)local.DayOfWeek][..3]} {local.Day} {Months[local.Month - 1][..3]} {local:HH:mm}"; }
-    Task ShowAppointment((Guid Id, DateTimeOffset Start, string Doctor) appointment, CancellationToken ct, string lead = "") =>
-        conversations.Send(conv.Id, $"{lead}*Cita:* {When(appointment.Start)}\n*Con:* {appointment.Doctor}\n\n¿Qué quieres hacer?", "agent", "agent:" + job.Id, ct: ct,
+    Task ShowAppointment((Guid Id, DateTimeOffset Start, string Doctor, string? Service) appointment, CancellationToken ct, string lead = "") =>
+        conversations.Send(conv.Id, $"{lead}*Cita:* {When(appointment.Start)}\n*Con:* {appointment.Doctor}{(appointment.Service is { Length: > 0 } service ? "\n*Servicio:* " + service : "")}\n\n¿Qué quieres hacer?", "agent", "agent:" + job.Id, ct: ct,
             choices: new([new($"MOVER {appointment.Id}", "Cambiar fecha"), new($"CANCELAR {appointment.Id}", "Cancelar cita"), new("MENU", "Seguir aquí")]));
 
     /// <summary>«Mis citas» from the menu.</summary>
     async Task MyAppointments(CancellationToken ct)
     {
         if (contact.PatientId is null) { await conversations.Send(conv.Id, "Aún no tienes expediente con nosotros.\n¿Quieres agendar tu primera cita?", "agent", "agent:" + job.Id, ct: ct, choices: new([new("AGENDAR", "Agendar cita"), new("MENU", "Seguir aquí")])); return; }
-        List<(Guid Id, DateTimeOffset Start, string Doctor)> upcoming;
+        List<(Guid Id, DateTimeOffset Start, string Doctor, string? Service)> upcoming;
         try { upcoming = await Upcoming(ct); Trace("my_appointments"); }
         catch (Exception ex) when (ex is HttpRequestException or HospitalIntegrationException) { await OfferPerson("No se pudieron consultar las citas del paciente.", "Disculpa, no pude consultar tus citas en este momento.", ct); return; }
         if (upcoming.Count == 0) { await conversations.Send(conv.Id, "No tienes citas próximas.\n¿Quieres agendar una?", "agent", "agent:" + job.Id, ct: ct, choices: new([new("AGENDAR", "Agendar cita"), new("MENU", "Seguir aquí")])); return; }

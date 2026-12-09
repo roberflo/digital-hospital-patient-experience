@@ -30,6 +30,8 @@ public sealed class Tenant
     public string ReminderDayTemplate { get; set; } = ReminderRules.DayTemplateV4;
     public string ReminderHourTemplate { get; set; } = "recepcion_cita_una_hora_v1";
     public string ReminderLanguage { get; set; } = "es";
+    /// <summary>D5 (AVC-13): the administrator lets the worker tell patients when the clinic cancels or moves their appointment. Off by default.</summary>
+    public bool ChangeNoticesEnabled { get; set; }
     public DateTimeOffset? ReminderLastSyncAt { get; set; }
     public string? ReminderSyncError { get; set; }
     public string? KapsoCustomerId { get; set; }
@@ -198,6 +200,38 @@ public sealed class AppointmentReminder : TenantRow
     public DateTimeOffset? AttemptedAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
+/// <summary>D5 (AVC, plan §D-4): the last start Recepción saw of one appointment, and the move it asked Hospital for and has not yet seen
+/// confirmed (<see cref="ExpectedStartsAt"/>, INV-AVC-3). Each observed move raises <see cref="Version"/> once.</summary>
+public sealed class AppointmentBaseline : TenantRow
+{
+    public Guid AppointmentId { get; set; }
+    public DateTimeOffset StartsAt { get; set; }
+    public int Version { get; set; }
+    public DateTimeOffset? ExpectedStartsAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
+}
+/// <summary>D5 (AVC): one automatic notice that the clinic cancelled (<c>cancelled</c>) or moved (<c>moved</c>) an appointment. At most one per
+/// appointment, kind and baseline version: a unique index, not only the code (INV-AVC-1, AVC-8). Ids, instants and states only.</summary>
+public sealed class AppointmentNotice : TenantRow
+{
+    public Guid ContactId { get; set; }
+    public Guid PatientId { get; set; }
+    public Guid ChannelId { get; set; }
+    public Guid AppointmentId { get; set; }
+    public string Kind { get; set; } = "cancelled";
+    public int BaselineVersion { get; set; }
+    public DateTimeOffset PreviousStartsAt { get; set; }
+    /// <summary>The start the notice names: the cancelled one, or the new one.</summary>
+    public DateTimeOffset StartsAt { get; set; }
+    /// <summary>pending, sending, sent, uncertain, failed, cancelled or skipped.</summary>
+    public string Status { get; set; } = "pending";
+    public string? Reason { get; set; }
+    public Guid? MessageId { get; set; }
+    public DateTimeOffset? AttemptedAt { get; set; }
+    /// <summary>When Hospital took the <c>notified</c> this notice's delivery earned (AVC-10); set once, never sent again.</summary>
+    public DateTimeOffset? HospitalNoticeAt { get; set; }
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+}
 /// <summary>The general number's opt-out list (criterio 25, A17): only the phone's HMAC, no hospital, patient or body. Not a TenantRow.</summary>
 public sealed class GeneralOptOut { public string PhoneHash { get; set; } = ""; public DateTimeOffset CreatedAt { get; set; } }
 /// <summary>The general number's one-fixed-reply-per-24-h cap (criterios 24, 26): the phone's HMAC and the last reply, nothing else. Not a TenantRow.</summary>
@@ -220,6 +254,7 @@ public sealed class Audit : TenantRow { public string Actor { get; set; } = ""; 
 public sealed class CrmDb(DbContextOptions<CrmDb> options, TenantScope scope, IDataProtectionProvider protection) : DbContext(options)
 {
     public DbSet<AppointmentReminder> AppointmentReminders => Set<AppointmentReminder>();
+    public DbSet<AppointmentBaseline> AppointmentBaselines => Set<AppointmentBaseline>(); public DbSet<AppointmentNotice> AppointmentNotices => Set<AppointmentNotice>();
     public DbSet<GeneralOptOut> GeneralOptOuts => Set<GeneralOptOut>(); public DbSet<GeneralReplyCap> GeneralReplyCaps => Set<GeneralReplyCap>();
     public DbSet<Tenant> Tenants => Set<Tenant>(); public DbSet<Member> Members => Set<Member>();
     public DbSet<Contact> Contacts => Set<Contact>();
@@ -245,6 +280,9 @@ public sealed class CrmDb(DbContextOptions<CrmDb> options, TenantScope scope, ID
         b.Entity<GeneralOptOut>().HasKey(x => x.PhoneHash); b.Entity<GeneralReplyCap>().HasKey(x => x.PhoneHash); b.Entity<GeneralReplyCap>().HasIndex(x => x.LastReplyAt); // the 24 h purge
         b.Entity<AppointmentReminder>().HasOne<Contact>().WithMany().HasForeignKey(x => new { x.TenantId, x.ContactId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
         b.Entity<AppointmentReminder>().HasOne<Channel>().WithMany().HasForeignKey(x => new { x.TenantId, x.ChannelId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        Map<AppointmentBaseline>(b); b.Entity<AppointmentBaseline>().HasIndex(x => new { x.TenantId, x.AppointmentId }).IsUnique();
+        Map<AppointmentNotice>(b); b.Entity<AppointmentNotice>().HasIndex(x => new { x.TenantId, x.AppointmentId, x.Kind, x.BaselineVersion }).IsUnique();
+        b.Entity<AppointmentNotice>().HasIndex(x => new { x.TenantId, x.Status });
         Map<ConversationRead>(b); Map<SavedReply>(b); Map<InboxView>(b); Map<ConversationMacro>(b);
         b.Entity<InboxView>().HasIndex(x=>new{x.TenantId,x.Subject});
         Map<Member>(b); Map<Contact>(b); Map<Opportunity>(b); Map<Activity>(b); Map<Channel>(b);

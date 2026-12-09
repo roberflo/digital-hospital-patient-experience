@@ -237,7 +237,11 @@ public sealed partial class AgentRuntime
             if (action == "cancel") await hospital.CancelAppointmentAsync(scope.Id, contact.PatientId!.Value, contact.Phone, p.GetProperty("appointmentId").GetGuid(), ct);
             else
             {
-                if (action == "reschedule") await hospital.RescheduleAppointmentAsync(scope.Id, contact.PatientId!.Value, contact.Phone, p.GetProperty("appointmentId").GetGuid(), doctor, start, duration, ct);
+                if (action == "reschedule")
+                {
+                    var moved = p.GetProperty("appointmentId").GetGuid();
+                    await AppointmentNotices.RescheduleFromRecepcion(db, scope, moved, start, () => hospital.RescheduleAppointmentAsync(scope.Id, contact.PatientId!.Value, contact.Phone, moved, doctor, start, duration, ct), ct); // INV-AVC-3
+                }
                 else
                 {
                     var created = await hospital.CreateAppointmentAsync(scope.Id, contact.Phone, new HospitalAppointmentCreate(contact.PatientId!.Value, doctor, start, duration, visit!), idempotency, ct);
