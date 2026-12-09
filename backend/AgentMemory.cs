@@ -31,6 +31,21 @@ public static partial class AgentMemory
         return history[start..];
     }
 
+    /// <summary>TRI-2 and the «sesión de triaje» (docs/agent-triage.md): <see cref="Session"/> cut again after the team's last message. The turn is
+    /// every patient message since the agent or the team last spoke, a stored reminder (<c>system</c>) not cutting it; <c>Before</c> is the message
+    /// before it; <c>Earlier</c> are the session's earlier patient messages, each with the agent's message before its run (a form question or not).
+    /// Messages come oldest first.</summary>
+    public static (List<Message> Turn, Message? Before, List<(Message Message, Guid? Prompt)> Earlier) TriageSession(List<Message> ascending)
+    {
+        var session = Session(ascending); var start = session.FindLastIndex(m => m.Sender == "human") + 1;
+        var tail = session.Count; while (tail > start && session[tail - 1].Sender is "patient" or "system") tail--;
+        var earlier = new List<(Message, Guid?)>(); Guid? prompt = null;
+        for (var i = start; i < tail; i++)
+            if (session[i].Sender == "patient") earlier.Add((session[i], prompt));
+            else if (session[i].Sender != "system") prompt = session[i].Sender == "agent" ? session[i].Id : null;
+        return ([.. session.Skip(tail).Where(m => m.Sender == "patient")], tail > 0 ? session[tail - 1] : null, earlier);
+    }
+
     /// <summary>Preferences and dated facts as lines of data for the prompt; empty when there is nothing to remember.</summary>
     public static string Block(IEnumerable<ContactMemory> facts, IEnumerable<Activity> episodes, TimeZoneInfo zone)
     {

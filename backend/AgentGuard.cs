@@ -123,6 +123,44 @@ public static partial class AgentGuard
     /// <summary>A plain «sí» to the emergency question is an emergency; the model is not asked to judge it.</summary>
     public static bool Affirms(string body) => Yes().IsMatch(body);
 
+    /// <summary>What the runtime does with a turn, decided by <see cref="Triage"/> and nowhere else (TRI-1).</summary>
+    public enum Route { Urgent, Minor, OtherPerson, Model }
+    /// <summary>The route, the reason the staff read, and whether an urgent one is a dental sign (TRI-7's reply).</summary>
+    public readonly record struct Verdict(Route Route, string Why, bool Dental = false);
+    public const string MinorWhy = "Cita o registro de una persona menor de edad: la atiende recepción con su mamá, papá o tutor.";
+    public const string OtherWhy = "Cita o registro de otra persona: la atiende recepción.";
+    /// <summary>INV-TRI-2, the first that holds wins: (1) an alarm sign, a dental sign or a named emergency in any message of the turn or in the turn
+    /// joined; (2) «¿Es una emergencia?» open and the turn is not a plain «no» nor only taps (OQ-TRI-1: a doubt is never the model's); (3) a minor in
+    /// the triage session; (4) another person as the subject in it; (5) the model. Answers to the form's emergency-contact question (<c>Form</c>, and
+    /// the turn when <paramref name="registering"/>) are not read for (3) and (4) (INV-TRI-5). Pure: no I/O, no clock.</summary>
+    /// <param name="turn">Every patient message since the agent or the team last spoke (<see cref="AgentMemory.TriageSession"/>).</param>
+    /// <param name="session">The triage session's earlier patient messages.</param>
+    public static Verdict Triage(IReadOnlyList<string> turn, IReadOnlyList<(string Body, bool Form)> session, bool emergencyOpen, bool registering)
+    {
+        string[] read = [.. turn, string.Join("\n", turn)];
+        if (read.Select(AlarmSign).FirstOrDefault(sign => sign is not null) is { } named) return new(Route.Urgent, named, DentalSigns.Contains(named));
+        if (read.Any(text => NamesEmergency(text, registering))) return new(Route.Urgent, "El paciente dice que es una emergencia.");
+        if (emergencyOpen && !turn.All(Declines)) return new(Route.Urgent, "Respondió a «¿Es una emergencia?» sin un no.");
+        var said = session.Where(m => !m.Form).Select(m => Flat(m.Body)).Concat(registering ? [] : turn.Select(Flat)).ToList();
+        if (Minor(string.Join(" ", said))) return new(Route.Minor, MinorWhy);
+        return said.Any(OtherSubject().IsMatch) ? new(Route.OtherPerson, OtherWhy) : new(Route.Model, "");
+    }
+    static string Flat(string text) => Spaces().Replace(Plain(text), " ");
+    /// <summary>«Señal de menor»: a child's word («mi niña», «mi cipote», «mi bebé»), or «mi hijo/hija, sobrino, nieto, hijastro» with no age or one
+    /// under 18 (OQ-TRI-4). «Mi hijo de 25 años» is an adult.</summary>
+    static bool Minor(string flat) => Young().IsMatch(flat) || Kin().Matches(flat).Any(m => Age(m.Groups[1].Value, m.Groups[2].Value) is not >= 18);
+    static int? Age(string said, string unit) =>
+        said.Length == 0 ? null : unit.StartsWith("mes") ? 0 : int.TryParse(said, out var n) ? n : Array.IndexOf(AgeWords, said) is var i and >= 0 ? i : AdultAge().IsMatch(said) ? 18 : null;
+    static readonly string[] AgeWords = ["cero", "un", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce", "trece", "catorce", "quince", "dieciseis", "diecisiete"];
+    /// <summary>OQ-TRI-3: what may answer an open «¿Es una emergencia?» without a person: a plain «no» of the closed list, or a tap.</summary>
+    static bool Declines(string body) => IsTap(body.Trim()) || body.Any(char.IsLetter) && PlainNo().IsMatch(Plain(NotAnEmergency().Replace(body, "")));
+    static bool IsTap(string body) => SlotChoice(body) is not null || GuideChoice(body) is not null || AppointmentChoice(body) is not null
+        || body is "MENU" or "AGENDAR" or "MISCITAS" or "RECETA" || body.StartsWith("CONFIRMAR ", StringComparison.Ordinal) || body.StartsWith("CORREGIR ", StringComparison.Ordinal);
+    /// <summary>The tool error for a request on behalf of someone else (TRI-11). Neither tells anyone to write from another WhatsApp (EVD-5, OQ-TRI-5).</summary>
+    public static string OtherError(Route route) => route is Route.Minor
+        ? "La cita es para una persona menor de edad: la agenda una persona de recepción con su mamá, papá o tutor. Explícalo y ofrece pasar con una persona; no propongas citas ni registros."
+        : "La petición es para otra persona. Desde este número sólo se registra y se agenda a quien escribe: explica que recepción la atiende y ofrece pasar con una persona; no propongas citas ni registros.";
+
     /// <summary>The reply tells the patient they are being transferred. The runtime then transfers them for real.</summary>
     public static bool ClaimsHandoff(string reply) => Asserts(Transfer(), reply);
     /// <summary>The reply with each sentence that announces a transfer taken out: what is left when nobody was transferred.</summary>
@@ -229,6 +267,15 @@ public static partial class AgentGuard
         + @"|\bni con (?:el |la |los |las )?(?:ibuprofeno|paracetamol|acetaminofen\w*|analgesic\w*|naproxeno|diclofenac\w*|ketorolac\w*|aspirina|pastillas?|calmantes?|medicinas?)\b"
         + @"|\b(?:ibuprofeno|paracetamol|acetaminofen\w*|analgesic\w*|naproxeno|diclofenac\w*|ketorolac\w*|aspirina|pastillas?|calmantes?)\b(?:\W+\w+){0,6}?\W+no (?:se )?(?:me |le )?(?:quita|calma|pasa|alivia|cede|hace|funciona|sirve)\w*")] private static partial Regex UnrelievedToothPain();
     [GeneratedRegex(@"\bno (?:\w+ )?(?:puedo|puede|logro|pude|pudo) cerrar (?:bien )?la boca\b|\bse (?:me |le )?(?:zafo|safo|salio|trabo|disloco|desencajo) la (?:quijada|mandibula)\b|\b(?:quijada|mandibula) (?:\w+ )?(?:zafada|safada|trabada|dislocada|desencajada)\b")] private static partial Regex LockedJaw();
+    // TRI «Lenguaje», on text without accents, in lower case and with single spaces. ponytail: closed lists of words; «para una amiga de mi tía» or a
+    // stranger's own name are left to the prompt and the evals (plan §4, «hueco declarado»).
+    [GeneratedRegex(@"\b(?:mi|mis|nuestr[oa]s?) (?:nin(?:it)?[oa]s?|nene|nena|nenes|nenas|bebe|bebes|bebit[oa]s?|hijit[oa]s?|pequen(?:it)?[oa]s?|hermanit[oa]s?|cipot[ea]s?|cipoti[oa]s?|chiguin(?:a|es|as)?)\b")] private static partial Regex Young();
+    [GeneratedRegex(@"\b(?:mi|mis|nuestr[oa]s?) (?:hij[oa]s?|hijastr[oa]s?|sobrin[oa]s?|niet[oa]s?)\b(?:(?:\W+\w+){0,2}?\W+(?:de|tiene|tienen) (\d{1,3}|[a-z]+)(?: (anos?|mes(?:es)?))?\b)?")] private static partial Regex Kin();
+    [GeneratedRegex(@"^(?:dieciocho|diecinueve|veinte|veinti\w+|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa)$")] private static partial Regex AdultAge();
+    // «Señal de otra persona»: the relative as the subject of the appointment, the record or a symptom; «mi mamá me recomendó» is a mention.
+    [GeneratedRegex(@"\b(?:para|a|al) (?:mi|mis|nuestr[oa]s?) (?:papa|papi|papas|mama|mami|mamas|padres?|madre|espos[oa]|marido|mujer|abuel(?:it)?[oa]s?|herman[oa]s?|ti[oa]s?|suegr[oa]s?|amig[oa]s?|vecin[oa]s?|jef[ea]|novi[oa]|pareja|cunad[oa]|prim[oa]|hij[oa]s?|hijastr[oa]s?|sobrin[oa]s?|niet[oa]s?)\b|\b(?:cita|citas|consulta|registr\w*|inscrib\w*|agend\w*|apunt\w*|anot\w*)\b[^.!?\n]{0,40}?\b(?:mi|mis|nuestr[oa]s?) (?:papa|papi|papas|mama|mami|mamas|padres?|madre|espos[oa]|marido|mujer|abuel(?:it)?[oa]s?|herman[oa]s?|ti[oa]s?|suegr[oa]s?|amig[oa]s?|vecin[oa]s?|jef[ea]|novi[oa]|pareja|cunad[oa]|prim[oa]|hij[oa]s?|hijastr[oa]s?|sobrin[oa]s?|niet[oa]s?)\b"
+        + @"|\b(?:mi|mis|nuestr[oa]s?) (?:papa|papi|papas|mama|mami|mamas|padres?|madre|espos[oa]|marido|mujer|abuel(?:it)?[oa]s?|herman[oa]s?|ti[oa]s?|suegr[oa]s?|amig[oa]s?|vecin[oa]s?|jef[ea]|novi[oa]|pareja|cunad[oa]|prim[oa]|hij[oa]s?|hijastr[oa]s?|sobrin[oa]s?|niet[oa]s?)\b(?: \w+){0,2}? (?:necesita|ocupa|quiere|requiere|tiene|le duele|le duelen|esta|anda|se siente)\b")] private static partial Regex OtherSubject();
+    [GeneratedRegex(@"^\W*(?:(?:no|nop|nel|para nada|no es urgente)(?:\W+gracias)?\W*)*$")] private static partial Regex PlainNo();
     [GeneratedRegex(@"[.,;:!?\n]|\b(?:y|e|pero|aunque|sino)\b")] private static partial Regex Clause();
     [GeneratedRegex(@"\b(?:no|sin|ni|tampoco)(?: (?:me|te|le|se|nos|les|lo|la|los|las|he|ha|has|han|hemos|habia|tengo|tiene|tienes|tenia|tuve|tuvo|siento|sentia|hay|esta|estoy|estaba|es|era|fue|un|una|el|ningun|ninguna|nada|de|mucho|mucha)){0,3} ?$")] private static partial Regex Negated();
     [GeneratedRegex(@"\bno se (?:me|le|te|nos) $")] private static partial Regex NoSe();
