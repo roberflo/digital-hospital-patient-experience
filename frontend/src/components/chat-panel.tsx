@@ -50,6 +50,15 @@ import { Separator } from './ui/separator';
 import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from './ui/sheet';
 import { Spinner } from './ui/spinner';
 import { Textarea } from './ui/textarea';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from './ui/dialog';
+import { NativeSelect, NativeSelectOption } from './ui/native-select';
 import { api, fetcher, type Me, type Chat, type Message, type Activity } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { canSaveToRecord, recordBody, recordCategories } from '@/lib/record-file';
@@ -365,7 +374,7 @@ export function ChatPanel({
     (m) =>
       (!onlyFiles || !!m.mediaId) &&
       (!findMessages ||
-        (m.body + ' ' + (m.mediaName ?? ''))
+        (m.body + ' ' + (m.type === 'template' ? '' : (m.mediaName ?? '')))
           .toLocaleLowerCase('es')
           .includes(messageSearch.toLocaleLowerCase('es'))),
   );
@@ -775,8 +784,16 @@ export function ChatPanel({
                           </>
                         ) : m.sender === 'human' ? (
                           'Equipo de recepción'
+                        ) : m.sender === 'system' ? (
+                          'Avisos automáticos'
                         ) : (
                           chat.contact.name
+                        )}
+                        {/* RCT-15: a template says so; its request (MediaName) is never shown. */}
+                        {m.type === 'template' && (
+                          <Badge variant="outline" className="h-4 px-1 text-[10px]">
+                            Plantilla
+                          </Badge>
                         )}
                       </span>
                       <span className="ml-auto flex shrink-0 items-center gap-1 pl-2">
@@ -860,7 +877,16 @@ export function ChatPanel({
               </AlertTitle>
               <AlertDescription className="flex flex-col gap-2">
                 <span>{blocked.reason}</span>
-                {/* R37-3: what can be done now that does exist; Recepción does not send templates. */}
+                {/* R37-3, amended by RCT-14: the catalogue's templates, then what else can be done. */}
+                {blocked.code === 'window' && canReply && (
+                  <WindowTemplates
+                    conversationId={c.id}
+                    onSent={() => {
+                      mutate();
+                      refresh();
+                    }}
+                  />
+                )}
                 {blocked.code === 'window' && (
                   <span className="flex flex-wrap gap-2">
                     <Button asChild variant="outline" size="sm">
@@ -1087,6 +1113,174 @@ export function ChatPanel({
         onClose={() => setPatient(false)}
         onChange={refresh}
       />
+    </>
+  );
+}
+
+export type OutreachTemplate = {
+  name: string;
+  purpose: string;
+  status: string;
+  ready: boolean;
+  needsAppointment: boolean;
+  preview: string;
+};
+export type OutreachAppointment = {
+  appointmentId: string;
+  startsAt: string;
+  fecha: string;
+  hora: string;
+};
+export type Outreach = {
+  enabled: boolean;
+  consent: boolean;
+  templates: OutreachTemplate[];
+  appointments: OutreachAppointment[];
+  appointmentsError?: string | null;
+};
+const metaStatus: Record<string, string> = {
+  APPROVED: 'Aprobada',
+  PENDING: 'Pendiente en Meta',
+  IN_APPEAL: 'Pendiente en Meta',
+  REJECTED: 'Rechazada en Meta',
+  PAUSED: 'Pausada en Meta',
+  DISABLED: 'Deshabilitada en Meta',
+  NOT_FOUND: 'No existe en Meta',
+};
+/** RCT-14: the appointment a «novedad de cita» starts on: the patient's next one. */
+export function nextAppointment(appointments: OutreachAppointment[]) {
+  return [...appointments].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))[0];
+}
+/** RCT-14: the text the patient will read, with the chosen appointment's date and time in place. */
+export function templatePreview(template: OutreachTemplate, appointment?: OutreachAppointment) {
+  return appointment
+    ? template.preview.replace('{{fecha}}', appointment.fecha).replace('{{hora}}', appointment.hora)
+    : template.preview;
+}
+/** RCT-14: with the window closed, the catalogue's templates inline. Tapping an approved one opens its literal preview
+ * (action 1); «Enviar» sends it (action 2). The next appointment comes chosen. Sending does not reopen the window. */
+export function WindowTemplates({
+  conversationId,
+  onSent,
+}: {
+  conversationId: string;
+  onSent: () => void;
+}) {
+  const { data } = useSWR<Outreach>(`/conversations/${conversationId}/templates`, fetcher);
+  const [open, setOpen] = useState<OutreachTemplate | null>(null);
+  const [appointmentId, setAppointmentId] = useState<string>('');
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  if (!data?.enabled) return null;
+  if (!data.consent)
+    return (
+      <span className="text-sm">
+        El paciente no ha autorizado mensajes por WhatsApp: no se le puede enviar una plantilla. Su
+        autorización se registra en el panel del contacto.
+      </span>
+    );
+  const appointment =
+    data.appointments.find((a) => a.appointmentId === appointmentId) ??
+    nextAppointment(data.appointments);
+  function choose(template: OutreachTemplate) {
+    setOpen(template);
+    setAppointmentId(nextAppointment(data?.appointments ?? [])?.appointmentId ?? '');
+    setKey(crypto.randomUUID()); // one key per confirmation: a repeated «Enviar» is the same send
+  }
+  async function send() {
+    if (!open) return;
+    setBusy(true);
+    try {
+      const sent = await api<Message>(
+        `/conversations/${conversationId}/templates`,
+        'POST',
+        {
+          name: open.name,
+          appointmentId: open.needsAppointment ? appointment?.appointmentId : null,
+        },
+        key,
+      );
+      setOpen(null);
+      onSent();
+      if (sent.status === 'sent') toast.success('Plantilla enviada');
+      else toast.error(notSent(sent.status));
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <span className="flex flex-col gap-1">
+        <span className="text-sm font-medium">Escribirle con una plantilla aprobada</span>
+        <span className="flex flex-wrap gap-2">
+          {data.templates.map((t) => {
+            const missing = t.needsAppointment && data.appointments.length === 0;
+            const usable = t.ready && !missing;
+            return (
+              <Button
+                key={t.name}
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-disabled={!usable}
+                className={cn(!usable && 'opacity-60')}
+                title={missing ? 'El paciente no tiene una cita próxima en Hospital' : undefined}
+                onClick={() => usable && choose(t)}
+              >
+                <MessageSquareText />
+                {t.purpose}
+                <Badge variant={t.ready ? 'secondary' : 'outline'} className="ml-1">
+                  {metaStatus[t.status] ?? t.status}
+                </Badge>
+              </Button>
+            );
+          })}
+        </span>
+      </span>
+      <Dialog open={!!open} onOpenChange={(v) => !v && setOpen(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Enviar «{open?.purpose}»</DialogTitle>
+            <DialogDescription>
+              El paciente recibirá exactamente este mensaje. La ventana seguirá cerrada hasta que
+              responda.
+            </DialogDescription>
+          </DialogHeader>
+          {open?.needsAppointment && (
+            <label className="flex flex-col gap-1 text-sm">
+              Cita
+              <NativeSelect
+                value={appointment?.appointmentId ?? ''}
+                onChange={(e) => setAppointmentId(e.target.value)}
+              >
+                {data.appointments.map((a) => (
+                  <NativeSelectOption key={a.appointmentId} value={a.appointmentId}>
+                    {a.fecha} · {a.hora}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </label>
+          )}
+          {open && (
+            <p
+              data-testid="template-preview"
+              className="rounded-md border bg-muted px-3 py-2 text-sm whitespace-pre-wrap"
+            >
+              {templatePreview(open, open.needsAppointment ? appointment : undefined)}
+            </p>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setOpen(null)}>
+              Cancelar
+            </Button>
+            <Button type="button" disabled={busy} onClick={send}>
+              {busy ? <Spinner /> : <Send />} Enviar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
