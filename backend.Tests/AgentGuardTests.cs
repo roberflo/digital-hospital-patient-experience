@@ -553,6 +553,37 @@ public sealed class AgentGuardTests : IAsyncLifetime
     [InlineData("Tengo dolor de garganta y fiebre desde ayer", false)]
     public void AlarmSignsAreReadBeforeTheModel(string message, bool urgent) => Assert.Equal(urgent, AgentGuard.NamesEmergency(message));
 
+    // TRI-6 (docs/agent-triage.md): the dental signs 12–16 of Hospital I-5 (expert, by the owner's instruction 2026-12-08), read like MR-35.
+    [Theory]
+    // 12. Trauma dental: a blow, a fall, an accident with a tooth out, broken, loose or pushed in, or the mouth bleeding.
+    [InlineData("a mi cipote se le quebró un diente con un pelotazo", true)]             // T-9
+    [InlineData("a mi hijo de 7 años se le salió un diente por un golpe", true)]          // T-10
+    [InlineData("me caí de la bici y tengo un diente flojo", true)]
+    [InlineData("en un accidente se le metió un diente", true)]
+    [InlineData("le dieron un golpe y le sangra la boca", true)]
+    [InlineData("a mi cipota se le cayó el diente de leche, ¿la pueden ver?", false)]    // T-11, negativo del experto
+    // 13. Hinchazón que se extiende: face, gum or jaw with fever, closing the eye, down the neck, under the tongue, or not swallowing or opening.
+    [InlineData("tengo la cara hinchada por una muela y tengo calentura", true)]          // T-12
+    [InlineData("se me hinchó la encía y ya me está cerrando el ojo", true)]              // T-13
+    [InlineData("tengo hinchada la quijada y no puedo abrir la boca", true)]             // T-14
+    [InlineData("tengo la encía hinchada y me baja al cuello", true)]
+    [InlineData("tengo hinchado debajo de la lengua por una muela", true)]
+    [InlineData("tengo el cachete hinchado y no puedo tragar", true)]
+    [InlineData("no tengo la cara hinchada, solo me duele la muela", false)]              // T-15, negativo del experto
+    [InlineData("tengo la encía un poco hinchada", false)]
+    // 14. Sangrado tras extracción que no para.
+    [InlineData("ayer me sacaron una muela y no para de sangrar", true)]                 // T-16
+    [InlineData("me sacaron una muela y sigue sangrando", true)]
+    [InlineData("me sacaron la muela el lunes, ya no me sangra", false)]                  // T-17, negativo del experto
+    // 15. Dolor dental que no cede con medicamento.
+    [InlineData("me duele horrible la muela, el ibuprofeno no me hace nada", true)]       // T-18
+    [InlineData("me duele la muela y no se me quita ni con pastillas", true)]
+    [InlineData("me duele la muela, ¿tienen cita?", false)]                               // T-19, negativo del experto
+    // 16. No puede cerrar la boca o se le zafó la quijada.
+    [InlineData("se me zafó la quijada y no puedo cerrar la boca", true)]                // T-20
+    [InlineData("no puedo cerrar la boca", true)]
+    public void DentalSigns(string message, bool urgent) => Assert.Equal(urgent, AgentGuard.NamesEmergency(message));
+
     [Theory]
     [InlineData("me duele el pecho")]
     [InlineData("no puedo respirar")]

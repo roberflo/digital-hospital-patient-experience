@@ -23,22 +23,33 @@ public static partial class AgentGuard
     /// <summary>The message names an emergency. The word is read in context: «contacto de emergencia» is a registration
     /// field the agent itself asks for, and «no es una emergencia» answers the agent's own question.</summary>
     public static bool NamesEmergency(string body, bool registering = false) =>
-        Emergency().IsMatch(NotAnEmergency().Replace(EmergencyContact().Replace(registering ? EmergencyLabel().Replace(body, "") : body, ""), "")) || AlarmSign(body);
+        Emergency().IsMatch(NotAnEmergency().Replace(EmergencyContact().Replace(registering ? EmergencyLabel().Replace(body, "") : body, ""), "")) || AlarmSign(body) is not null;
 
-    /// <summary>MR-35: the alarm signs the owner approved on 2026-10-17 (docs/reception-agent.md, «Señales de alarma»), one pattern per sign.
-    /// Read without accents or case. A sign fires unless it is negated, or passed or resolved and not said to be still going.
-    /// Suicidal words and self-harm fire always.</summary>
-    static bool AlarmSign(string body)
+    /// <summary>MR-35: the alarm signs the owner approved on 2026-10-17 (docs/reception-agent.md, «Señales de alarma»), one pattern per sign,
+    /// and the dental signs 12–16 of Hospital I-5 (TRI-6). Read without accents or case. A sign fires unless it is negated, or passed or resolved
+    /// and not said to be still going. Suicidal words and self-harm fire always. Returns the sign's name for the staff, or null.</summary>
+    public static string? AlarmSign(string body)
     {
         // ponytail: the last 4096 characters of a message; the scan restarts per match, so a longer one would cost quadratic time.
         // Signs are searched with line breaks as spaces («no puedo⏎respirar»); the breaks, at the same positions, only cut clauses.
         var text = Spaces().Replace(Plain(body.Length > 4096 ? body[^4096..] : body), m => m.Value.Contains('\n') ? "\n" : " "); var flat = text.Replace('\n', ' ');
-        if (Suicide().IsMatch(flat)) return true;
+        if (Suicide().IsMatch(flat)) return "Ideación suicida o autolesión";
         // A recent ingestion is not resolved by time: poisoning skips the past rules, like suicide, but a negation still holds.
-        if (Current(text, flat, Poisoning(), timed: false)) return true;
-        Regex[] signs = [ChestPain(), Breathing(), Unconscious(), Seizure(), Bleeding(), OneSide(), AllergicAirway(), Cardiac(), Collapse()];
-        return signs.Any(sign => Current(text, flat, sign)) || (Allergy().IsMatch(flat) && Current(text, flat, Swelling()));
+        if (Current(text, flat, Poisoning(), timed: false)) return "Intoxicación o sobredosis";
+        (Regex Sign, string Name)[] signs = [(ChestPain(), "Dolor en el pecho"), (Breathing(), "No puede respirar"), (Unconscious(), "Desmayo o pérdida de conciencia"),
+            (Seizure(), "Convulsión"), (Bleeding(), "Sangrado abundante"), (OneSide(), "Debilidad de un lado o no puede hablar"), (AllergicAirway(), "Reacción alérgica grave"),
+            (Cardiac(), "Infarto, derrame o embolia"), (Collapse(), "Se puso morado o no se levanta")];
+        if (signs.FirstOrDefault(s => Current(text, flat, s.Sign)).Name is { } name) return name;
+        if (Allergy().IsMatch(flat) && Current(text, flat, Swelling())) return "Reacción alérgica grave";
+        // TRI-6, after MR-35: a swelling that stops the breathing is sign 2 already (E2 in docs/agent-triage.plan.md).
+        if (Current(text, flat, DentalTrauma())) return "Trauma dental";
+        if (Current(text, flat, SpreadingSwelling()) && Current(text, flat, Spreads())) return "Hinchazón que se extiende";
+        if (Current(text, flat, ExtractionBleeding())) return "Sangrado tras extracción";
+        if (Tooth().IsMatch(flat) && Current(text, flat, UnrelievedToothPain())) return "Dolor dental que no cede";
+        return Current(text, flat, LockedJaw()) ? "No puede cerrar la boca" : null;
     }
+    /// <summary>The names <see cref="AlarmSign"/> gives the dental signs 12–16: their fixed reply is TRI-7's, not the general urgent one.</summary>
+    public static readonly string[] DentalSigns = ["Trauma dental", "Hinchazón que se extiende", "Sangrado tras extracción", "Dolor dental que no cede", "No puede cerrar la boca"];
     /// <summary>Any match that is stated now. The scan restarts one character on, so a negated match («no es dolor…») does not hide a later
     /// one that starts inside it («…el pecho me aprieta»).</summary>
     static bool Current(string text, string flat, Regex sign, bool timed = true)
@@ -205,6 +216,19 @@ public static partial class AgentGuard
     // A severe allergy is the reaction plus swelling of the face or throat: «garganta inflamada» alone is a sore throat, a swollen face alone a tooth.
     [GeneratedRegex(@"\b(?:alerg\w*|reaccion\w*|pico\b|picadura\w*|piquete\w*|ronchas?|anafila\w*)")] private static partial Regex Allergy();
     [GeneratedRegex(@"\b(?:hinch\w*|inflam\w*)\b(?:\W+\w+){0,4}?\W+(?:cara|garganta|labios?|lengua|ojos|parpados|boca)\b|\b(?:cara|garganta|labios?|lengua|ojos|parpados|boca)\b(?:\W+\w+){0,2}?\W+(?:hinchad|inflamad)\w*")] private static partial Regex Swelling();
+    // TRI-6: the dental signs 12–16 of Hospital I-5, on text without accents and in lower case. ponytail: closed lists of phrasings; one they do not
+    // know is left to the prompt and the evals. A tooth that falls out on its own («se le cayó el diente de leche») has no blow and never fires.
+    [GeneratedRegex(@"\b(?:golpe\w*|golpea\w*|pelotazo\w*|porrazo\w*|trancazo\w*|caida|accidente\w*|choque|choco|trompad\w*|me cai|se cayo|se cayeron|nos caimos)\b(?:\W+\w+){0,10}?\W+(?:\b(?:salio|salieron|quebr\w*|parti\w*|rompi\w*|roto|rota|flojo|floja|flojos|mueve|movio|metio|metido|hundi\w*|tumb\w*|boto|botaron|arranc\w*|desprendi\w*|astill\w*|despostill\w*)\b(?:\W+\w+){0,3}?\W+(?:diente|dientes|dientito|muela|muelas)\b|\b(?:diente|dientes|dientito|muela|muelas)\b(?:\W+\w+){0,3}?\W+(?:salio|salieron|quebr\w*|parti\w*|rompi\w*|roto|rota|flojo|floja|flojos|mueve|movio|metio|metido|hundi\w*|tumb\w*|boto|botaron|arranc\w*|desprendi\w*|astill\w*|despostill\w*)\b|\bsangr\w* (?:\w+ ){0,2}?(?:de|por) la boca\b|\b(?:le|me|te|les) sangra (?:\w+ )?(?:la )?boca\b|\bboca (?:\w+ )?sangr\w*)|(?:\b(?:salio|salieron|quebr\w*|parti\w*|rompi\w*|roto|rota|flojo|floja|flojos|mueve|movio|metio|metido|hundi\w*|tumb\w*|boto|botaron|arranc\w*|desprendi\w*|astill\w*|despostill\w*)\b(?:\W+\w+){0,3}?\W+(?:diente|dientes|dientito|muela|muelas)\b|\b(?:diente|dientes|dientito|muela|muelas)\b(?:\W+\w+){0,3}?\W+(?:salio|salieron|quebr\w*|parti\w*|rompi\w*|roto|rota|flojo|floja|flojos|mueve|movio|metio|metido|hundi\w*|tumb\w*|boto|botaron|arranc\w*|desprendi\w*|astill\w*|despostill\w*)\b|\bsangr\w* (?:\w+ ){0,2}?(?:de|por) la boca\b|\b(?:le|me|te|les) sangra (?:\w+ )?(?:la )?boca\b|\bboca (?:\w+ )?sangr\w*)(?:\W+\w+){0,10}?\W+\b(?:golpe\w*|golpea\w*|pelotazo\w*|porrazo\w*|trancazo\w*|caida|accidente\w*|choque|choco|trompad\w*|me cai|se cayo|se cayeron|nos caimos)\b")] private static partial Regex DentalTrauma();
+    [GeneratedRegex(@"\b(?:hinch|inflam)\w*\b(?:\W+\w+){0,4}?\W+(?:cara|cachetes?|mejillas?|encias?|quijada|mandibula|lengua)\b|\b(?:cara|cachetes?|mejillas?|encias?|quijada|mandibula)\b(?:\W+\w+){0,2}?\W+(?:hinchad|inflamad)\w*")] private static partial Regex SpreadingSwelling();
+    // What makes a dental swelling spread: fever, the eye closing, the neck, under the tongue, not swallowing, not opening the mouth.
+    [GeneratedRegex(@"\bfiebre\b|\bcalentura\b|\btemperatura alta\b|\b(?:cierra|cerrando|cerro|tapa|tapando)\w* (?:\w+ )?(?:el )?ojo\b|\bojo (?:\w+ )?(?:cerrado|hinchado)\b|\bno (?:\w+ )?(?:puedo|puede) abrir (?:\w+ )?(?:el )?ojo\b|\bcuello\b|\b(?:debajo|bajo) de la lengua\b|\bbajo la lengua\b"
+        + @"|\b(?:cuesta |dificultad (?:para )?|no (?:\w+ )?(?:puedo|puede|logro) |duele al )tragar\b|\b(?:cuesta |no (?:\w+ )?(?:puedo|puede|logro) )abrir (?:bien )?la boca\b|\bno abre la boca\b")] private static partial Regex Spreads();
+    [GeneratedRegex(@"(?<=\b(?:sacaron|extrajeron|extraccion|quitaron|saque|sacada|sacado|cirugia|operaron)\b[^.!?\n]{0,80})(?:\bno (?:me |le |se )?(?:para|deja|detiene|corta|quita)\w*(?: de)? sangr\w*|\bsigue sangr\w*|\b(?:todavia|aun) (?:me |le )?sangr\w*|\bsangr\w* (?:mucho|sin parar))")] private static partial Regex ExtractionBleeding();
+    [GeneratedRegex(@"\b(?:muela|muelas|diente|dientes|dental|encia|encias)\b")] private static partial Regex Tooth();
+    [GeneratedRegex(@"\bno (?:se )?(?:me |le )?(?:quita|calma|pasa|alivia|cede)\w*\b(?:\W+\w+){0,2}?\W+(?:con|ni con) (?:el |la |los |las |ningun\w* )?(?:ibuprofeno|paracetamol|acetaminofen\w*|analgesic\w*|naproxeno|diclofenac\w*|ketorolac\w*|aspirina|pastillas?|calmantes?|medicinas?|nada)\b"
+        + @"|\bni con (?:el |la |los |las )?(?:ibuprofeno|paracetamol|acetaminofen\w*|analgesic\w*|naproxeno|diclofenac\w*|ketorolac\w*|aspirina|pastillas?|calmantes?|medicinas?)\b"
+        + @"|\b(?:ibuprofeno|paracetamol|acetaminofen\w*|analgesic\w*|naproxeno|diclofenac\w*|ketorolac\w*|aspirina|pastillas?|calmantes?)\b(?:\W+\w+){0,6}?\W+no (?:se )?(?:me |le )?(?:quita|calma|pasa|alivia|cede|hace|funciona|sirve)\w*")] private static partial Regex UnrelievedToothPain();
+    [GeneratedRegex(@"\bno (?:\w+ )?(?:puedo|puede|logro|pude|pudo) cerrar (?:bien )?la boca\b|\bse (?:me |le )?(?:zafo|safo|salio|trabo|disloco|desencajo) la (?:quijada|mandibula)\b|\b(?:quijada|mandibula) (?:\w+ )?(?:zafada|safada|trabada|dislocada|desencajada)\b")] private static partial Regex LockedJaw();
     [GeneratedRegex(@"[.,;:!?\n]|\b(?:y|e|pero|aunque|sino)\b")] private static partial Regex Clause();
     [GeneratedRegex(@"\b(?:no|sin|ni|tampoco)(?: (?:me|te|le|se|nos|les|lo|la|los|las|he|ha|has|han|hemos|habia|tengo|tiene|tienes|tenia|tuve|tuvo|siento|sentia|hay|esta|estoy|estaba|es|era|fue|un|una|el|ningun|ninguna|nada|de|mucho|mucha)){0,3} ?$")] private static partial Regex Negated();
     [GeneratedRegex(@"\bno se (?:me|le|te|nos) $")] private static partial Regex NoSe();
