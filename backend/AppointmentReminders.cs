@@ -120,7 +120,7 @@ public sealed partial class AppointmentReminderService(CrmDb db,TenantScope scop
                 await db.SaveChangesAsync(ct);
                 // The notices have their own failure: one of theirs never leaves this contact's reminders unsynced (plan §4).
                 try { await Observe(tenant,contact,channelId,all,now,ct); }
-                catch(Exception ex) when(ex is HospitalIntegrationException or HttpRequestException or DbUpdateException or Npgsql.PostgresException or JsonException or InvalidOperationException||ex is OperationCanceledException&&!ct.IsCancellationRequested)
+                catch(Exception ex) when(ex is HospitalIntegrationException or HttpRequestException or DbUpdateException or Npgsql.NpgsqlException or JsonException or InvalidOperationException||ex is OperationCanceledException&&!ct.IsCancellationRequested)
                 { noticeFailures++; foreach(var entry in db.ChangeTracker.Entries<AppointmentNotice>().ToList()) entry.State=EntityState.Detached; } // a notice that failed to save is not saved again by the reminders
             }
             // A contact that times out is one failure; only the sync's own deadline stops the others.

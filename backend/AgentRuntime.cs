@@ -97,12 +97,15 @@ public sealed partial class AgentRuntime(HttpClient http, IConfiguration config,
         // Asked in this conversation: the question went out and is still open, or it was answered.
         emergencyAsked = await db.PendingActions.AnyAsync(x => x.ConversationId == conv.Id && x.Kind == "question" && x.Code == "emergency" && x.PromptMessageId != null && (x.ConsumedAt != null || x.ExpiresAt > DateTimeOffset.UtcNow), ct);
         var asked = emergencyAsked || !emergencyLine;
-        var answered = prompt is null ? null : await Open("question").FirstOrDefaultAsync(x => x.Code == "emergency" && x.PromptMessageId == prompt, ct);
-        if (prompt is not null && AgentGuard.Affirms(latest.Body) && (answered is not null || legacy == "emergency"))
+        // The answer to «¿Es una emergencia?» is read over the whole turn, against the agent's message before it: a «Sí» + «es mi niña» the worker
+        // merged leaves this job with no prompt of its own (ronda 3).
+        var answered = before is not { Sender: "agent" } ? null : await Open("question").FirstOrDefaultAsync(x => x.Code == "emergency" && x.PromptMessageId == before.Id, ct);
+        var emergencyOpen = answered is not null || await LegacyQuestion(before, ct) == "emergency";
+        if (emergencyOpen && turn.Any(AgentGuard.AnswersEmergency))
         { if (answered is not null) await Consume(answered, ct); await Handoff(conv, "El paciente indica que es una emergencia.", ct, urgent: true); return; }
         // SRV-13 (OQ-D5-7): a minor is booked by the desk with the guardian until D4; nobody tells the child to write from another WhatsApp.
-        // After the answer to «¿Es una emergencia?»: «Sí, es mi niña» is an emergency first (the emergency always wins).
-        if (AgentGuard.ForMinor(latest.Body)) { await OfferPerson("Cita o registro de una persona menor de edad: la atiende recepción con su madre, padre o tutor.", "Las citas de menores las agenda una persona de recepción contigo, como su madre, padre o tutor.", ct, "¿Te paso con ella?", "Otra cosa"); return; }
+        // Never while «¿Es una emergencia?» waits for its answer: the emergency always wins, and what is not a «sí» goes to the model with the question.
+        if (!emergencyOpen && AgentGuard.ForMinor(latest.Body)) { await OfferPerson("Cita o registro de una persona menor de edad: la atiende recepción con su madre, padre o tutor.", "Las citas de menores las agenda una persona de recepción contigo, como su madre, padre o tutor.", ct, "¿Te paso con ella?", "Otra cosa"); return; }
         if (ReminderRules.ConsentCommand(latest.Body) is {} consent)
         {
             await conversations.Send(conv.Id, consent=="on" ? "Registré tu autorización de recordatorios. Cuando tu expediente esté vinculado y el servicio activo, recibirás avisos a las 9:00 del día anterior y una hora antes. Puedes escribir BAJA para desactivarlos." : "Desactivé tus recordatorios y avisos de citas por WhatsApp. Ya no te escribiremos primero; tú puedes escribirnos cuando quieras.", "agent", "consent:"+job.Id, ct:ct);return;

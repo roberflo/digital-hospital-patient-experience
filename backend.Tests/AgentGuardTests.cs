@@ -223,6 +223,10 @@ public sealed class AgentGuardTests : IAsyncLifetime
     [InlineData("sí, es mi hijo de 5 años")]
     [InlineData("Si, mi bebé tiene mucha fiebre")]
     [InlineData("sí, para mi niño")]
+    [InlineData("Es mi niña, sí")]                       // ronda 3: the «sí» is not the first word
+    [InlineData("Mi bebé, sí")]
+    [InlineData("mi hijo de 3 años sí está muy mal")]
+    [InlineData("es mi nena si")]
     public async Task A_yes_to_the_emergency_question_about_a_child_is_the_urgent_handoff(string answer)
     {
         await h.Asked("emergency", "No tengo horarios en las próximas 8 horas. ¿Es una emergencia?"); await h.Say("patient", answer);
@@ -234,6 +238,37 @@ public sealed class AgentGuardTests : IAsyncLifetime
         Assert.Equal(("human", "urgent"), (conversation.Status, conversation.Priority));
         Assert.StartsWith("Si es una emergencia", h.Sent[^1]);
         Assert.DoesNotContain(h.Sent, text => text.Contains("menor"));
+    }
+
+    /// <summary>Ronda 3: the answer split over two messages that the worker merges into one turn: the job of «Sí» found a newer message and
+    /// returned, so the job of «es mi niña» answers the question the agent asked before the turn, never SRV-13's ordinary offer.</summary>
+    [Theory]
+    [InlineData("Sí", "es mi niña")]
+    [InlineData("si", "mi bebé tiene 2 meses")]
+    public async Task A_yes_to_the_emergency_question_split_over_two_messages_is_the_urgent_handoff(string first, string second)
+    {
+        await h.Asked("emergency", "No tengo horarios en las próximas 8 horas. ¿Es una emergencia?"); await h.Say("patient", first); await h.Say("patient", second);
+        var model = new AgentHarness.Fake(_ => throw new InvalidOperationException("The model must not be consulted"));
+
+        await h.Runtime(model, h.Sender()).Run(h.Job, CancellationToken.None);
+
+        var conversation = await h.Fresh();
+        Assert.Equal(("human", "urgent"), (conversation.Status, conversation.Priority));
+        Assert.StartsWith("Si es una emergencia", h.Sent[^1]);
+        Assert.DoesNotContain(h.Sent, text => text.Contains("menor"));
+    }
+
+    /// <summary>Ronda 3: while «¿Es una emergencia?» waits for its answer SRV-13 does not answer for it: a child named without a «sí» goes to the model,
+    /// which reads the question, never the ordinary offer of a person for minors.</summary>
+    [Fact]
+    public async Task A_child_named_while_the_emergency_question_is_open_is_not_SRV13()
+    {
+        await h.Asked("emergency", "No tengo horarios en las próximas 8 horas. ¿Es una emergencia?"); await h.Say("patient", "es para mi niña");
+
+        await h.Runtime(h.Model(AgentHarness.Reply("¿Tu niña tiene algún síntoma ahora mismo?")), h.Sender()).Run(h.Job, CancellationToken.None);
+
+        Assert.DoesNotContain(h.Sent, text => text.Contains("menores"));
+        Assert.Contains(h.Sent, text => text.Contains("síntoma"));
     }
 
     [Fact]

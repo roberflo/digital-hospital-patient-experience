@@ -278,7 +278,11 @@ por aserción) y `d5-r2-web-red.log` (8 rojos de `ui-tests`); verde en `d5-r2-re
 | UX del agente | Menores: «Las citas de menores las agenda una persona de recepción contigo, como su madre, padre o tutor. ¿Te paso con ella?» con «Otra cosa»; «persona.» y «Persona!» pasan con una persona. |
 | Cola de avisos | Pendiente por Meta: insignia «Bloqueado: plantilla pendiente»; un aviso fallido o incierto abre la conversación con prioridad alta. |
 
-### Ronda 3 — revisión de la ronda 2
+### 7.2 Ronda 3 (2026-12-09): revisión de la ronda 2
+
+Rojo pegado en `d5r1-rec-red1.log` (4 rojos: `Expected ("human","urgent")`, `Actual ("agent","normal")`), `d5r1-rec-red2.log`
+(el aviso `moved` perdido) y `d5r1-rec-red3.log` (el ChangeTracker envenenado); verde en la suite completa `d5r1-rec-backend.log`:
+`Passed: 1912, Failed: 0, Total: 1912`. Logs en el scratchpad de la sesión de orquestación.
 
 | Hallazgo | Qué cambió |
 |---|---|
@@ -287,3 +291,17 @@ por aserción) y `d5-r2-web-red.log` (8 rojos de `ui-tests`); verde en `d5-r2-re
 | ChangeTracker envenenado (R-5) | Un fallo de avisos desprende sus filas del contexto; la pasada guarda su estado y dice «No se pudieron revisar los avisos…». Regresión `A_notice_that_cannot_be_saved_never_fails_the_rest_of_the_sync`. |
 | Textos | Menores: «Las citas de menores las agenda una persona de recepción contigo, como su madre, padre o tutor.»; RCT-11: «Ya se envió una plantilla hoy; espera la respuesta del paciente.». |
 | Sin cambio | `AGENT_DISCLOSURE`, carga contra Hospital mientras Meta no aprueba, página de plantillas dependiente del listado (usa el mismo endpoint de Kapso que ya leía), HD5-2 por la ruta HTTP y política de `state` en `notice` (escalada; Recepción siempre envía «notified»). |
+
+### 7.3 Ronda 4 (2026-12-09): revisión de la ronda 3
+
+Rojo en `d5r3-rec-red.log` (7 rojos: las formulaciones con el «sí» fuera del inicio y la respuesta partida en dos mensajes dan
+`Expected ("human","urgent")`, `Actual ("agent","normal")`; el aviso `moved` aborta la pasada con `Npgsql.NpgsqlException : Fallo simulado`);
+mutante de SRV-13 sin la excepción de emergencia en `d5r3-rec-mutant.log` (`Assert.DoesNotContain() Failure`); verde en
+`d5r3-rec-green.log` y en la suite completa `d5r3-rec-backend.log`.
+
+| Hallazgo | Qué cambió |
+|---|---|
+| «Es mi niña, sí» pierde ante SRV-13 (Important, seguridad clínica) | La respuesta a «¿Es una emergencia?» es `AgentGuard.AnswersEmergency`: `Affirms` o un «sí» en cualquier lugar o un «si» final. Mientras la pregunta espera respuesta SRV-13 no aplica: lo que no es «sí» va al modelo con la pregunta. Ante la duda gana la emergencia (un traspaso urgente de más cuesta un minuto de una persona). Regresiones: la teoría con «Es mi niña, sí», «Mi bebé, sí», «mi hijo de 3 años sí está muy mal», «es mi nena si»; `A_child_named_while_the_emergency_question_is_open_is_not_SRV13`. |
+| Respuesta partida en dos mensajes (Important, seguridad clínica) | La pregunta se busca contra `before` (el mensaje del agente antes del turno) y la respuesta en todo el turno, como `alarm`. Regresión `A_yes_to_the_emergency_question_split_over_two_messages_is_the_urgent_handoff` («Sí» + «es mi niña», «si» + «mi bebé tiene 2 meses»). |
+| Conexión caída en `Observe` | El filtro toma `Npgsql.NpgsqlException` (incluye `PostgresException`): un fallo transitorio cuenta un aviso fallido y no aborta la pasada. La prueba simula una `NpgsqlException`, que es lo que lanza `ExecuteSql*`, y comprueba `ReminderSyncError`. |
+| Criterios que citaban textos viejos | RCT-11 (`recontacto-con-plantilla.md`) y SRV-13 (`agendar-por-servicio.md`, `reception-agent.md`) citan el texto construido y la enmienda. |

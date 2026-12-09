@@ -175,7 +175,12 @@ public sealed class AppointmentNoticeTests : IAsyncLifetime
 
         await using (var failing = h.With(new FailsOnce("INSERT INTO \"AppointmentNotices\""))) await Pass(service: Service(failing));
         Assert.Empty(await Notices());
-        await using (var read = h.NewContext()) { var kept = await read.AppointmentBaselines.AsNoTracking().SingleAsync(b => b.AppointmentId == appointment); Assert.Equal((s1, 0), (kept.StartsAt, kept.Version)); }
+        await using (var read = h.NewContext())
+        {
+            var kept = await read.AppointmentBaselines.AsNoTracking().SingleAsync(b => b.AppointmentId == appointment); Assert.Equal((s1, 0), (kept.StartsAt, kept.Version));
+            // One notice failure counted, not the whole sync aborted (ronda 3: a dropped connection is an NpgsqlException, neither DbUpdateException nor PostgresException).
+            Assert.Equal("No se pudieron revisar los avisos de 1 contacto(s). Se volverá a intentar.", (await read.Tenants.AsNoTracking().SingleAsync(t => t.Id == h.Scope.Id)).ReminderSyncError);
+        }
 
         await Pass();
 
@@ -185,11 +190,11 @@ public sealed class AppointmentNoticeTests : IAsyncLifetime
         Assert.Equal(("moved", s1, s2, 0, "sent"), (notice.Kind, notice.PreviousStartsAt, notice.StartsAt, notice.BaselineVersion, notice.Status));
     }
     /// <summary>The first command whose text contains <paramref name="sql"/> (every one, unless <paramref name="once"/>) fails before it reaches the
-    /// database, as a dropped connection would.</summary>
+    /// database, as a dropped connection would: an NpgsqlException, which EF wraps in DbUpdateException only inside SaveChanges.</summary>
     sealed class FailsOnce(string sql, bool once = true) : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
     {
         bool failed;
-        void Fail(System.Data.Common.DbCommand command) { if ((!once || !failed) && command.CommandText.Contains(sql)) { failed = true; throw new DbUpdateException("Fallo simulado."); } }
+        void Fail(System.Data.Common.DbCommand command) { if ((!once || !failed) && command.CommandText.Contains(sql)) { failed = true; throw new Npgsql.NpgsqlException("Fallo simulado: se cayó la conexión."); } }
         public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> NonQueryExecutingAsync(System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData data, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result, CancellationToken ct = default)
         { Fail(command); return ValueTask.FromResult(result); }
         public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData data, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken ct = default)

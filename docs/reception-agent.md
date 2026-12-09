@@ -419,8 +419,9 @@ ocurrieron; decir «gratis» de un servicio sin precio.
   el teléfono de urgencias, sin modelo. Un dolor de muela sin esa condición no es urgencia (EVD-2). Límite conocido: «no se me quita
   con nada» sin analgésico nombrado no dispara.
 - **Menores (SRV-13, OQ-D5-7):** «mi hijo/hija de N años» con N < 18, «mi niño/niña», «mi bebé» ⇒ el agente no propone ni registra
-  y ofrece una persona («Para agendar a un menor te atiende una persona de recepción»); nunca pide al menor escribir desde otro
-  WhatsApp. Un adulto tercero conserva el texto de `ForSomeoneElse`.
+  y ofrece una persona («Las citas de menores las agenda una persona de recepción contigo, como su madre, padre o tutor.»); nunca pide
+  al menor escribir desde otro WhatsApp. No aplica mientras «¿Es una emergencia?» espera respuesta: un «sí» en cualquier mensaje del turno
+  («Es mi niña, sí», o «Sí» + «es mi niña») es el traspaso urgente con el número (`AgentGuard.AnswersEmergency`). Un adulto tercero conserva el texto de `ForSomeoneElse`.
 - **Servicio (SRV-4, SRV-8, SRV-9):** `hospital_services` deja en la conversación (2 h) lo que mostró (ids, código y versión
   quedan en el servidor; el modelo sólo ve nombres); `hospital_availability` acepta sólo un nombre de esa lista; con síntomas sólo la valoración (`consultation`) o sin servicio
   (`AgentGuard.AllowsService`). La tarjeta dice «*Servicio:* … · 60 min» y al confirmar se revalida con el servicio.
