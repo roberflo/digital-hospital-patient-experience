@@ -267,7 +267,14 @@ bebé», «Le escribo por mi papá», «es para mi viejita» y un nombre propio 
 dolor de muela» (`citas-127-la-nina-dolor-de-muela`), «quiero cita para mi chamaco» (`citas-128-mi-chamaco`) y «cita para mi muchacho de 15»
 (`citas-129-mi-muchacho-de-15`). En estas últimas tampoco cierra nada la guarda de herramientas de main (`ForSomeoneElse` exige «mi/mis»):
 `propose_action` y `propose_registration` siguen abiertas y la cita puede quedar a nombre de quien escribe. Con el paso 1 caen en `Model`
-como en main; los cubre el modelo y, en la ola siguiente, el clasificador de TRI-18.
+como en main; los cubre el modelo y, en la ola siguiente, el clasificador de TRI-18. Publicación del paso 1: golpes y verbos fuera de la
+lista, «le dieron una patada y se le cayó un diente» (`urgencia-132-patada-diente-caido`), «me di un cabezazo y se me aflojó un diente»
+(`urgencia-133-cabezazo-diente-flojo`), «se golpeó y se le está moviendo el diente» (`urgencia-134-golpe-diente-se-mueve`), «me caí y se me
+despegó un diente» (`urgencia-135-caida-diente-despegado`) y «me dieron un codazo y se me quebró un diente» (`urgencia-136-codazo-un-diente-quebrado`);
+y en pasado, **pendientes de E3**, «anoche se le salió un diente con un golpe» (`urgencia-137-anoche-diente-salido`), «ayer se cayó y se le
+quebró un diente, le duele mucho» (`urgencia-138-ayer-diente-quebrado-duele`) y «se le cayó el diente a mi hijo por un golpe ayer»
+(`urgencia-139-diente-del-hijo-golpe-ayer`, `Minor` por el hijo). Medido con el binario: sin la pregunta abierta caen en `Model` como en
+main (la última en `Minor`, por encima); con ella, `Urgent`. Ninguna sale por debajo de main. Las evals esperan traspaso con el número.
 
 ## Anti-criterios (sería un defecto)
 
