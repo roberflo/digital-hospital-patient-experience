@@ -9,7 +9,7 @@ let generation = 0;
 export class SessionExpiredError extends Error {
   readonly status = 401;
   constructor() {
-    super('Tu sesión terminó. Inicia sesión para continuar.');
+    super('Su sesión terminó. Inicie sesión para continuar.');
   }
 }
 export const isSessionPaused = () => paused;

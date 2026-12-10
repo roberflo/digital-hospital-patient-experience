@@ -44,7 +44,7 @@ export function DashboardView({
     },
     {
       icon: UserRound,
-      label: 'Esperando a tu equipo',
+      label: 'Esperando a su equipo',
       value: stats?.needsReply,
       detail: 'Pacientes que esperan respuesta',
       view: 'inbox',
@@ -100,7 +100,7 @@ export function DashboardView({
       <Card>
         <CardHeader>
           <CardTitle>
-            <h2>Continúa la atención</h2>
+            <h2>Continúe la atención</h2>
           </CardTitle>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2">

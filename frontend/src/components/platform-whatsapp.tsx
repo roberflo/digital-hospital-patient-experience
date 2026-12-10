@@ -104,8 +104,8 @@ export function WhatsAppSection() {
         {install.state === 'pending' && (
           <>
             <p className="max-w-prose text-sm text-muted-foreground">
-              Genera el enlace y envíalo a quien administra el número en Meta, en el hospital: es
-              esa persona quien lo abre. Cuando termine, pulsa Verificar conexión. Conectar un
+              Genere el enlace y envíelo a quien administra el número en Meta, en el hospital: es
+              esa persona quien lo abre. Cuando termine, pulse Verificar conexión. Conectar un
               número no activa respuestas automáticas.
             </p>
             <WhatsAppLinkFlow flow={flow} />
@@ -119,7 +119,7 @@ export function WhatsAppSection() {
                     await navigator.clipboard.writeText(flow.link!.url);
                     toast.success('Enlace copiado');
                   } catch {
-                    toast.error('No se pudo copiar. Copia el enlace desde el botón de Kapso.');
+                    toast.error('No se pudo copiar. Copie el enlace desde el botón de Kapso.');
                   }
                 }}
               >
@@ -133,7 +133,7 @@ export function WhatsAppSection() {
             <ShieldCheck aria-hidden="true" />
             <AlertDescription>
               El agente de esta recepción está activo; habilitar el número lo pondría a contestar.
-              Lo habilita el Administrador del hospital. Desde aquí puedes pausarlo.
+              Lo habilita el Administrador del hospital. Desde aquí puede pausarlo.
             </AlertDescription>
           </Alert>
         )}

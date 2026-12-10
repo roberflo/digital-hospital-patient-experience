@@ -20,7 +20,7 @@ export default async function Page({ params }: { params: Promise<{ numero: strin
           <CardTitle>
             <h1>Llamar al {phone}</h1>
           </CardTitle>
-          <CardDescription>Si la llamada no empieza sola, toca el botón.</CardDescription>
+          <CardDescription>Si la llamada no empieza sola, toque el botón.</CardDescription>
         </CardHeader>
         <CardContent>
           <Button className="w-full" asChild>

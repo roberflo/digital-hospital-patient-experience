@@ -73,7 +73,7 @@ test('contact creation and pipeline work through authenticated BFF', async ({ pa
   const phone = page.getByLabel('Teléfono', { exact: true });
   await phone.fill('7000');
   await phone.blur(); // said on leaving the number, not while typing
-  await expect(phone).toHaveAccessibleDescription('Escribe 8 dígitos para El Salvador.');
+  await expect(phone).toHaveAccessibleDescription('Escriba 8 dígitos para El Salvador.');
   await phone.fill(local);
   const created = page.waitForRequest(
     (r) => r.method() === 'POST' && new URL(r.url()).pathname.endsWith('/contacts'),
@@ -100,7 +100,7 @@ test('settings and connection state are honest; mobile layout fits', async ({ pa
   await login(page);
   await nav(page, 'Configuración');
   await expect(
-    page.getByRole('heading', { name: 'Tu hospital y su guía de atención' }),
+    page.getByRole('heading', { name: 'Su hospital y su guía de atención' }),
   ).toBeVisible();
   const settings = await (await page.request.get('/api/crm/settings')).json();
   const sendLabel = settings.sendEnabled
@@ -422,7 +422,7 @@ test('MR-17 pickers and cards find the patient on the server, past the 100 on pa
   await expect.poll(() => appointments.length).toBe(2);
   expect(appointments[1]).toMatchObject({ action: 'cancel', contactId: old.id });
   expect(reads.some((u) => u.searchParams.get('patientId') === PATIENT)).toBe(true);
-  await expect(page.getByText(/Vincula este paciente/)).toHaveCount(0);
+  await expect(page.getByText(/Vincule este paciente/)).toHaveCount(0);
 });
 
 test('MR-18 the attention mode travels as status=; an empty filtered list offers to clear filters', async ({
@@ -630,7 +630,7 @@ test('MR-21 saving the guide keeps the agentEnabled the server sent', async ({ p
 
 // The hospital is in Madrid: neither the browser's zone (Tokyo) nor the code's fallback (San Salvador).
 // At 5cce865 the agent timeline printed the date in the browser zone and the time in San Salvador,
-// so these two rows read «18 oct · 10:30 a. m.» and «17 oct · 05:30 p. m.»: both assertions fail there.
+// so these two rows read the wrong day or hour: both assertions fail there. (D2-7: since 2026-12-09 the hour is 24 h, no a. m./p. m.)
 test.describe('MR-23 a browser in Tokyo, a hospital in Madrid', () => {
   test.use({ timezoneId: 'Asia/Tokyo' });
   test('agent timeline dates and times use the hospital zone with es-SV', async ({ page }) => {
@@ -668,9 +668,9 @@ test.describe('MR-23 a browser in Tokyo, a hospital in Madrid', () => {
     await page.goto('/?view=agent');
     const row = (body: string) =>
       page.locator('div.border-l').filter({ hasText: body }).locator('small');
-    await expect(row('Acción sintética de la tarde')).toHaveText(/^17 oct\.? · 06:30\s?p\.\s?m\.$/);
+    await expect(row('Acción sintética de la tarde')).toHaveText(/^17 oct\.? · 18:30$/);
     await expect(row('Acción sintética de la madrugada')).toHaveText(
-      /^17 oct\.? · 01:30\s?a\.\s?m\.$/,
+      /^17 oct\.? · 01:30$/,
     );
   });
 });
@@ -770,7 +770,7 @@ test('MR-28 a failed settings read offers «Reintentar»', async ({ page }) => {
   fail = false;
   await page.getByRole('button', { name: 'Reintentar', exact: true }).click();
   await expect(
-    page.getByRole('heading', { name: 'Tu hospital y su guía de atención' }),
+    page.getByRole('heading', { name: 'Su hospital y su guía de atención' }),
   ).toBeVisible();
 });
 

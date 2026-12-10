@@ -33,7 +33,7 @@ test('expired session preserves draft and selection, renews in another tab and n
     await route.fulfill({ status: 401, json: { title: 'Sesión expirada' } });
   });
   await page.getByRole('button', { name: 'Enviar', exact: true }).click();
-  const dialog = page.getByRole('dialog').filter({ hasText: 'Tu sesión terminó' });
+  const dialog = page.getByRole('dialog').filter({ hasText: 'Su sesión terminó' });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Cerrar', exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
@@ -45,9 +45,9 @@ test('expired session preserves draft and selection, renews in another tab and n
   const newTab = context.waitForEvent('page');
   await dialog.getByRole('link', { name: 'Iniciar sesión y continuar' }).click();
   const auth = await newTab;
-  await expect(auth.getByRole('heading', { name: 'Recupera tu sesión' })).toBeVisible();
+  await expect(auth.getByRole('heading', { name: 'Recupere su sesión' })).toBeVisible();
   await enter(auth);
-  await expect(auth.getByRole('heading', { name: 'Ya puedes continuar' })).toBeVisible();
+  await expect(auth.getByRole('heading', { name: 'Ya puede continuar' })).toBeVisible();
   await expect(dialog).not.toBeVisible();
   await expect(page.getByLabel('Mensaje al paciente')).toHaveValue(
     'Borrador sintético que se conserva',
@@ -81,7 +81,7 @@ test('temporary server failure is not presented as expired login', async ({ page
   await expect(
     page.getByText('Conexión temporalmente interrumpida', { exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole('dialog').filter({ hasText: 'Tu sesión terminó' })).toHaveCount(0);
+  await expect(page.getByRole('dialog').filter({ hasText: 'Su sesión terminó' })).toHaveCount(0);
   await expect(page.getByLabel('Mensaje al paciente')).toHaveValue(
     'Borrador sintético que se conserva',
   );
@@ -97,13 +97,13 @@ test('recovery with another account clears old workspace instead of reusing its 
     await route.fulfill({ status: 401, json: { title: 'Sesión expirada' } });
   });
   await page.getByRole('button', { name: 'Enviar', exact: true }).click();
-  const dialog = page.getByRole('dialog').filter({ hasText: 'Tu sesión terminó' });
+  const dialog = page.getByRole('dialog').filter({ hasText: 'Su sesión terminó' });
   await expect(dialog).toBeVisible();
   const newTab = context.waitForEvent('page');
   await dialog.getByRole('link', { name: 'Iniciar sesión y continuar' }).click();
   const auth = await newTab;
   await enter(auth, 'doctor');
-  await expect(auth.getByRole('heading', { name: 'Ya puedes continuar' })).toBeVisible();
+  await expect(auth.getByRole('heading', { name: 'Ya puede continuar' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Inicio', exact: true })).toBeVisible();
   await openMenu(page);
   await expect(page.locator('.profile')).toContainText(users.doctor.name);

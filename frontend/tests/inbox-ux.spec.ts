@@ -634,13 +634,13 @@ test('R37-7 an inbox address with status=human opens on people, and a manual cha
   await page.getByRole('button', { name: 'Todas', exact: true }).click();
   await expect.poll(() => new URL(page.url()).searchParams.has('status')).toBe(false);
 });
-test('RB-2 «Esperando a tu equipo» opens «Necesitan respuesta», and turning it off drops needsReply=', async ({
+test('RB-2 «Esperando a su equipo» opens «Necesitan respuesta», and turning it off drops needsReply=', async ({
   page,
 }) => {
   const seen = await serveInbox(page, () => [chat('Ana Sintética')]);
   await login(page);
   await page.goto('/');
-  await page.getByRole('link', { name: /Esperando a tu equipo/ }).click();
+  await page.getByRole('link', { name: /Esperando a su equipo/ }).click();
   const toggle = page.getByRole('button', { name: 'Necesitan respuesta', exact: true });
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => new URL(seen.at(-1)!.url()).searchParams.get('needsReply')).toBe('true');
@@ -793,4 +793,44 @@ test('RCT-14 a template goes out in two clicks, with the literal preview and the
       page.getByText('La ventana de WhatsApp está cerrada', { exact: true }),
     ).toBeVisible();
   }
+});
+
+// D2-13 (decidida por el consejo … por delegación del dueño 2026-12-08): «Resolver N» en lote, sin diálogo, con «Deshacer»
+// y sin resolver lo que tiene un mensaje entrante sin leer. Diez conversaciones, tres acciones: seleccionar las visibles,
+// «Resolver 10» y (si se arrepiente) «Deshacer». El API se simula como en el resto del archivo; la sesión es la real.
+test('D2-13 resolve the visible conversations in three actions, leave the unread one open, and undo', async ({ page }) => {
+  const rows = Array.from({ length: 10 }, (_, n) =>
+    chat(`Paciente Sintético ${n + 1}`, { revision: 1 }, n === 9 ? {} : {}),
+  );
+  rows[9]!.unreadCount = 2;
+  const patched: { id: string; state: string }[] = [];
+  await serveInbox(page, () => rows);
+  await page.route('**/api/crm/conversations/*/workflow', async (route) => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-2)!;
+    const body = route.request().postDataJSON() as { state: string; expectedRevision: number };
+    patched.push({ id, state: body.state });
+    return route.fulfill({ json: { revision: body.expectedRevision + 1 } });
+  });
+  await openInbox(page);
+
+  await page.getByLabel('Seleccionar conversaciones visibles').click(); // 1
+  await page.getByRole('button', { name: 'Resolver 10' }).click(); // 2
+  const notice = page.getByText('9 conversaciones resueltas · 1 quedó abierta porque tiene mensajes sin leer');
+  await expect(notice, 'the notice says how many were resolved and how many stayed').toBeVisible();
+  expect(patched.filter((p) => p.state === 'resolved')).toHaveLength(9);
+  expect(patched.some((p) => p.id === rows[9]!.conversation.id), 'the unread one is never resolved').toBe(false);
+  await expect(page.getByRole('alertdialog'), 'no dialog').toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Deshacer' }).click(); // 3
+  await expect.poll(() => patched.filter((p) => p.state === 'open').length).toBe(9);
+});
+
+test('D2-13 the factory views «Mías abiertas» and «Sin asignar» are in the saved-views menu and filter by assignment', async ({ page }) => {
+  const seen = await serveInbox(page, () => [chat('Ana Sintética')]);
+  await page.route('**/api/crm/inbox-views', (route) => route.fulfill({ json: [] }));
+  await openInbox(page);
+  await page.getByLabel('Vistas guardadas').selectOption({ label: 'Mías abiertas' });
+  await expect.poll(() => seen.at(-1)?.url() ?? '').toContain('assignment=mine');
+  await page.getByLabel('Vistas guardadas').selectOption({ label: 'Sin asignar' });
+  await expect.poll(() => seen.at(-1)?.url() ?? '').toContain('assignment=unassigned');
 });

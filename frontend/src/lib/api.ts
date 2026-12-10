@@ -24,7 +24,7 @@ export async function api<T = unknown>(
       message = p.title ?? message;
       code = typeof p.code === 'string' ? p.code : undefined;
     } catch {}
-    if (res.status === 401) message = 'Tu sesión expiró. Vuelve a iniciar sesión.';
+    if (res.status === 401) message = 'Su sesión expiró. Vuelva a iniciar sesión.';
     throw Object.assign(new Error(message), { status: res.status, code });
   }
   if (res.status === 204) return undefined as T;

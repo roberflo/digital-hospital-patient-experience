@@ -39,8 +39,8 @@ export function GoogleCalendarConnection({
   return (
     <div className="flex flex-col items-start gap-4">
       <p className="text-sm text-muted-foreground">
-        Puedes copiar las citas a Google Calendar. La agenda del Hospital seguirá siendo la que
-        utiliza tu equipo.
+        Puede copiar las citas a Google Calendar. La agenda del Hospital seguirá siendo la que
+        utiliza su equipo.
       </p>
       <Button
         variant="outline"
@@ -61,13 +61,13 @@ export function GoogleCalendarConnection({
             <Alert variant="destructive">
               <AlertCircle />
               <AlertDescription>
-                No pudimos consultar tus calendarios. Vuelve a conectar Google para revisar el
+                No pudimos consultar sus calendarios. Vuelva a conectar Google para revisar el
                 acceso.
               </AlertDescription>
             </Alert>
           ) : !calendars ? (
             <p className="text-sm text-muted-foreground" role="status">
-              Buscando tus calendarios…
+              Buscando sus calendarios…
             </p>
           ) : (
             <Field>
@@ -88,7 +88,7 @@ export function GoogleCalendarConnection({
                 }}
               >
                 <NativeSelectOption value="" disabled>
-                  {selected ? 'Revisa y selecciona el calendario' : 'Elige un calendario'}
+                  {selected ? 'Revise y seleccione el calendario' : 'Elija un calendario'}
                 </NativeSelectOption>
                 {calendars.map((c) => (
                   <NativeSelectOption key={c.id} value={c.id}>
@@ -99,7 +99,7 @@ export function GoogleCalendarConnection({
               </NativeSelect>
               {!calendars.length && (
                 <FieldDescription>
-                  No hay calendarios con permiso para guardar citas. Revisa los permisos de tu
+                  No hay calendarios con permiso para guardar citas. Revise los permisos de su
                   cuenta de Google.
                 </FieldDescription>
               )}

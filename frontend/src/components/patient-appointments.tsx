@@ -4,6 +4,7 @@ import useSWR from 'swr';
 import { AlertCircle, CalendarPlus, RefreshCw } from 'lucide-react';
 import { fetcher, type Contact, type Me } from '@/lib/api';
 import { dayInZone, inZone, noShowLine, zoneName } from '@/lib/format';
+import { appointmentStateLabels } from '@/lib/glossary';
 import { Alert, AlertDescription } from './ui/alert';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
@@ -56,7 +57,7 @@ export function PatientAppointments({ contact, me }: { contact: Contact; me: Me 
       </div>
       {!contact.patientId ? (
         <p className="text-xs text-muted-foreground">
-          Vincula el expediente para consultar las citas del paciente.
+          Vincule el expediente para consultar las citas del paciente.
         </p>
       ) : (
         <>
@@ -115,18 +116,7 @@ export function PatientAppointments({ contact, me }: { contact: Contact; me: Me 
                   </ItemContent>
                   <ItemActions>
                     <Badge variant="secondary">
-                      {(
-                        {
-                          booked: 'Programada',
-                          'cancelled-by-patient': 'Cancelada por paciente',
-                          'cancelled-by-clinic': 'Cancelada por hospital',
-                          arrived: 'Presente',
-                          fulfilled: 'Atendida',
-                          'no-show': 'No asistió',
-                          'not-recorded': 'Sin registrar',
-                          'entered-in-error': 'Registrada por error',
-                        } as Record<string, string>
-                      )[a.status] ?? a.status}
+                      {appointmentStateLabels[a.status] ?? a.status}
                     </Badge>
                   </ItemActions>
                 </Item>

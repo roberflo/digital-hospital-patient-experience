@@ -258,7 +258,7 @@ export function CustomerCrm({ chat, onChange }: { chat: Chat; onChange: () => vo
         </div>
         {data?.opportunities.length === 0 && (
           <p className="text-xs text-muted-foreground">
-            Crea un seguimiento para continuar la atención.
+            Cree un seguimiento para continuar la atención.
           </p>
         )}
         {data?.opportunities.map((o) => (
@@ -498,7 +498,7 @@ export function SavedReplies({ me, onInsert }: { me: Me; onInsert: (text: string
           <DialogHeader>
             <DialogTitle>Respuestas guardadas</DialogTitle>
             <DialogDescription>
-              Textos compartidos por tu equipo. Insertar un texto no lo envía al paciente.
+              Textos compartidos por su equipo. Insertar un texto no lo envía al paciente.
             </DialogDescription>
           </DialogHeader>
           {!!data?.length && (
@@ -511,7 +511,7 @@ export function SavedReplies({ me, onInsert }: { me: Me; onInsert: (text: string
                   <ItemActions>
                     <ConfirmAction
                       title={`¿Eliminar «${r.title}»?`}
-                      description="La respuesta deja de estar disponible para todo tu equipo."
+                      description="La respuesta deja de estar disponible para todo su equipo."
                       action="Eliminar respuesta"
                       destructive
                       onConfirm={async () => {
@@ -647,8 +647,8 @@ export function ChannelConnection({ id }: { id: string }) {
           </p>
           {!data.ready && (
             <p className="text-muted-foreground">
-              Si acabas de conectar el número, espera un momento y vuelve a revisar. Si continúa
-              pendiente, pide ayuda al administrador.
+              Si acaba de conectar el número, espere un momento y vuelva a revisar. Si continúa
+              pendiente, pida ayuda al administrador.
             </p>
           )}
         </div>

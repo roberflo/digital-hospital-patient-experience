@@ -64,7 +64,7 @@ const decisions: Decision[] = [
       {
         value: 'person',
         title: 'Ofrecerle pasar con una persona',
-        detail: 'El agente no sigue con la cita: le pregunta si quiere hablar con tu equipo.',
+        detail: 'El agente no sigue con la cita: le pregunta si quiere hablar con su equipo.',
       },
     ],
   },
@@ -90,13 +90,13 @@ const decisions: Decision[] = [
     options: [
       {
         value: 'true',
-        title: 'Pasarlo a tu equipo y ofrecer el WhatsApp del doctor',
+        title: 'Pasarlo a su equipo y ofrecer el WhatsApp del doctor',
         detail: 'Solo de los doctores que tienen WhatsApp para pacientes en Equipo.',
       },
       {
         value: 'false',
-        title: 'Solo pasarlo a tu equipo',
-        detail: 'Tu equipo responde en la misma conversación.',
+        title: 'Solo pasarlo a su equipo',
+        detail: 'Su equipo responde en la misma conversación.',
       },
     ],
   },
@@ -128,7 +128,7 @@ const decisions: Decision[] = [
       {
         value: 'person',
         title: 'Pasarlo a recepción',
-        detail: 'Tu equipo lo registra y le agenda.',
+        detail: 'Su equipo lo registra y le agenda.',
       },
     ],
   },
@@ -139,7 +139,7 @@ const decisions: Decision[] = [
       {
         value: 'off',
         title: 'Dejar el precio a recepción',
-        detail: 'El agente confirma si ofreces el servicio y ofrece pasar la consulta a tu equipo.',
+        detail: 'El agente confirma si ofrece el servicio y ofrece pasar la consulta a su equipo.',
       },
       {
         value: 'on',
@@ -184,22 +184,22 @@ function AttentionForm({ data, onSaved }: { data: AttentionData; onSaved: () => 
       ? {}
       : {
           symptoms:
-            'Sin teléfono de urgencias el agente no pregunta por emergencias: ofrece la cita más cercana. Agrégalo arriba, en «Teléfono de urgencias».',
+            'Sin teléfono de urgencias el agente no pregunta por emergencias: ofrece la cita más cercana. Agréguelo arriba, en «Teléfono de urgencias».',
           noSlotSoon:
-            'Sin teléfono de urgencias el agente solo ofrece la cita más cercana. Agrégalo arriba, en «Teléfono de urgencias».',
+            'Sin teléfono de urgencias el agente solo ofrece la cita más cercana. Agréguelo arriba, en «Teléfono de urgencias».',
         }),
     ...(context.doctorsWithWhatsApp > 0
       ? {}
       : {
           doctorChat:
-            'Ningún doctor tiene WhatsApp para pacientes, así que hoy solo se pasa a tu equipo. Agrégalo en Equipo.',
+            'Ningún doctor tiene WhatsApp para pacientes, así que hoy solo se pasa a su equipo. Agréguelo en Equipo.',
         }),
   };
   async function save() {
     setSaving(true);
     try {
       await api('/settings/attention', 'PUT', draft);
-      toast.success('Así atenderá tu recepción');
+      toast.success('Así atenderá su recepción');
       onSaved();
     } catch (e) {
       toast.error((e as Error).message);
@@ -214,8 +214,8 @@ function AttentionForm({ data, onSaved }: { data: AttentionData; onSaved: () => 
           <h2>Cómo atiende mi recepción</h2>
         </CardTitle>
         <CardDescription>
-          Tú decides cómo responde el agente. La opción marcada como recomendada es la que
-          sugerimos; puedes cambiarla cuando quieras.
+          Usted decide cómo responde el agente. La opción marcada como recomendada es la que
+          sugerimos; puede cambiarla cuando quiera.
         </CardDescription>
       </CardHeader>
       <CardContent>

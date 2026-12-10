@@ -86,7 +86,7 @@ export function HospitalConnection({ platform = false }: { platform?: boolean })
               <p>
                 {platform
                   ? 'No pudimos leer la conexión de esta recepción.'
-                  : 'No pudimos cargar tu hospital.'}
+                  : 'No pudimos cargar su hospital.'}
               </p>
               <Button variant="outline" size="sm" onClick={() => mutate()}>
                 Reintentar
@@ -96,7 +96,7 @@ export function HospitalConnection({ platform = false }: { platform?: boolean })
         )}
         {!data && !error && (
           <p className="text-sm text-muted-foreground">
-            {platform ? 'Leyendo la conexión…' : 'Cargando tu hospital…'}
+            {platform ? 'Leyendo la conexión…' : 'Cargando su hospital…'}
           </p>
         )}
         {data && (
@@ -107,8 +107,8 @@ export function HospitalConnection({ platform = false }: { platform?: boolean })
                 {!platform && (
                   <p className="max-w-xl text-sm text-muted-foreground">
                     {data.sharedIdentity
-                      ? `Has entrado como ${data.name}. Tu cuenta conserva los permisos del hospital.`
-                      : 'Estás en un espacio de prueba. Para trabajar con tu equipo, usa tu cuenta del hospital.'}
+                      ? `Ha entrado como ${data.name}. Su cuenta conserva los permisos del hospital.`
+                      : 'Está en un espacio de prueba. Para trabajar con su equipo, use su cuenta del hospital.'}
                   </p>
                 )}
               </div>
@@ -119,7 +119,7 @@ export function HospitalConnection({ platform = false }: { platform?: boolean })
                   : isValidating
                     ? platform
                       ? 'Comprobando la conexión…'
-                      : 'Conectando con tu hospital…'
+                      : 'Conectando con su hospital…'
                     : data.configured
                       ? 'Conexión interrumpida'
                       : 'Pendiente de conexión'}
@@ -133,7 +133,7 @@ export function HospitalConnection({ platform = false }: { platform?: boolean })
                 </AlertTitle>
                 <AlertDescription className="gap-3">
                   <p>
-                    Inicia sesión con el usuario que ya utilizas en Hospital. Reconoceremos tu
+                    Inicie sesión con el usuario que ya utiliza en Hospital. Reconoceremos su
                     hospital automáticamente.
                   </p>
                   <Button onClick={() => signIn('keycloak', { callbackUrl: '/?view=hospital' })}>
@@ -155,8 +155,8 @@ export function HospitalConnection({ platform = false }: { platform?: boolean })
               <Alert role="note">
                 <AlertCircle />
                 <AlertDescription>
-                  Tu cuenta ya está vinculada. Falta habilitar el acceso de Recepción a este
-                  hospital; pide al administrador de la plataforma que lo complete. No necesitas
+                  Su cuenta ya está vinculada. Falta habilitar el acceso de Recepción a este
+                  hospital; pida al administrador de la plataforma que lo complete. No necesita
                   introducir contraseñas de conexión ni otros datos técnicos.
                 </AlertDescription>
               </Alert>
@@ -167,7 +167,7 @@ export function HospitalConnection({ platform = false }: { platform?: boolean })
                 <AlertDescription className="gap-3">
                   <p>
                     No pudimos comunicarnos con Hospital.
-                    {!platform && ' Tu cuenta y tus datos siguen vinculados.'}
+                    {!platform && ' Su cuenta y sus datos siguen vinculados.'}
                   </p>
                   <Button
                     variant="outline"
@@ -209,7 +209,7 @@ export function HospitalConnection({ platform = false }: { platform?: boolean })
                       <ItemContent>
                         <ItemTitle>Vincular pacientes</ItemTitle>
                         <ItemDescription>
-                          Busca el expediente desde un contacto para consultar sus citas.
+                          Busque el expediente desde un contacto para consultar sus citas.
                         </ItemDescription>
                       </ItemContent>
                       <ItemActions>
@@ -220,9 +220,9 @@ export function HospitalConnection({ platform = false }: { platform?: boolean })
                   <Item variant="outline" asChild>
                     <a href="/?view=team">
                       <ItemContent>
-                        <ItemTitle>Trabajar con tu equipo</ItemTitle>
+                        <ItemTitle>Trabajar con su equipo</ItemTitle>
                         <ItemDescription>
-                          Tus compañeros entran con su cuenta del Hospital y aparecen aquí.
+                          Sus compañeros entran con su cuenta del Hospital y aparecen aquí.
                         </ItemDescription>
                       </ItemContent>
                       <ItemActions>
@@ -316,8 +316,8 @@ export function NoPatientFound({ hospital }: { hospital: string | null }) {
   return (
     <>
       <p className="text-sm">
-        No se encontraron pacientes. Revisa los datos o regístralo en Hospital con el nombre y el
-        WhatsApp de este contacto; luego vuelve a buscarlo aquí.
+        No se encontraron pacientes. Revise los datos o regístrelo en Hospital con el nombre y el
+        WhatsApp de este contacto; luego vuelva a buscarlo aquí.
       </p>
       {hospital && (
         <Button asChild variant="outline" className="self-start">
@@ -395,7 +395,7 @@ export function PatientLink({
           <p className="text-sm">
             Primero{' '}
             <a className="underline underline-offset-4" href="/?view=hospital">
-              conecta el hospital de tu cuenta
+              conecte el hospital de su cuenta
             </a>
             .
           </p>
@@ -414,7 +414,7 @@ export function PatientLink({
                   );
                   setResults(page.results);
                 } catch {
-                  setError('No se pudo buscar en Hospital. Revisa la conexión e intenta de nuevo.');
+                  setError('No se pudo buscar en Hospital. Revise la conexión e intente de nuevo.');
                 } finally {
                   setBusy(false);
                 }
@@ -481,7 +481,7 @@ export function PatientLink({
                 ) : (
                   <>
                     <p className="text-sm text-muted-foreground">
-                      Selecciona el expediente correcto. La coincidencia de nombre no vincula
+                      Seleccione el expediente correcto. La coincidencia de nombre no vincula
                       automáticamente al paciente.
                     </p>
                     <RadioGroup
@@ -508,7 +508,7 @@ export function PatientLink({
                     </RadioGroup>
                     {results.length >= 30 && (
                       <p className="text-sm text-muted-foreground">
-                        Mostrando hasta 30 resultados. Afina la búsqueda si no ves al paciente.
+                        Mostrando hasta 30 resultados. Afine la búsqueda si no ve al paciente.
                       </p>
                     )}
                   </>
@@ -560,7 +560,7 @@ export function PatientLink({
                   } catch (e) {
                     setError(
                       (e as Error).message.includes('patient_phone_mismatch')
-                        ? 'El teléfono del expediente no coincide con el contacto. Corrige los datos en Hospital antes de vincular.'
+                        ? 'El teléfono del expediente no coincide con el contacto. Corrija los datos en Hospital antes de vincular.'
                         : (e as Error).message,
                     );
                   } finally {

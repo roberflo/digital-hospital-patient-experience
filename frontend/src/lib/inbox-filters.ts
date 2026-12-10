@@ -47,3 +47,11 @@ export const modeFromUrl = (search: string) => {
 /** RB-2: «Necesitan respuesta», read from the inbox address (`/?view=inbox&needsReply=true`). */
 export const needsReplyFromUrl = (search: string) =>
   new URLSearchParams(search).get('needsReply') === 'true';
+/**
+ * D2-13 — two factory views, ready-made and NOT persisted (`SavedInboxViews` stays the person's own, not rebuilt): the
+ * conversations that are mine and open, and the ones nobody has taken. They are filters, never rows in the table.
+ */
+export const FACTORY_VIEWS: readonly { id: string; name: string; filters: InboxFilters }[] = [
+  { id: 'factory:mine-open', name: 'Mías abiertas', filters: { ...defaultInboxFilters, state: 'open', assignment: 'mine' } },
+  { id: 'factory:unassigned', name: 'Sin asignar', filters: { ...defaultInboxFilters, state: 'open', assignment: 'unassigned' } },
+];

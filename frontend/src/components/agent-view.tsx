@@ -50,7 +50,7 @@ export function AgentView({ me }: { me: Me }) {
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2">
           <Badge variant="outline">
-            <ShieldCheck /> Contexto de tu hospital
+            <ShieldCheck /> Contexto de su hospital
           </Badge>
           <Badge variant="outline">
             <Users /> Transferencia a humanos
@@ -73,7 +73,7 @@ export function AgentView({ me }: { me: Me }) {
             <div className="flex flex-col gap-1">
               <h3 className="font-medium">¿En qué trabajamos hoy?</h3>
               <p className="text-sm text-muted-foreground">
-                Consulta las métricas o selecciona un contacto para guardar una nota o crear un
+                Consulte las métricas o seleccione un contacto para guardar una nota o crear un
                 seguimiento.
               </p>
             </div>
@@ -141,9 +141,9 @@ export function AgentView({ me }: { me: Me }) {
               }}
             >
               <Textarea
-                aria-label="Pregunta al asistente"
+                aria-label="Pregunte al asistente"
                 rows={3}
-                placeholder="Pregunta sobre la atención de tu hospital…"
+                placeholder="Pregunte sobre la atención de su hospital…"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 maxLength={2000}
@@ -182,7 +182,7 @@ export function AgentView({ me }: { me: Me }) {
         <Alert>
           <Settings />
           <AlertDescription>
-            Personaliza las instrucciones y habilita el agente desde Configuración.
+            Personalice las instrucciones y habilite el agente desde Configuración.
           </AlertDescription>
         </Alert>
       )}

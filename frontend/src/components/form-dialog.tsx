@@ -61,7 +61,7 @@ export function FormDialog({
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
-            {description ?? 'Completa los datos para continuar.'}
+            {description ?? 'Complete los datos para continuar.'}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -107,7 +107,7 @@ export function FormDialog({
                     defaultValue={f.value}
                     required={f.required}
                   >
-                    <NativeSelectOption value="">Selecciona una opción</NativeSelectOption>
+                    <NativeSelectOption value="">Seleccione una opción</NativeSelectOption>
                     {f.options.map((o) => (
                       <NativeSelectOption key={o.value} value={o.value}>
                         {o.label}
@@ -228,7 +228,7 @@ export function ContactPicker({
   patientId,
   contactId,
   linkedOnly = false,
-  empty = 'Selecciona un contacto',
+  empty = 'Seleccione un contacto',
   required = false,
   onChange,
 }: {
@@ -272,7 +272,7 @@ export function ContactPicker({
           <InputGroupInput
             type="search"
             aria-label={'Buscar ' + label.toLocaleLowerCase('es')}
-            placeholder="Busca por nombre o teléfono…"
+            placeholder="Busque por nombre o teléfono…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             maxLength={100}
@@ -303,7 +303,7 @@ export function ContactPicker({
       <ErrorBox error={error} />
       {data?.length === 100 && (
         <FieldDescription>
-          Hay más resultados: escribe más del nombre o del teléfono.
+          Hay más resultados: escriba más del nombre o del teléfono.
         </FieldDescription>
       )}
       {data && !found.length && (

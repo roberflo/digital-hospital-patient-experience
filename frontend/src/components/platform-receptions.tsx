@@ -129,7 +129,7 @@ export function ReceptionPicker() {
               {matches.length === tenants.length
                 ? `${tenants.length} recepciones`
                 : `${matches.length} de ${tenants.length} recepciones`}
-              {matches.length > SHOWN && ` · se muestran ${SHOWN}; escribe el nombre para afinar`}
+              {matches.length > SHOWN && ` · se muestran ${SHOWN}; escriba el nombre para afinar`}
             </p>
             {failure && (
               <Alert variant="destructive">
@@ -203,7 +203,7 @@ export function ReceptionPicker() {
 type OpenNote = 'pending' | 'already' | 'unknown' | (string & {});
 const openNotes: Record<string, string> = {
   pending:
-    'La cuenta de servicio de este hospital se está creando; vuelve a intentarlo en un minuto.',
+    'La cuenta de servicio de este hospital se está creando; vuelva a intentarlo en un minuto.',
   already: 'Esta recepción ya está abierta.',
   unknown: 'Hospital no reconocido.',
 };
@@ -339,7 +339,7 @@ export function ReceptionOpener() {
               {matches.length === pending.length
                 ? `${pending.length} sin recepción`
                 : `${matches.length} de ${pending.length} sin recepción`}
-              {matches.length > SHOWN && ` · se muestran ${SHOWN}; escribe el nombre para afinar`}
+              {matches.length > SHOWN && ` · se muestran ${SHOWN}; escriba el nombre para afinar`}
             </p>
             <ItemGroup className="max-h-144 overflow-y-auto">
               {matches.slice(0, SHOWN).map((h, index) => {

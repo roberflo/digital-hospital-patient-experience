@@ -95,7 +95,7 @@ test('E10_a_confirmation_counts_only_for_the_same_appointment_at_the_same_instan
     ),
     false,
   );
-  // Cancelled after confirming: never «Confirmó» next to «Cancelada por paciente».
+  // Cancelled after confirming: never «Confirmó» next to «Cancelada por el paciente».
   assert.equal(confirmedByWhatsApp(row({ status: 'cancelled-by-patient' }), confirmed), false);
   // A reminder that was not confirmed, or another appointment, does not count.
   assert.equal(
@@ -143,5 +143,5 @@ test('E11_login_does_not_promise_hospitals_session_and_says_why_the_password', (
   const html = renderToStaticMarkup(h(Login, {}));
   assert.doesNotMatch(html, /podrás continuar con ella/);
   assert.match(html, /mismo usuario y contraseña de Hospital/);
-  assert.match(html, /te pide la contraseña aunque Hospital esté abierto/);
+  assert.match(html, /le pide la contraseña aunque Hospital esté abierto/);
 });

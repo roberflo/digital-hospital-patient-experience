@@ -88,7 +88,7 @@ export function dayLabel(value: string, tz: string) {
 export const notSent = (status: string) =>
   status === 'failed'
     ? 'El mensaje no se envió. Inténtalo de nuevo.'
-    : 'No sabemos si el mensaje llegó. Revisa el chat antes de reenviar.';
+    : 'No sabemos si el mensaje llegó. Revise el chat antes de reenviar.';
 export function PersonAvatar({ name, large = false }: { name: string; large?: boolean }) {
   return (
     <Avatar className={cn(large && 'size-16')}>
@@ -149,7 +149,7 @@ export function ErrorBox({ error }: { error?: Error }) {
 export function Loading() {
   return (
     <div className="flex items-center justify-center gap-2 p-10 text-sm text-muted-foreground">
-      <Spinner /> Cargando tu espacio…
+      <Spinner /> Cargando su espacio…
     </div>
   );
 }

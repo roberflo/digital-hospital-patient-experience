@@ -30,16 +30,16 @@ import { type Me } from '@/lib/api';
 import { nav, PersonAvatar } from './workspace-shared';
 import { roles } from './team-workspace';
 export const descriptions: Record<string, string> = {
-  dashboard: 'El resumen de la atención de tu hospital.',
-  team: 'Organiza responsables y reparte la atención de tu hospital.',
-  contacts: 'Conoce a tus pacientes. Acompaña cada paso.',
-  companies: 'Relaciones y convenios que conectan tu hospital.',
+  dashboard: 'El resumen de la atención de su hospital.',
+  team: 'Organice responsables y reparta la atención de su hospital.',
+  contacts: 'Conozca a sus pacientes. Acompañe cada paso.',
+  companies: 'Relaciones y convenios que conectan su hospital.',
   opportunities: 'Del primer contacto al seguimiento de la atención.',
-  calendar: 'Una agenda compartida para todo tu hospital.',
-  hospital: 'Tu cuenta, tus pacientes y tu equipo, conectados al mismo hospital.',
+  calendar: 'Una agenda compartida para todo su hospital.',
+  hospital: 'Su cuenta, sus pacientes y su equipo, conectados al mismo hospital.',
   activity: 'Quién atendió a cada paciente, qué hizo y cómo continuó la atención.',
-  agent: 'Un compañero para tu equipo. Disponible para tus pacientes.',
-  settings: 'Personaliza cómo trabaja y se conecta tu hospital.',
+  agent: 'Un compañero para su equipo. Disponible para sus pacientes.',
+  settings: 'Personalice cómo trabaja y se conecta su hospital.',
 };
 export function AppSidebar({
   me,
@@ -121,9 +121,9 @@ export function AppSidebar({
                   </SidebarMenuButton>
                   {id === 'inbox' && !!waiting && (
                     // MR-61: the figure says what it counts.
-                    <SidebarMenuBadge title={`${waiting} esperando a tu equipo`}>
+                    <SidebarMenuBadge title={`${waiting} esperando a su equipo`}>
                       {waiting}
-                      <span className="sr-only"> esperando a tu equipo</span>
+                      <span className="sr-only"> esperando a su equipo</span>
                     </SidebarMenuBadge>
                   )}
                   {id === 'agent' && <SidebarMenuBadge>IA</SidebarMenuBadge>}
@@ -164,7 +164,7 @@ export function AppSidebar({
                 </span>
                 <span className="truncate text-xs">
                   {me?.tenant.agentEnabled
-                    ? 'Conectado con tu equipo'
+                    ? 'Conectado con su equipo'
                     : me?.role === 'admin'
                       ? 'Actívalo cuando esté configurado'
                       : 'Lo activa el administrador'}

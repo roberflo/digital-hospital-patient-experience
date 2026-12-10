@@ -49,7 +49,7 @@ test('business selects Google calendars by name and never enters integration ide
   await page.reload();
   await expect(
     page.getByText(
-      'No pudimos consultar tus calendarios. Vuelve a conectar Google para revisar el acceso.',
+      'No pudimos consultar sus calendarios. Vuelva a conectar Google para revisar el acceso.',
     ),
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Volver a conectar Google' })).toBeEnabled();

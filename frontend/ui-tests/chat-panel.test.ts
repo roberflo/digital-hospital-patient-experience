@@ -412,7 +412,7 @@ test('RCT_14_each_appointment_option_says_its_service_and_state', () => {
       status: 'cancelled-by-clinic',
       service: 'Limpieza',
     }),
-    '12/12/2026 · 10:30 · Limpieza · Cancelada por la clínica',
+    '12/12/2026 · 10:30 · Limpieza · Cancelada por el hospital',
   );
   assert.equal(
     appointmentLabel({

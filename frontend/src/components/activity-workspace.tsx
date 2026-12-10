@@ -513,7 +513,7 @@ export function ActivityWorkspace({
                 </EmptyTitle>
                 <EmptyDescription>
                   {filtered
-                    ? 'Prueba otro paciente, tipo de atención o rango de fechas.'
+                    ? 'Pruebe otro paciente, tipo de atención o rango de fechas.'
                     : 'Aparecerán respuestas, transferencias, citas y notas del agente, recepción y doctores.'}
                 </EmptyDescription>
               </EmptyHeader>

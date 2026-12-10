@@ -186,7 +186,7 @@ test('restricted prescription content stays hidden and clinical denial has a ret
   await expect(page.getByText('Hidden medication', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Alergias', exact: true }).click();
   await expect(
-    page.getByRole('alert').filter({ hasText: 'No tienes acceso clínico.' }),
+    page.getByRole('alert').filter({ hasText: 'No tiene acceso clínico.' }),
   ).toBeVisible();
   await expect(page.getByText('Hospital ha restringido el contenido de esta receta.')).toHaveCount(
     0,

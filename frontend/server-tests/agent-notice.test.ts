@@ -29,11 +29,11 @@ test('the hospital agent off wins over a block and tells an admin from the rest'
   });
   assert.match(admin.text, /apagado para todo el hospital\. Actívalo en Configuración/);
   assert.equal(admin.badge, 'unattended');
-  assert.match(agentNotice({ ...base, agentEnabled: false }).text, /Pide al administrador/);
+  assert.match(agentNotice({ ...base, agentEnabled: false }).text, /Pida al administrador/);
 });
 test('a human conversation: the block stops «Activar agente», the agent off too', () => {
   const human = { ...base, status: 'human' };
-  assert.equal(agentNotice(human).text, 'Tu equipo está a cargo. El agente está en pausa.');
+  assert.equal(agentNotice(human).text, 'Su equipo está a cargo. El agente está en pausa.');
   assert.equal(agentNotice(human).badge, 'human');
   assert.equal(agentNotice(human).canActivate, true);
   const blocked = agentNotice({ ...human, agentBlock: block('window') });
