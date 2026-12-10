@@ -36,7 +36,7 @@ import {
   hospitalAgenda,
   hospitalOrigin,
   hospitalPatient,
-  hospitalRegister,
+  hospitalRegistrationHandoff,
 } from '@/lib/hospital-links';
 
 type Connection = {
@@ -311,8 +311,15 @@ export function Dependents({ contact }: { contact: Contact }) {
     </section>
   );
 }
-/** E-9 (FM-10): nobody in Hospital for this WhatsApp contact — register them there (K-1), then link here. */
-export function NoPatientFound({ hospital }: { hospital: string | null }) {
+/** E-9 (FM-10): nobody in Hospital for this WhatsApp contact — register them there (K-1), then link here. Defecto 20: a
+ *  form POST in a new tab (like D2-6), so the name and the WhatsApp prefill the registration without reaching a URL. */
+export function NoPatientFound({
+  hospital,
+  contact,
+}: {
+  hospital: string | null;
+  contact: Pick<Contact, 'name' | 'phone'>;
+}) {
   return (
     <>
       <p className="text-sm">
@@ -320,11 +327,18 @@ export function NoPatientFound({ hospital }: { hospital: string | null }) {
         WhatsApp de este contacto; luego vuelva a buscarlo aquí.
       </p>
       {hospital && (
-        <Button asChild variant="outline" className="self-start">
-          <a href={hospitalRegister(hospital)} target="_blank" rel="noreferrer">
+        <form
+          method="post"
+          action={hospitalRegistrationHandoff(hospital)}
+          target="_blank"
+          className="self-start"
+        >
+          <input type="hidden" name="name" value={contact.name} />
+          <input type="hidden" name="phone" value={whatsAppPhone(contact.phone)} />
+          <Button type="submit" variant="outline">
             Registrar en Hospital <ArrowUpRight />
-          </a>
-        </Button>
+          </Button>
+        </form>
       )}
     </>
   );
@@ -477,7 +491,7 @@ export function PatientLink({
                 aria-label="Pacientes encontrados"
               >
                 {results.length === 0 ? (
-                  <NoPatientFound hospital={hospital} />
+                  <NoPatientFound hospital={hospital} contact={contact} />
                 ) : (
                   <>
                     <p className="text-sm text-muted-foreground">

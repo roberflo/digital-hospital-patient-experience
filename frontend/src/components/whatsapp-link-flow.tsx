@@ -26,7 +26,7 @@ export async function whatsappApi<T>(path: string, method = 'GET'): Promise<T> {
   });
   const value = await response.json();
   if (!response.ok)
-    throw new Error(value.title || 'No se pudo completar la conexión. Inténtalo de nuevo.');
+    throw new Error(value.title || 'No se pudo completar la conexión. Inténtelo de nuevo.');
   return value;
 }
 

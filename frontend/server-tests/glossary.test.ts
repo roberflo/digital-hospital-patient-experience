@@ -42,8 +42,19 @@ const BANNED: ReadonlyArray<readonly [RegExp, string]> = [
   [/\bAtendida\b/, '«Atendida» como estado: es «Consulta abierta»'],
   [/['"`>]\s*(Cancelada por paciente)/, '«Cancelada por paciente»: es «por el paciente»'],
   // Trato de usted hacia el personal (D2-7). Los mensajes al paciente viven en el backend, no en `src/`.
-  [/\b(tu|tus|Tu|Tus|puedes|Puedes|tienes|necesitas|quieres|estás|Estás|eres|Tú)\b/, 'forma de tú: es «su», «puede», «tiene»…'],
-  [/\b(Elige|Selecciona|Revisa|Vuelve|Escribe|Conecta|Inicia sesión|Vincula|Pulsa|Comprueba|Agrega)\b/, 'imperativo de tú: es «Elija», «Seleccione», «Revise»…'],
+  [
+    /\b(tu|tus|Tu|Tus|puedes|Puedes|tienes|necesitas|quieres|estás|Estás|eres|Tú)\b/,
+    'forma de tú: es «su», «puede», «tiene»…',
+  ],
+  [
+    /\b(Elige|Selecciona|Revisa|Vuelve|Escribe|Conecta|Inicia sesión|Vincula|Pulsa|Comprueba|Agrega)\b/,
+    'imperativo de tú: es «Elija», «Seleccione», «Revise»…',
+  ],
+  // Defecto 21: lo que la guarda dejaba pasar — «Inténtalo», «Recarga», «Apágalos si los pulsas…».
+  [
+    /\b(Inténtalo|inténtalo|Recarga|recarga la|Actualiza|Corrige|Pide|Apágalos|Enciéndelos|pulsas|usas|vincúlalo)\b/u,
+    'forma de tú: es «Inténtelo», «Recargue», «Apáguelos»…',
+  ],
 ];
 
 test('no banned term is spelled in the desk UI', () => {

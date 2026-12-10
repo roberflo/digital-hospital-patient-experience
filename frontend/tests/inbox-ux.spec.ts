@@ -567,7 +567,7 @@ test('R37-2 a send that comes back failed keeps the text in the box, and its ret
   await draft.press('ControlOrMeta+Enter');
   await expect.poll(() => sent.length).toBe(1);
   // The answer arrived (its notice is on screen) and the text is still there.
-  await expect(page.getByText('El mensaje no se envió. Inténtalo de nuevo.')).toBeVisible();
+  await expect(page.getByText('El mensaje no se envió. Inténtelo de nuevo.')).toBeVisible();
   await expect(draft).toHaveValue('Le confirmo');
   status = 'sent';
   await page.route(`**/api/crm/conversations/${ana.conversation.id}/messages`, (route) =>

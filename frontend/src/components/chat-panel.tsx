@@ -1233,7 +1233,7 @@ export function WindowTemplates({
   if (error)
     return (
       <span className="text-sm">
-        No se pudieron consultar las plantillas. Recarga la conversación.
+        No se pudieron consultar las plantillas. Recargue la conversación.
       </span>
     );
   if (!data?.enabled) return null;

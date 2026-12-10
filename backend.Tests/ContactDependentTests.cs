@@ -93,7 +93,7 @@ public sealed class ContactDependentTests : IAsyncLifetime
         var commercial = new CommercialService(h.Db, h.Scope, h.Client(hospital), new ConversationService(h.Db, h.Scope, new KapsoClient(new HttpClient(h.Sender()), h.Config())));
         var refused = await Assert.ThrowsAsync<HospitalIntegrationException>(() => commercial.LinkPatient(h.Contact, Guid.NewGuid(), staff));
         Assert.Equal(("hospital.patient_is_minor", HttpStatusCode.Conflict), (refused.Code, refused.StatusCode));
-        Assert.Equal("Es menor de edad: vincúlalo como dependiente de su tutor.", refused.DisplayMessage);
+        Assert.Equal("Es menor de edad: vincúlelo como dependiente de su tutor.", refused.DisplayMessage);
         Assert.Null((await h.NewContext().Contacts.SingleAsync(c => c.Id == h.Contact.Id)).PatientId);
     }
 }

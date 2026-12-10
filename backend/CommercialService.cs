@@ -20,7 +20,7 @@ public sealed class CommercialService(CrmDb db,TenantScope scope,HospitalClient 
     {
         RequireOperator(user);using var lease=await locks.Lock(contact.Id,ct);await db.Entry(contact).ReloadAsync(ct);
         await RequireNoPendingPurchase(contact.Id,ct);
-        if(contact.PatientId is {} existing&&existing!=patientId)throw new ArgumentException("El contacto ya tiene otro expediente. Revisa su vínculo antes de continuar.");
+        if(contact.PatientId is {} existing&&existing!=patientId)throw new ArgumentException("El contacto ya tiene otro expediente. Revise su vínculo antes de continuar.");
         // MEN-5, INV-M6: a minor linked as the holder of a contact would open their prescriptions to that phone; the guardian links them as a dependent.
         if((await hospital.GetVerifiedPatientAsync(scope.Id,patientId,contact.Phone,ct)).GuardianRightsApply)throw new HospitalIntegrationException("hospital.patient_is_minor",HttpStatusCode.Conflict);
         HospitalCustomer? existingCustomer=null;
@@ -77,15 +77,15 @@ public sealed class CommercialService(CrmDb db,TenantScope scope,HospitalClient 
         RequireOperator(user);if(!input.PaymentReceived)throw new ArgumentException("Confirma que el pago ya fue recibido. Esta acción sólo registra la compra.");
         using var lease=await locks.Lock(contact.Id,ct);await db.Entry(opportunity).ReloadAsync(ct);await db.Entry(contact).ReloadAsync(ct);
         var quote=JsonSerializer.Deserialize<HospitalQuote>(opportunity.HospitalQuote??"null",Json)??throw new ArgumentException("Cotiza los servicios antes de registrar la compra.");
-        if(input.QuoteVersion!=quote.QuoteVersion)throw new ArgumentException("La cotización cambió. Revisa los importes antes de registrar la compra.");
+        if(input.QuoteVersion!=quote.QuoteVersion)throw new ArgumentException("La cotización cambió. Revise los importes antes de registrar la compra.");
         var reference=(input.PaymentReference??"").Trim();if(reference.Length>120)throw new ArgumentException("Referencia de pago demasiado larga.");
         var method=string.IsNullOrWhiteSpace(input.PaymentMethod)?null:input.PaymentMethod.Trim();
         if(opportunity.HospitalPurchaseRequest is null)
         {
             // CCJ-13 / D2-5: a new purchase says how it was paid, from the closed list, never by default; card and transfer carry their reference.
-            if(method is not ("cash" or "card" or "transfer"))throw new ArgumentException("Elige el método de pago: efectivo, tarjeta o transferencia.");
-            if(method is not "cash"&&reference.Length==0)throw new ArgumentException("Con tarjeta o transferencia escribe la referencia del pago.");
-            if(quote.CustomerId!=contact.HospitalCustomerId)throw new ArgumentException("El vínculo del cliente cambió. Vuelve a cotizar antes de registrar la compra.");
+            if(method is not ("cash" or "card" or "transfer"))throw new ArgumentException("Elija el método de pago: efectivo, tarjeta o transferencia.");
+            if(method is not "cash"&&reference.Length==0)throw new ArgumentException("Con tarjeta o transferencia, escriba la referencia del pago.");
+            if(quote.CustomerId!=contact.HospitalCustomerId)throw new ArgumentException("El vínculo del cliente cambió. Vuelva a cotizar antes de registrar la compra.");
             if(contact.HospitalCustomerId is {} currentId)HospitalClient.VerifyCustomer(await hospital.Customer(scope.Id,currentId,ct),contact);
             opportunity.HospitalPurchaseRequest=JsonSerializer.Serialize(new{customerId=quote.CustomerId,companyId=quote.CompanyId,lines=quote.Lines.Select(l=>new{l.ServiceId,l.Quantity}),quoteVersion=quote.QuoteVersion,idempotencyKey=opportunity.Id,paymentReference=reference,paymentMethod=method,
                 customer=quote.CustomerId is null?new{name=contact.Name,phone=contact.Phone,email=contact.Email,externalReference="recepcion:"+contact.Id}:null},Json);

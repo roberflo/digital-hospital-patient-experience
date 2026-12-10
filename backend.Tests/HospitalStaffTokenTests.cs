@@ -107,7 +107,7 @@ public sealed class HospitalStaffTokenTests : IAsyncLifetime
         var error = await Assert.ThrowsAsync<HospitalIntegrationException>(() => HospitalEndpoints.Agenda(DateOnly.FromDateTime(DateTime.UtcNow), Request(User), hospital, h.Scope));
 
         Assert.Equal(HttpStatusCode.Forbidden, error.StatusCode);
-        Assert.Equal("Tu usuario no tiene permiso para esto en Hospital.", error.DisplayMessage);
+        Assert.Equal("Su usuario no tiene permiso para esto en Hospital.", error.DisplayMessage);
     }
 
     [Fact]
@@ -207,7 +207,7 @@ public sealed class HospitalStaffTokenTests : IAsyncLifetime
 
         var error = await Assert.ThrowsAsync<HospitalIntegrationException>(() => Call(App(Recorded()), "POST /api/appointment-reminders/sync", "", null, "admin", Token(h.Scope.Id, "staff-1", 90)));
 
-        Assert.Equal("Tu sesión está por vencer; recarga y vuelve a intentar.", error.DisplayMessage);
+        Assert.Equal("Su sesión está por vencer; recargue y vuelva a intentar.", error.DisplayMessage);
         Assert.Empty(bearers);
     }
 

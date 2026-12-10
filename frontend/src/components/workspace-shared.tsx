@@ -87,7 +87,7 @@ export function dayLabel(value: string, tz: string) {
 /** What the team reads when WhatsApp did not confirm a message. */
 export const notSent = (status: string) =>
   status === 'failed'
-    ? 'El mensaje no se envió. Inténtalo de nuevo.'
+    ? 'El mensaje no se envió. Inténtelo de nuevo.'
     : 'No sabemos si el mensaje llegó. Revise el chat antes de reenviar.';
 export function PersonAvatar({ name, large = false }: { name: string; large?: boolean }) {
   return (

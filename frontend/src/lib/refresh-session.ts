@@ -18,7 +18,7 @@ export async function refreshSession(refreshToken: string): Promise<Tokens> {
   if (!issuer || !client || !secret)
     throw new RefreshSessionError(
       503,
-      'No se pudo conectar con el acceso del hospital. Inténtalo de nuevo.',
+      'No se pudo conectar con el acceso del hospital. Inténtelo de nuevo.',
     );
   const key = createHash('sha256')
     .update(issuer + '\0' + client + '\0' + refreshToken)
@@ -49,7 +49,7 @@ export async function refreshSession(refreshToken: string): Promise<Tokens> {
     } catch {
       throw new RefreshSessionError(
         503,
-        'No pudimos renovar la sesión por un problema de conexión. Inténtalo de nuevo.',
+        'No pudimos renovar la sesión por un problema de conexión. Inténtelo de nuevo.',
       );
     }
     let value;
@@ -58,7 +58,7 @@ export async function refreshSession(refreshToken: string): Promise<Tokens> {
     } catch {
       throw new RefreshSessionError(
         503,
-        'El acceso del hospital no respondió correctamente. Inténtalo de nuevo.',
+        'El acceso del hospital no respondió correctamente. Inténtelo de nuevo.',
       );
     }
     if (!response.ok) {
@@ -67,7 +67,7 @@ export async function refreshSession(refreshToken: string): Promise<Tokens> {
       // Invalid client credentials, rate limits and provider outages are not user session expiry.
       throw new RefreshSessionError(
         503,
-        'El acceso del hospital no está disponible temporalmente. Inténtalo de nuevo.',
+        'El acceso del hospital no está disponible temporalmente. Inténtelo de nuevo.',
       );
     }
     if (
@@ -79,7 +79,7 @@ export async function refreshSession(refreshToken: string): Promise<Tokens> {
     )
       throw new RefreshSessionError(
         503,
-        'No se pudo validar la renovación de la sesión. Inténtalo de nuevo.',
+        'No se pudo validar la renovación de la sesión. Inténtelo de nuevo.',
       );
     return {
       accessToken: value.access_token,

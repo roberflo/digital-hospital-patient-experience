@@ -320,7 +320,7 @@ export function AppointmentForm({
             onChange={setContactId}
           />
           <FieldDescription>
-            Si no aparece, vincúlalo desde{' '}
+            Si no aparece, vincúlelo desde{' '}
             <a className="underline underline-offset-4" href="/?view=contacts">
               Contactos
             </a>{' '}
