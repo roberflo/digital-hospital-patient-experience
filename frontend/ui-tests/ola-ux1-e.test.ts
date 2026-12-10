@@ -58,7 +58,9 @@ test('E7_in_progress_reads_en_consulta_never_the_raw_code', () => {
 
 test('E8_the_row_opens_the_patient_and_the_appointment_in_hospital_through_its_sign_in', () => {
   const html = agendaRow();
-  const hrefs = [...html.matchAll(/href="([^"]+)"/g)].map((m) => new URL(m[1].replaceAll('&amp;', '&')));
+  const hrefs = [...html.matchAll(/href="([^"]+)"/g)].map(
+    (m) => new URL(m[1].replaceAll('&amp;', '&')),
+  );
   // Through Hospital's identity provider, never straight to the page (a session of another hospital would open it).
   assert.deepEqual(
     hrefs.map((u) => [u.pathname, u.searchParams.get('returnTo')]),
@@ -87,7 +89,10 @@ test('E10_a_confirmation_counts_only_for_the_same_appointment_at_the_same_instan
   assert.equal(confirmedByWhatsApp(row({ status: 'booked' }), confirmed), true);
   // Rescheduled after the patient confirmed: same id, another hour — the desk must confirm the new time.
   assert.equal(
-    confirmedByWhatsApp(row({ status: 'booked', scheduledStart: '2026-12-10T22:00:00Z' }), confirmed),
+    confirmedByWhatsApp(
+      row({ status: 'booked', scheduledStart: '2026-12-10T22:00:00Z' }),
+      confirmed,
+    ),
     false,
   );
   // Cancelled after confirming: never «Confirmó» next to «Cancelada por paciente».
@@ -97,7 +102,10 @@ test('E10_a_confirmation_counts_only_for_the_same_appointment_at_the_same_instan
     confirmedByWhatsApp(row({ status: 'booked' }), [{ ...confirmed[0], status: 'sent' }]),
     false,
   );
-  assert.equal(confirmedByWhatsApp(row({ status: 'booked', appointmentId: 'a-2' }), confirmed), false);
+  assert.equal(
+    confirmedByWhatsApp(row({ status: 'booked', appointmentId: 'a-2' }), confirmed),
+    false,
+  );
   assert.equal(confirmedByWhatsApp(row({ status: 'booked' }), undefined), false);
 });
 
@@ -112,9 +120,8 @@ test('E10_tomorrows_reminders_live_in_the_agenda_not_in_the_agent_view', () => {
 });
 
 test('E9_no_match_offers_registering_in_hospital_without_phi_in_the_url', () => {
-  const contact = { id: 'k-1', name: 'Ana Sintética', phone: '50370000000', patientId: null };
   const html = renderToStaticMarkup(
-    h(NoPatientFound, { contact, hospital: 'https://hospital.example' } as unknown as Parameters<
+    h(NoPatientFound, { hospital: 'https://hospital.example' } as unknown as Parameters<
       typeof NoPatientFound
     >[0]),
   );
@@ -127,9 +134,7 @@ test('E9_no_match_offers_registering_in_hospital_without_phi_in_the_url', () => 
   assert.doesNotMatch(decodeURIComponent(href), /Ana|70000000/);
   // Without Hospital's address, the sentence stays and no dead link is drawn.
   const none = renderToStaticMarkup(
-    h(NoPatientFound, { contact, hospital: null } as unknown as Parameters<
-      typeof NoPatientFound
-    >[0]),
+    h(NoPatientFound, { hospital: null } as unknown as Parameters<typeof NoPatientFound>[0]),
   );
   assert.doesNotMatch(none, /<a /);
 });

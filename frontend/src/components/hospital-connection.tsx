@@ -32,7 +32,12 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from './ui
 import { NativeSelect, NativeSelectOption } from './ui/native-select';
 import { RadioGroup, RadioGroupItem } from './ui/radio-group';
 import { whatsAppPhone } from '@/lib/format';
-import { hospitalAgenda, hospitalOrigin, hospitalPatient, hospitalRegister } from '@/lib/hospital-links';
+import {
+  hospitalAgenda,
+  hospitalOrigin,
+  hospitalPatient,
+  hospitalRegister,
+} from '@/lib/hospital-links';
 
 type Connection = {
   hospital: Me['tenant'];
@@ -307,13 +312,7 @@ export function Dependents({ contact }: { contact: Contact }) {
   );
 }
 /** E-9 (FM-10): nobody in Hospital for this WhatsApp contact — register them there (K-1), then link here. */
-export function NoPatientFound({
-  contact,
-  hospital,
-}: {
-  contact: Contact;
-  hospital: string | null;
-}) {
+export function NoPatientFound({ hospital }: { hospital: string | null }) {
   return (
     <>
       <p className="text-sm">
@@ -322,11 +321,7 @@ export function NoPatientFound({
       </p>
       {hospital && (
         <Button asChild variant="outline" className="self-start">
-          <a
-            href={hospitalRegister(hospital)}
-            target="_blank"
-            rel="noreferrer"
-          >
+          <a href={hospitalRegister(hospital)} target="_blank" rel="noreferrer">
             Registrar en Hospital <ArrowUpRight />
           </a>
         </Button>
@@ -482,7 +477,7 @@ export function PatientLink({
                 aria-label="Pacientes encontrados"
               >
                 {results.length === 0 ? (
-                  <NoPatientFound contact={contact} hospital={hospital} />
+                  <NoPatientFound hospital={hospital} />
                 ) : (
                   <>
                     <p className="text-sm text-muted-foreground">
