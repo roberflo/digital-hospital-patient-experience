@@ -71,6 +71,9 @@ public sealed class Opportunity : TenantRow
     public string? HospitalPurchaseRequest { get; set; }
     public bool PurchasePending => HospitalPurchaseRequest is not null && HospitalPurchaseId is null;
     public string? PaymentReference => HospitalPurchaseRequest is null ? null : System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(HospitalPurchaseRequest).GetProperty("paymentReference").GetString();
+    /// <summary>CCJ-14: the method stored in the body; null on a body stored before D2-5 (no key), which is resent as it was.</summary>
+    public string? PaymentMethod => HospitalPurchaseRequest is null ? null
+        : System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(HospitalPurchaseRequest).TryGetProperty("paymentMethod", out var m) ? m.GetString() : null;
     public Guid? HospitalPurchaseId { get; set; }
     public Guid? ConversationId { get; set; }
     public string Title { get; set; } = ""; public Guid ContactId { get; set; }
