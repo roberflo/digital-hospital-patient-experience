@@ -22,7 +22,7 @@ import { Item, ItemActions, ItemContent, ItemGroup, ItemTitle } from './ui/item'
 import { NativeSelect, NativeSelectOption } from './ui/native-select';
 import { Textarea } from './ui/textarea';
 import { conversationStates, priorities } from './conversation-workspace';
-import { fromView, sameFilters } from '@/lib/inbox-filters';
+import { FACTORY_VIEWS, fromView, sameFilters } from '@/lib/inbox-filters';
 import { ConfirmAction } from './confirm-action';
 
 export type InboxFilters = {
@@ -46,7 +46,9 @@ export function SavedInboxViews({
   const [busy, setBusy] = useState(false);
   // MR-57: the selector names a view only while the filters still are that view.
   const selected =
-    data?.find((v) => sameFilters(fromView(JSON.parse(v.filters)), filters))?.id ?? '';
+    FACTORY_VIEWS.find((v) => sameFilters(v.filters, filters))?.id ??
+    data?.find((v) => sameFilters(fromView(JSON.parse(v.filters)), filters))?.id ??
+    '';
   const id = useId();
   return (
     <>
@@ -58,16 +60,30 @@ export function SavedInboxViews({
             aria-label="Vistas guardadas"
             value={selected}
             onChange={(e) => {
+              const factory = FACTORY_VIEWS.find((x) => x.id === e.target.value);
+              if (factory) return onApply(factory.filters);
               const row = data?.find((x) => x.id === e.target.value);
               if (row) onApply(fromView(JSON.parse(row.filters)));
             }}
           >
-            <NativeSelectOption value="">Mis vistas guardadas</NativeSelectOption>
-            {data?.map((v) => (
-              <NativeSelectOption value={v.id} key={v.id}>
-                {v.name}
-              </NativeSelectOption>
-            ))}
+            <NativeSelectOption value="">Vistas</NativeSelectOption>
+            {/* D2-13: ready-made, not stored. */}
+            <optgroup label="De fábrica">
+              {FACTORY_VIEWS.map((v) => (
+                <NativeSelectOption value={v.id} key={v.id}>
+                  {v.name}
+                </NativeSelectOption>
+              ))}
+            </optgroup>
+            {!!data?.length && (
+              <optgroup label="Mis vistas guardadas">
+                {data.map((v) => (
+                  <NativeSelectOption value={v.id} key={v.id}>
+                    {v.name}
+                  </NativeSelectOption>
+                ))}
+              </optgroup>
+            )}
           </NativeSelect>
         </Field>
         <Button

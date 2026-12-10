@@ -44,6 +44,7 @@ import {
 import { ConfirmAction } from './confirm-action';
 import { SavedInboxViews } from './inbox-productivity';
 import { managesTeam, memberLabel, type Workload } from './team-workspace';
+import { applyState, resolvedLine, splitResolvable } from '@/lib/inbox-batch';
 import { conversationStates, priorities } from './conversation-workspace';
 import {
   time,
@@ -99,6 +100,9 @@ export function InboxView({
   const [checked, setChecked] = useState<Record<string, number>>({});
   const [bulkTarget, setBulkTarget] = useState('');
   const [assigning, setAssigning] = useState(false);
+  const [resolving, setResolving] = useState(false);
+  // D2-13: the newest inbound message each ticked row had when it was ticked — one that arrives later is not resolved.
+  const seenInbound = useRef<Record<string, string | null>>({});
   const [linkedPhone, setLinkedPhone] = useState('');
   const [linkedNumber, setLinkedNumber] = useState('');
   const [linkedConversation, setLinkedConversation] = useState('');
@@ -273,6 +277,58 @@ export function InboxView({
       setAssigning(false);
       mutate();
       refreshTeam('/members/workload');
+    }
+  }
+  /**
+   * D2-13 — «Resolver N»: the existing state call, once per conversation, in series. No dialog: a notice says how many
+   * were resolved and how many stayed (an unread inbound message holds a conversation open), with «Deshacer», which
+   * reopens exactly those. What failed stays selected.
+   */
+  async function resolveSelection() {
+    setResolving(true);
+    try {
+      const rows = Object.entries(checked).map(([id, revision]) => {
+        const row = chats?.find((x) => x.conversation.id === id);
+        return {
+          id,
+          revision: row?.conversation.revision ?? revision,
+          unreadCount: row?.unreadCount ?? 0,
+          lastInboundAt: row?.conversation.lastInboundAt ?? null,
+          seenInboundAt: seenInbound.current[id] ?? null,
+        };
+      });
+      const { resolvable, held } = splitResolvable(rows);
+      const patch = async (id: string, state: 'resolved' | 'open', expectedRevision: number) =>
+        api<{ revision?: number }>(`/conversations/${id}/workflow`, 'PATCH', {
+          state,
+          snoozedUntil: null,
+          expectedRevision,
+        });
+      const outcome = await applyState(resolvable, 'resolved', patch);
+      // What was resolved leaves the selection; what failed or was held stays, to decide again.
+      setChecked((previous) =>
+        Object.fromEntries(Object.entries(previous).filter(([id]) => !outcome.done.some((d) => d.id === id))),
+      );
+      const line = resolvedLine(outcome.done.length, held.length, outcome.failed.length);
+      if (!outcome.done.length) {
+        toast.error(line);
+        return;
+      }
+      toast.success(line, {
+        duration: 10000,
+        action: {
+          label: 'Deshacer',
+          onClick: async () => {
+            const reopened = await applyState(outcome.done, 'open', patch);
+            await mutate();
+            if (reopened.failed.length) toast.error('No se pudieron reabrir ' + reopened.failed.length + ' conversaciones.');
+            else toast.success('Conversaciones reabiertas');
+          },
+        },
+      });
+    } finally {
+      setResolving(false);
+      mutate();
     }
   }
   const hiddenFilters = [channelId, priority, label].filter(Boolean).length;
@@ -488,7 +544,10 @@ export function InboxView({
                   checked={
                     !!filtered?.length && filtered.every((c) => c.conversation.id in checked)
                   }
-                  onCheckedChange={(value) =>
+                  onCheckedChange={(value) => {
+                    if (value === true)
+                      for (const c of filtered ?? [])
+                        seenInbound.current[c.conversation.id] = c.conversation.lastInboundAt ?? null;
                     setChecked(
                       value === true
                         ? Object.fromEntries(
@@ -498,8 +557,8 @@ export function InboxView({
                             ]),
                           )
                         : {},
-                    )
-                  }
+                    );
+                  }}
                 />
                 <Label htmlFor="inbox-select-visible">Seleccionar</Label>
                 {!!Object.keys(checked).length && (
@@ -539,6 +598,15 @@ export function InboxView({
                         Asignar selección
                       </Button>
                     </ConfirmAction>
+                    {/* D2-13: one press resolves what the person has read; «Deshacer» is in the notice, no dialog. */}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={resolving || assigning}
+                      onClick={resolveSelection}
+                    >
+                      Resolver {Object.keys(checked).length}
+                    </Button>
                   </>
                 )}
               </div>
@@ -601,8 +669,10 @@ export function InboxView({
                       onCheckedChange={(value) =>
                         setChecked((previous) => {
                           const next = { ...previous };
-                          if (value === true) next[c.id] = c.revision;
-                          else delete next[c.id];
+                          if (value === true) {
+                            next[c.id] = c.revision;
+                            seenInbound.current[c.id] = c.lastInboundAt ?? null;
+                          } else delete next[c.id];
                           return next;
                         })
                       }
