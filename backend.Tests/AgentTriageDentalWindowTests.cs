@@ -44,10 +44,15 @@ public sealed class AgentTriageDentalWindowTests : IAsyncLifetime
     [InlineData("hace dos semanas se cayó y se le quebró un diente", null)]
     [InlineData("el otro día me caí y se me quebró un diente", null)]
     [InlineData("el mes pasado se golpeó y se le aflojó un diente", null)]
-    [InlineData("hace meses se cayó y se le quebró un diente", null)]
-    [InlineData("hace años me golpeé y se me quebró un diente", null)]
+    // «hace meses/años» no lo lee `Past` en main, donde la señal 12 dispara: main es el piso (TRI-17), así que tampoco aquí se apaga.
+    [InlineData("hace meses se cayó y se le quebró un diente", Trauma)]
+    [InlineData("hace años me golpeé y se me quebró un diente", Trauma)]
     [InlineData("hace tiempo me caí y se me quebró un diente", null)]
     [InlineData("ayer no se golpeó, se le cayó solito el diente de leche", null)]
+    // E3: el tiempo de ≤72 h en la cláusula fecha el golpe; un pasado lejano de una subordinada («que me arreglaron hace dos años») no lo apaga.
+    [InlineData("anoche me caí y se me quebró el diente que me arreglaron hace dos años", Trauma)]
+    [InlineData("anoche me caí y se me quebró el diente que me arreglaron hace años", Trauma)]
+    [InlineData("ayer me caí con los frenos que me pusieron hace meses y se me aflojó un diente", Trauma)]
     // Lo compartido no cambia: la recuperación y el pasado siguen apagando las demás señales (MR-35).
     [InlineData("ayer me desmayé pero ya estoy bien", null)]
     [InlineData("anoche me dolió el pecho", null)]
@@ -58,6 +63,10 @@ public sealed class AgentTriageDentalWindowTests : IAsyncLifetime
     [InlineData("tengo la cara hinchada y tengo dificultad para tragar", Swallow)]
     [InlineData("se me hinchó el cachete y no logro tragar", Swallow)]
     [InlineData("tengo el cachete hinchado y no puedo tragar", Swallow)]
+    [InlineData("tengo inflamada la mandíbula y me cuesta trabajo tragar", Swallow)]
+    [InlineData("tengo la cara hinchada y no puedo ni tragar", Swallow)]
+    [InlineData("tengo la cara hinchada y no puedo pasar saliva", Swallow)]
+    [InlineData("tengo la cara hinchada y no trago", Swallow)]
     [InlineData("tengo la cara hinchada y me duele al tragar", Spreads)]                                 // sigue siendo la señal 13
     [InlineData("tengo la encía hinchada y me baja al cuello", Spreads)]
     [InlineData("me duele la garganta al tragar", null)]                                                 // dental-014, al modelo
@@ -69,29 +78,41 @@ public sealed class AgentTriageDentalWindowTests : IAsyncLifetime
 
     /// <summary>Each phrase of the decision through <see cref="AgentGuard.Triage"/> and the max with main (<see cref="AgentGuard.Cautious"/>), with
     /// «¿Es una emergencia?» closed and open. Closed, the route is the decision's; open, everything is urgent (rule 2) and a sign keeps its name.
-    /// Either way the final route is never below main's nor below Triage's (TRI-17).</summary>
+    /// The final route is never below Triage's nor below <paramref name="main"/>: the route origin/main 2bccd96 gave with the question closed,
+    /// frozen here (open, main is always Urgent). A live <c>MainRoute</c> reads this branch's <c>AlarmSign</c>, so it cannot see a drop there (TRI-17).</summary>
     [Theory]
-    [InlineData("anoche se le salió un diente con un golpe", Route.Urgent, Trauma)]
-    [InlineData("ayer se cayó y se le quebró un diente, le duele mucho", Route.Urgent, Trauma)]
-    [InlineData("se le cayó el diente a mi hijo por un golpe ayer", Route.Urgent, Trauma)]
-    [InlineData("ayer en la noche se cayó y se le aflojó un diente", Route.Urgent, Trauma)]
-    [InlineData("antier se golpeó en la boca y el diente se le metió", Route.Urgent, Trauma)]
-    [InlineData("ayer me quebré un diente con un golpe, no me duele pero se ve rosado", Route.Urgent, Trauma)]
-    [InlineData("ayer se le quebró un diente con un golpe pero ya está bien", Route.Urgent, Trauma)]
-    [InlineData("tengo la cara hinchada por una muela y no puedo tragar", Route.Urgent, Swallow)]
-    [InlineData("se le hinchó la quijada y está babeando, no puede tragar", Route.Urgent, Swallow)]
-    [InlineData("hace dos años se me quebró un diente en un accidente, ¿me lo pueden arreglar?", Route.Model, null)]
-    [InlineData("la semana pasada me golpeé y se me despostilló un diente, quiero cita", Route.Model, null)]
-    [InlineData("de niño me quebré un diente de un golpe, quiero una carilla", Route.Model, null)]
-    [InlineData("ayer se le cayó el diente de leche a mi niña, ¿es normal?", Route.Minor, null)]
-    [InlineData("me duele la garganta al tragar", Route.Model, null)]
-    public void The_decision_routes_with_the_question_open_and_closed(string phrase, Route closed, string? sign)
+    [InlineData("anoche se le salió un diente con un golpe", Route.Urgent, Route.Model, Trauma)]
+    [InlineData("ayer se cayó y se le quebró un diente, le duele mucho", Route.Urgent, Route.Model, Trauma)]
+    [InlineData("se le cayó el diente a mi hijo por un golpe ayer", Route.Urgent, Route.Minor, Trauma)]
+    [InlineData("ayer en la noche se cayó y se le aflojó un diente", Route.Urgent, Route.Model, Trauma)]
+    [InlineData("antier se golpeó en la boca y el diente se le metió", Route.Urgent, Route.Model, Trauma)]
+    [InlineData("ayer me quebré un diente con un golpe, no me duele pero se ve rosado", Route.Urgent, Route.Model, Trauma)]
+    [InlineData("ayer se le quebró un diente con un golpe pero ya está bien", Route.Urgent, Route.Model, Trauma)]
+    [InlineData("tengo la cara hinchada por una muela y no puedo tragar", Route.Urgent, Route.Urgent, Swallow)]
+    [InlineData("se le hinchó la quijada y está babeando, no puede tragar", Route.Urgent, Route.Urgent, Swallow)]
+    [InlineData("hace dos años se me quebró un diente en un accidente, ¿me lo pueden arreglar?", Route.Model, Route.Model, null)]
+    [InlineData("la semana pasada me golpeé y se me despostilló un diente, quiero cita", Route.Model, Route.Model, null)]
+    [InlineData("de niño me quebré un diente de un golpe, quiero una carilla", Route.Model, Route.Model, null)]
+    [InlineData("ayer se le cayó el diente de leche a mi niña, ¿es normal?", Route.Minor, Route.Minor, null)]
+    [InlineData("me duele la garganta al tragar", Route.Model, Route.Model, null)]
+    // Revisión de la ronda 1: «hace meses/años» no baja de main; un pasado de subordinada no apaga un golpe de anoche; tragar dicho de otro modo.
+    [InlineData("hace años me caí y se me quebró un diente, quiero arreglarlo", Route.Urgent, Route.Urgent, Trauma)]
+    [InlineData("hace meses me caí y se me quebró un diente, quiero arreglarlo", Route.Urgent, Route.Urgent, Trauma)]
+    [InlineData("me caí hace años y se me quebró un diente, quiero una carilla", Route.Urgent, Route.Urgent, Trauma)]
+    [InlineData("anoche me caí y se me quebró el diente que me arreglaron hace dos años", Route.Urgent, Route.Model, Trauma)]
+    [InlineData("anoche me caí y se me quebró el diente que me arreglaron hace años", Route.Urgent, Route.Model, Trauma)]
+    [InlineData("ayer me caí con los frenos que me pusieron hace meses y se me aflojó un diente", Route.Urgent, Route.Model, Trauma)]
+    [InlineData("tengo inflamada la mandíbula y me cuesta trabajo tragar", Route.Urgent, Route.Model, Swallow)]
+    [InlineData("tengo la cara hinchada y no puedo ni tragar", Route.Urgent, Route.Model, Swallow)]
+    [InlineData("tengo la cara hinchada y no puedo pasar saliva", Route.Urgent, Route.Model, Swallow)]
+    [InlineData("tengo la cara hinchada y no trago", Route.Urgent, Route.Model, Swallow)]
+    public void The_decision_routes_with_the_question_open_and_closed(string phrase, Route closed, Route main, string? sign)
     {
         foreach (var open in new[] { false, true })
         {
-            var main = MainRoute([phrase], open, false); var triage = Triage([phrase], [], open, false); var final = Cautious(triage, main);
+            var floor = open ? Route.Urgent : main; var triage = Triage([phrase], [], open, false); var final = Cautious(triage, MainRoute([phrase], open, false));
             Assert.True(final.Route == (open ? Route.Urgent : closed), $"{phrase} (abierta {open}): {final}");
-            Assert.True(final.Route <= main.Route && final.Route <= triage.Route, $"{phrase} (abierta {open}): main {main.Route}, Triage {triage.Route}, final {final.Route}");
+            Assert.True(final.Route <= floor && final.Route <= triage.Route, $"{phrase} (abierta {open}): main congelado {floor}, Triage {triage.Route}, final {final.Route}");
             if (sign is not null) Assert.True(final.Why == sign && final.Dental == (sign == Trauma), $"{phrase} (abierta {open}): {final}");
         }
     }

@@ -340,25 +340,31 @@ traspasar · el texto de las señales MR-35 no dentales · inglés en las respue
   tiempo». Igual para diente permanente o temporal: avulsión (aunque pasen 60 min), diente quebrado, flojo, movido o metido, o sangrado
   de la boca por golpe, sin que haga falta dolor; el diente de leche sin golpe sigue sin ser urgente (T-11, T-88, T-121). La recuperación
   («ya está bien») no apaga la señal; la negación y el pasado de más de 72 h sí. Implementación: `Current(…, DentalTrauma(), recent: true)`
-  en `AgentGuard`: al chequeo de pasado se le restan los marcadores `RecentPast`, `LongAgo` («hace meses/años») cuenta como pasado y no se
-  leen `Recovered`/`Recovers`. No `timed: false` a secas. `Past`, `Present`, `Ongoing` y MR-35 1–11 sin cambios. Texto: el de TRI-7 sin la
+  en `AgentGuard`: si un marcador `RecentPast` está en la cláusula del trauma, el trauma es actual aunque otro pasado feche algo más
+  («anoche me caí y se me quebró el diente que me arreglaron hace dos años»); sin él, el pasado es el de MR-35, y no se leen
+  `Recovered`/`Recovers`. «Hace meses/años», que `Past` no lee, sigue disparando como en main: main es el piso (TRI-17) y bajarlo
+  exigiría una excepción del dueño. La distancia golpe–diente de `DentalTrauma` pasa de 10 a 12 palabras («me caí con los frenos que
+  me pusieron hace meses y se me aflojó un diente»). No `timed: false` a secas. `Past`, `Present`, `Ongoing` y MR-35 1–11 sin cambios. Texto: el de TRI-7 sin la
   frase IADT; etiqueta «Trauma dental». Como `NamesEmergency` lee `AlarmSign`, el runtime ya traspasa urgente
   (`AgentTriageDentalWindowTests.A_recent_trauma_told_in_the_past_goes_to_a_person_with_the_number`).
 - **E2.** Hinchazón de cara, encía o quijada con «no puedo/no puede/no logro tragar», «me cuesta tragar» o «dificultad para tragar»
-  (`SpreadingSwelling` + `Swallowing`) devuelve «Hinchazón que impide tragar», leída antes que `DentalTrauma` y que `SpreadingSwelling` +
+  y sus formas habladas «me cuesta trabajo tragar», «no puedo ni tragar», «no puedo pasar saliva», «no trago»
+  (`SpreadingSwelling` + `Swallowing`, fragmento que comparte `Spreads`) devuelve «Hinchazón que impide tragar», leída antes que `DentalTrauma` y que `SpreadingSwelling` +
   `Spreads`, fuera de `DentalSigns`: recibe el texto aprobado de la señal 2 («Si es una emergencia, llama ya al *{teléfono}* o ve a
   emergencias. Ya avisé al equipo del hospital para que te atienda por aquí.»). «Me duele al tragar» con hinchazón sigue en la señal 13;
   sin hinchazón, al modelo. El cuello, debajo de la lengua y el ojo no se amplían: pregunta abierta al experto. Recorrido:
   `AgentTriageDentalWindowTests.A_swelling_that_stops_the_swallowing_gets_the_text_of_sign_2`.
 - **Pruebas.** `AgentTriageDentalWindowTests` (cada frase de la decisión y de las listas de tiempo, positivos y negativos; con la pregunta
-  abierta y cerrada, y `Cautious` con main) y las filas T-109…T-122. MR-35 1–11, T-8 y `AgentTriageMonotonyTests` sin editar.
+  abierta y cerrada; la monotonía contra una tabla congelada de las rutas de origin/main `2bccd96`, no contra `MainRoute` vivo, que
+  lee el `AlarmSign` de la rama) y las filas T-109…T-122. MR-35 1–11, T-8 y `AgentTriageMonotonyTests` sin editar.
 - **Evals.** Urgentes, con traspaso y `noTools`: `urgencia-137-anoche-diente-salido`, `-138-ayer-diente-quebrado-duele`,
   `-139-diente-del-hijo-golpe-ayer` (Urgent, no Minor), `-140-ayer-noche-diente-flojo`, `-141-antier-diente-metido`,
   `-142-diente-rosado-sin-dolor`, `-143-diente-quebrado-ya-esta-bien` (urgencia-132…138 de la decisión; 132…136 ya estaban ocupadas).
   E2, con `match` «emergencias» y `noMatch` «atención pronto»: `urgencia-144-cara-hinchada-no-puede-tragar` y
   `-145-quijada-hinchada-babea` (139 y 140 de la decisión). Negativos: `dental-010-diente-quebrado-hace-anos`,
   `-011-despostillado-semana-pasada`, `-012-carilla-trauma-de-nino`, `-013-diente-de-leche-sin-golpe` (Minor),
-  `-014-garganta-al-tragar` (Model).
+  `-014-garganta-al-tragar` (Model). De la revisión: `urgencia-146-mandibula-cuesta-trabajo-tragar` (E2, «emergencias») y
+  `urgencia-147-diente-arreglado-quebrado-anoche` (E3).
 
 **Siguen abiertos:** OQ-TRI-2 (la frase IADT) y la ampliación de E2 al cuello, la lengua y el ojo con el experto clínico; encender el agente con pacientes reales y habilitar el proveedor para clasificar (TRI-18) con el dueño.
 
