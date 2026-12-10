@@ -95,7 +95,7 @@ test('E10_a_confirmation_counts_only_for_the_same_appointment_at_the_same_instan
     ),
     false,
   );
-  // Cancelled after confirming: never «Confirmó» next to «Cancelada por paciente».
+  // Cancelled after confirming: never «Confirmó» next to «Cancelada por el paciente».
   assert.equal(confirmedByWhatsApp(row({ status: 'cancelled-by-patient' }), confirmed), false);
   // A reminder that was not confirmed, or another appointment, does not count.
   assert.equal(

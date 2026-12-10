@@ -6,7 +6,8 @@ import { dayInZone, inZone, noShowLine, whatsAppPhone, zoneName } from '../src/l
 const lateNight = '2026-10-17T03:30:00Z'; // 21:30 del 16 de octubre en San Salvador; 12:30 del 17 en Tokio
 test('formats a time in the hospital zone with es-SV, whatever the browser zone', () => {
   const salvador = inZone(lateNight, 'America/El_Salvador', { hour: '2-digit', minute: '2-digit' });
-  assert.match(salvador, /^09:30\s?p\.\s?m\.$/);
+  // D2-7: 24 h — «21:30», never «9:30 p. m.» (amends MR-23's earlier expectation, which pinned the 12-hour clock).
+  assert.equal(salvador, '21:30');
   assert.notEqual(
     salvador,
     inZone(lateNight, 'Asia/Tokyo', { hour: '2-digit', minute: '2-digit' }),
@@ -14,6 +15,16 @@ test('formats a time in the hospital zone with es-SV, whatever the browser zone'
   assert.equal(
     inZone(lateNight, 'America/El_Salvador', { day: 'numeric', month: 'short' }),
     '16 oct',
+  );
+});
+// D2-7: the same instant reads «21:30» whatever language the browser says, and midnight is «00:05», not «24:05».
+test('the hour is 24 h with the browser in en-US, and midnight is 00:05', () => {
+  assert.doesNotMatch(inZone(lateNight, 'America/El_Salvador', { hour: 'numeric', minute: '2-digit' }), /[ap]\.?\s?m/i);
+  assert.equal(inZone('2026-10-17T06:05:00Z', 'America/El_Salvador', { hour: '2-digit', minute: '2-digit' }), '00:05');
+  assert.equal(
+    new Date(lateNight).toLocaleTimeString('en-US', { timeZone: 'America/El_Salvador', hour: '2-digit', minute: '2-digit' }).includes('PM'),
+    true,
+    'control: the platform default for en-US IS the 12-hour clock this helper must not inherit',
   );
 });
 test('accepts epoch milliseconds as Kapso timestamps arrive', () => {

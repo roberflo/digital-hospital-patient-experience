@@ -1,11 +1,13 @@
 // Dates and times are the hospital's: its zone and es-SV, never the browser's (MR-23).
+// D2-7 (decidida por el consejo … por delegación del dueño 2026-12-08): the hour is 24 h, «21:30», never «9:30 p. m.»
+// — `hourCycle: 'h23'` and not `hour12: false`, which on some engines paints midnight as «24:05».
 const hospitalLocale = 'es-SV';
 export const fallbackZone = 'America/El_Salvador';
 export const inZone = (
   value: string | number | Date,
   timeZone: string,
   options: Intl.DateTimeFormatOptions,
-) => new Date(value).toLocaleString(hospitalLocale, { ...options, timeZone });
+) => new Date(value).toLocaleString(hospitalLocale, { hourCycle: 'h23', ...options, timeZone });
 /** The zone as staff say it («Hora de El Salvador»), never its IANA id. */
 export const zoneName = (timeZone: string) => {
   if (timeZone === fallbackZone) return 'Hora de El Salvador';

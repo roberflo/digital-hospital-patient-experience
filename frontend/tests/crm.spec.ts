@@ -630,7 +630,7 @@ test('MR-21 saving the guide keeps the agentEnabled the server sent', async ({ p
 
 // The hospital is in Madrid: neither the browser's zone (Tokyo) nor the code's fallback (San Salvador).
 // At 5cce865 the agent timeline printed the date in the browser zone and the time in San Salvador,
-// so these two rows read «18 oct · 10:30 a. m.» and «17 oct · 05:30 p. m.»: both assertions fail there.
+// so these two rows read the wrong day or hour: both assertions fail there. (D2-7: since 2026-12-09 the hour is 24 h, no a. m./p. m.)
 test.describe('MR-23 a browser in Tokyo, a hospital in Madrid', () => {
   test.use({ timezoneId: 'Asia/Tokyo' });
   test('agent timeline dates and times use the hospital zone with es-SV', async ({ page }) => {
@@ -668,9 +668,9 @@ test.describe('MR-23 a browser in Tokyo, a hospital in Madrid', () => {
     await page.goto('/?view=agent');
     const row = (body: string) =>
       page.locator('div.border-l').filter({ hasText: body }).locator('small');
-    await expect(row('Acción sintética de la tarde')).toHaveText(/^17 oct\.? · 06:30\s?p\.\s?m\.$/);
+    await expect(row('Acción sintética de la tarde')).toHaveText(/^17 oct\.? · 18:30$/);
     await expect(row('Acción sintética de la madrugada')).toHaveText(
-      /^17 oct\.? · 01:30\s?a\.\s?m\.$/,
+      /^17 oct\.? · 01:30$/,
     );
   });
 });

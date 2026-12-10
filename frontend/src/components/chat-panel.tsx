@@ -1168,7 +1168,7 @@ export function appointmentLabel(a: OutreachAppointment) {
     a.fecha,
     a.hora,
     a.service,
-    a.status === 'cancelled-by-clinic' ? 'Cancelada por la clínica' : null,
+    a.status === 'cancelled-by-clinic' ? 'Cancelada por el hospital' : null,
   ]
     .filter(Boolean)
     .join(' · ');

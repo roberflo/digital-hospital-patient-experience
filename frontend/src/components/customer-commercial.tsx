@@ -125,7 +125,7 @@ export function CustomerCommercial({
                 )}
                 {data.purchases && (
                   <div className="flex w-full min-w-0 flex-col gap-2">
-                    <h3 className="text-sm font-medium">Compras registradas en Hospital</h3>
+                    <h3 className="text-sm font-medium">Cobros registrados en Hospital</h3>
                     {data.purchases.items.map((p) => (
                       <Item variant="outline" size="sm" asChild key={p.id}>
                         <article>

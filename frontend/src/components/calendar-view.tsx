@@ -29,6 +29,7 @@ import { NativeSelect, NativeSelectOption } from './ui/native-select';
 import { Spinner } from './ui/spinner';
 import { api, fetcher, type Me, type Contact } from '@/lib/api';
 import { dayInZone, zoneName } from '@/lib/format';
+import { appointmentStateLabels } from '@/lib/glossary';
 import { hospitalAppointment, hospitalOrigin, hospitalPatient } from '@/lib/hospital-links';
 import { TomorrowReminders } from './appointment-reminders';
 import { time, PersonAvatar, EmptyState, ErrorBox, Loading } from './workspace-shared';
@@ -483,18 +484,8 @@ export function AppointmentForm({
     </form>
   );
 }
-/** E-7 (FM-11): Hospital's appointment states in the desk's words; «in-progress» is «En consulta», never the raw code. */
-export const agendaStatusLabels: Record<string, string> = {
-  booked: 'Programada',
-  'cancelled-by-patient': 'Cancelada por paciente',
-  'cancelled-by-clinic': 'Cancelada por hospital',
-  arrived: 'Presente',
-  'in-progress': 'En consulta',
-  fulfilled: 'Atendida',
-  'no-show': 'No asistió',
-  'not-recorded': 'Sin registrar',
-  'entered-in-error': 'Registrada por error',
-};
+/** E-7 (FM-11) / D2-7: Hospital's appointment states in the desk's words — the glossary's, one table (`lib/glossary.ts`). */
+export const agendaStatusLabels = appointmentStateLabels;
 type TomorrowRow = { appointmentId?: string; startsAt: string; status: string };
 /** E-10: «Confirmó por WhatsApp» only for the same appointment at the same instant and still booked. A rescheduled
  *  appointment keeps its id and its old confirmed reminder (only pending ones are cancelled), so the id alone would
