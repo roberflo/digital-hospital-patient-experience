@@ -322,7 +322,7 @@ export function TeamWorkspace({
                         <TableCell className="whitespace-normal">
                           <div className="flex items-center gap-2">
                             <span className="font-medium">{m.name}</span>
-                            {m.subject === me.subject && <Badge variant="secondary">Tú</Badge>}
+                            {m.subject === me.subject && <Badge variant="secondary">Usted</Badge>}
                             {m.disabled && <Badge variant="outline">Desactivado</Badge>}
                           </div>
                           {/* On a phone the secondary columns read as one line and the actions stack here. */}
@@ -362,7 +362,7 @@ export function TeamWorkspace({
           {admin && (
             <p>
               Si un doctor tiene WhatsApp para pacientes, el agente ofrece un botón para escribirle
-              cuando un paciente pide hablar con una persona o con el doctor. Déjalo vacío para no
+              cuando un paciente pide hablar con una persona o con el doctor. Déjelo vacío para no
               ofrecerlo.
             </p>
           )}
@@ -381,10 +381,10 @@ export function TeamWorkspace({
               El administrador configura la cuenta y el rol en la identidad compartida del Hospital.
             </li>
             <li>La persona inicia sesión en Recepción con esa cuenta.</li>
-            <li>Aparece automáticamente en este equipo y ya puedes asignarle conversaciones.</li>
+            <li>Aparece automáticamente en este equipo y ya puede asignarle conversaciones.</li>
           </ol>
           <p className="text-sm text-muted-foreground">
-            La creación y los cambios de rol aún no están disponibles desde Recepción. No necesitas
+            La creación y los cambios de rol aún no están disponibles desde Recepción. No necesita
             crear otra contraseña aquí.
           </p>
           <DialogFooter>

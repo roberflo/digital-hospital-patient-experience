@@ -35,7 +35,7 @@ test('business admin gets hosted connection link and imports verified number wit
   });
   await page.goto('/whatsapp');
   // Meta's coexistence conditions are read before going to Kapso, not discovered after.
-  const coexistence = page.getByRole('note').filter({ hasText: 'Si eliges coexistencia' });
+  const coexistence = page.getByRole('note').filter({ hasText: 'Si elige coexistencia' });
   for (const condition of [
     'WhatsApp Business 2.24.17 o posterior',
     'no se puede cambiar después',
@@ -49,7 +49,7 @@ test('business admin gets hosted connection link and imports verified number wit
   await expect(hosted).toHaveAttribute('href', 'https://app.kapso.ai/whatsapp/setup/synthetic');
   await expect(hosted).toHaveAttribute('rel', 'noopener noreferrer');
   await page.getByRole('button', { name: 'Verificar conexión', exact: true }).click();
-  await expect(page.getByText('1 número(s) agregado(s) a tu hospital.')).toBeVisible();
+  await expect(page.getByText('1 número(s) agregado(s) a su hospital.')).toBeVisible();
   // The history opens the inbox filtered to that number (/inbox was retired on 2026-10-25).
   await expect(page.getByRole('link', { name: 'Consultar historial →' })).toHaveAttribute(
     'href',
@@ -69,7 +69,7 @@ test('staff cannot start onboarding and malformed provider links are rejected', 
     route.fulfill({ json: { name: 'Agente', role: 'agent' } }),
   );
   await page.goto('/whatsapp');
-  await expect(page.getByText('Conexión administrada por tu hospital')).toBeVisible();
+  await expect(page.getByText('Conexión administrada por su hospital')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Agregar mi número' })).toHaveCount(0);
 });
 test('onboarding reports retryable reception setup failure', async ({ page }) => {

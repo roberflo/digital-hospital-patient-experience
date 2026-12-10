@@ -22,12 +22,12 @@ export function agentNotice({
     : off
       ? role === 'admin'
         ? 'El agente está apagado para todo el hospital. Actívalo en Configuración.'
-        : 'El agente está apagado para todo el hospital. Pide al administrador que lo active.'
+        : 'El agente está apagado para todo el hospital. Pida al administrador que lo active.'
       : status === 'agent'
         ? 'El agente está atendiendo esta conversación.'
         : status === 'closed'
           ? 'La conversación está cerrada.'
-          : 'Tu equipo está a cargo. El agente está en pausa.';
+          : 'Su equipo está a cargo. El agente está en pausa.';
   return {
     text,
     /** The value for `StatusBadge`: an «agent» conversation nobody can answer is unattended (MR-46). */

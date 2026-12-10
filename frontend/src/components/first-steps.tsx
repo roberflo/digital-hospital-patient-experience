@@ -46,20 +46,20 @@ type Settings = {
 
 const copy: Record<StepId, { title: string; detail: string }> = {
   hospital: {
-    title: 'Conecta tu hospital',
-    detail: 'Recepción lee la agenda y los pacientes de tu hospital.',
+    title: 'Conecte su hospital',
+    detail: 'Recepción lee la agenda y los pacientes de su hospital.',
   },
   whatsapp: {
-    title: 'Conecta WhatsApp',
-    detail: 'Vincula el número donde escriben tus pacientes y actívalo para recibir mensajes.',
+    title: 'Conecte WhatsApp',
+    detail: 'Vincule el número donde escriben sus pacientes y actívelo para recibir mensajes.',
   },
   team: {
-    title: 'Incorpora a tu equipo',
-    detail: 'Al menos otra persona, además de ti, que atienda conversaciones.',
+    title: 'Incorpore a su equipo',
+    detail: 'Al menos otra persona, además de usted, que atienda conversaciones.',
   },
   agent: {
-    title: 'Activa el agente de recepción',
-    detail: 'Responde a tus pacientes y entrega la conversación a tu equipo cuando hace falta.',
+    title: 'Active el agente de recepción',
+    detail: 'Responde a sus pacientes y entrega la conversación a su equipo cuando hace falta.',
   },
 };
 const status: Record<StepState, string> = {
@@ -210,7 +210,7 @@ export function FirstSteps({ me, onNavigate }: { me: Me; onNavigate: (view: stri
           {need === 'activate' && channel && (
             <>
               <p className={note}>
-                {channel.name ?? 'Tu número'} está vinculado pero inactivo: todavía no entra ningún
+                {channel.name ?? 'Su número'} está vinculado pero inactivo: todavía no entra ningún
                 mensaje.
               </p>
               <Button size="sm" disabled={busy} onClick={() => activateChannel(channel)}>
@@ -220,8 +220,8 @@ export function FirstSteps({ me, onNavigate }: { me: Me; onNavigate: (view: stri
           )}
           {need === 'reception' && (
             <p className="text-sm text-destructive">
-              {channel?.name ?? 'Tu número'} está activo, pero todavía no recibimos mensajes de este
-              número. Pulsa Verificar conexión.
+              {channel?.name ?? 'Su número'} está activo, pero todavía no recibimos mensajes de este
+              número. Pulse Verificar conexión.
             </p>
           )}
           <WhatsAppLinkFlow flow={flow} />
@@ -232,8 +232,8 @@ export function FirstSteps({ me, onNavigate }: { me: Me; onNavigate: (view: stri
       state === 'pending' && (
         <>
           <p className={note}>
-            Las cuentas se crean en Hospital; aquí no hay alta. Comparte el enlace: cada persona
-            aparece en tu equipo al iniciar sesión con su cuenta del hospital.
+            Las cuentas se crean en Hospital; aquí no hay alta. Comparta el enlace: cada persona
+            aparece en su equipo al iniciar sesión con su cuenta del hospital.
           </p>
           <div className="flex flex-wrap gap-2">
             <CopyAccessLink size="sm" />
@@ -248,12 +248,12 @@ export function FirstSteps({ me, onNavigate }: { me: Me; onNavigate: (view: stri
         <>
           <p className={note}>
             {agentReady
-              ? 'Al activarlo, el agente atiende las conversaciones nuevas de tus números activos.'
-              : 'Primero conecta tu hospital y un número de WhatsApp que reciba mensajes: sin ellos el agente no puede responder.'}
+              ? 'Al activarlo, el agente atiende las conversaciones nuevas de sus números activos.'
+              : 'Primero conecte su hospital y un número de WhatsApp que reciba mensajes: sin ellos el agente no puede responder.'}
           </p>
           <ConfirmAction
             title="¿Activar el agente?"
-            description="Responderá a todos los pacientes que escriban a tus números activos."
+            description="Responderá a todos los pacientes que escriban a sus números activos."
             action="Activar agente"
             onConfirm={activateAgent}
           >

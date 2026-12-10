@@ -161,7 +161,7 @@ export function OpportunityCommercial({
                       }}
                     >
                       <NativeSelectOption value="">
-                        Selecciona consulta o tratamiento
+                        Seleccione consulta o tratamiento
                       </NativeSelectOption>
                       {services.data?.items.map((s) => (
                         <NativeSelectOption key={s.id} value={s.id}>

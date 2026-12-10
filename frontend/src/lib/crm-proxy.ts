@@ -47,7 +47,7 @@ export async function forward(req: NextRequest, { params }: Context, acting = tr
   if (!['GET', 'HEAD'].includes(req.method) && !sameOrigin(req))
     return NextResponse.json({ title: 'Origen inválido' }, { status: 403 });
   const token = await getToken({ req, secret: process.env.AUTH_SECRET });
-  if (!token?.accessToken) return NextResponse.json({ title: 'Inicia sesión' }, { status: 401 });
+  if (!token?.accessToken) return NextResponse.json({ title: 'Inicie sesión' }, { status: 401 });
   // Dueño de plataforma. La cookie de la elección es de todo el navegador, no de la pestaña: cada
   // petición dice en X-Acting-Expected qué recepción pintó su pantalla, y solo se actúa si es la
   // sellada para su `sub`. Si no, no se llama a la API. Antes del refresco: nada que conservar.
@@ -58,13 +58,13 @@ export async function forward(req: NextRequest, { params }: Context, acting = tr
     return refuseActing(409, 'acting_changed', 'La sesión de esta pestaña cambió.');
   if (acting && platform && !TENANTLESS.has(path.join('/'))) {
     if (!expected)
-      return refuseActing(403, 'acting_expected_required', 'Elige una recepción para continuar.');
+      return refuseActing(403, 'acting_expected_required', 'Elija una recepción para continuar.');
     const chosen = await readActing(req.cookies.get(actingCookieName())?.value, token.sub);
     if (!chosen)
       return refuseActing(
         409,
         'acting_expired',
-        'Tu elección caducó; elige la recepción de nuevo.',
+        'Su elección caducó; elija la recepción de nuevo.',
       );
     if (chosen.tenantId.toLowerCase() !== expected.toLowerCase())
       return refuseActing(409, 'acting_changed', 'Cambió de recepción en otra pestaña.');
@@ -75,7 +75,7 @@ export async function forward(req: NextRequest, { params }: Context, acting = tr
   if ((token.accessExpires ?? 0) < Date.now() + 60000) {
     if (!token.refreshToken)
       return NextResponse.json(
-        { title: 'Sesión expirada. Inicia sesión de nuevo.' },
+        { title: 'Sesión expirada. Inicie sesión de nuevo.' },
         { status: 401 },
       );
     try {
@@ -155,7 +155,7 @@ export async function forward(req: NextRequest, { params }: Context, acting = tr
       NextResponse.json(
         {
           title:
-            'No se pudo conectar con recepción. Si enviaste una operación, comprueba el historial antes de repetir.',
+            'No se pudo conectar con recepción. Si envió una operación, compruebe el historial antes de repetir.',
         },
         { status: 502 },
       ),

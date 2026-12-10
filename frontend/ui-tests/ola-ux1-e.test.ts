@@ -143,5 +143,5 @@ test('E11_login_does_not_promise_hospitals_session_and_says_why_the_password', (
   const html = renderToStaticMarkup(h(Login, {}));
   assert.doesNotMatch(html, /podrás continuar con ella/);
   assert.match(html, /mismo usuario y contraseña de Hospital/);
-  assert.match(html, /te pide la contraseña aunque Hospital esté abierto/);
+  assert.match(html, /le pide la contraseña aunque Hospital esté abierto/);
 });

@@ -33,12 +33,12 @@ export function phoneToSend(
   if (country === OTHER_COUNTRY) {
     // Criterio 30: 7, or 9 to 15 digits in all; 8 would read as a Salvadoran number.
     if (!local.trim().startsWith('+') || !/^(\d{7}|\d{9,15})$/.test(digits) || digits[0] === '0')
-      return { error: 'Escribe el número con + y su código de país.' };
+      return { error: 'Escriba el número con + y su código de país.' };
     phone = '+' + digits;
   } else {
     const chosen = phoneCountries.find((c) => c.code === country) ?? phoneCountries[0];
     if (digits.length !== chosen.digits)
-      return { error: `Escribe ${chosen.digits} dígitos para ${chosen.name}.` };
+      return { error: `Escriba ${chosen.digits} dígitos para ${chosen.name}.` };
     phone = '+' + chosen.code + digits;
   }
   return { phone: stored && whatsAppPhone(stored) === phone ? stored : phone };

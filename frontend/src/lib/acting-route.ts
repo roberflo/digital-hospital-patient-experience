@@ -18,7 +18,7 @@ const unreadable = 'No se pudo leer la lista de recepciones. No se eligió ningu
 export async function chooseActing(req: NextRequest) {
   if (!sameOrigin(req)) return refuse(403, 'Origen inválido');
   const token = await getToken({ req, secret: process.env.AUTH_SECRET });
-  if (!token?.accessToken || !token.sub) return refuse(401, 'Inicia sesión');
+  if (!token?.accessToken || !token.sub) return refuse(401, 'Inicie sesión');
   if (!isPlatformOwner(token.accessToken))
     return refuse(403, 'Solo el dueño de plataforma elige una recepción.');
   const tenantId = (await req.json().catch(() => null))?.tenantId;

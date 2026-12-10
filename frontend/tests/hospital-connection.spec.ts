@@ -41,7 +41,7 @@ test('connection verifies automatically and never asks the business for credenti
   );
   await expect(page.getByLabel('Secreto de conexión')).toHaveCount(0);
   await expect(page.getByText('Conectar o actualizar Hospital', { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('status')).toHaveText('Conectando con tu hospital…');
+  await expect(page.getByRole('status')).toHaveText('Conectando con su hospital…');
   await expect(page.getByRole('link', { name: 'Abrir agenda' })).toHaveCount(0);
   finishCheck();
   await expect(page.getByRole('status')).toHaveText('Hospital conectado');
@@ -126,7 +126,7 @@ test('connection outage keeps identity visible and offers a plain-language retry
   await expect(page.getByRole('status')).toHaveText('Conexión interrumpida');
   await expect(
     page.getByRole('alert').filter({ hasText: 'No pudimos comunicarnos con Hospital' }),
-  ).toContainText('Tu cuenta y tus datos siguen vinculados');
+  ).toContainText('Su cuenta y sus datos siguen vinculados');
   offline = false;
   await page.getByRole('button', { name: 'Volver a intentar' }).click();
   await expect(page.getByRole('status')).toHaveText('Hospital conectado');

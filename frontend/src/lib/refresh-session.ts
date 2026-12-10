@@ -63,7 +63,7 @@ export async function refreshSession(refreshToken: string): Promise<Tokens> {
     }
     if (!response.ok) {
       if (response.status === 400 && value?.error === 'invalid_grant')
-        throw new RefreshSessionError(401, 'Tu sesión terminó. Inicia sesión para continuar.');
+        throw new RefreshSessionError(401, 'Su sesión terminó. Inicie sesión para continuar.');
       // Invalid client credentials, rate limits and provider outages are not user session expiry.
       throw new RefreshSessionError(
         503,

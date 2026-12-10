@@ -47,18 +47,18 @@ export default function SessionRestored() {
           <CardTitle className="text-xl">
             <h1>
               {state === 'ready'
-                ? 'Ya puedes continuar'
+                ? 'Ya puede continuar'
                 : state === 'failed'
                   ? 'No pudimos recuperar el acceso'
-                  : 'Comprobando tu sesión…'}
+                  : 'Comprobando su sesión…'}
             </h1>
           </CardTitle>
           <CardDescription>
             {state === 'ready'
-              ? 'Tu sesión está activa. Vuelve a la pestaña donde estabas trabajando; tus borradores siguen allí.'
+              ? 'Su sesión está activa. Vuelva a la pestaña donde estaba trabajando; sus borradores siguen allí.'
               : state === 'failed'
-                ? 'Comprueba tu conexión e inicia sesión con tu cuenta del hospital.'
-                : 'Un momento, estamos validando tu acceso al hospital.'}
+                ? 'Compruebe su conexión e inicie sesión con su cuenta del hospital.'
+                : 'Un momento, estamos validando su acceso al hospital.'}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
@@ -71,7 +71,7 @@ export default function SessionRestored() {
             </Button>
           )}
           <FieldDescription className="text-center">
-            Puedes cerrar esta pestaña y volver manualmente si tu navegador no la cierra.
+            Puede cerrar esta pestaña y volver manualmente si su navegador no la cierra.
           </FieldDescription>
         </CardContent>
       </Card>

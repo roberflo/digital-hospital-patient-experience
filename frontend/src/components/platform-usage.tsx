@@ -114,7 +114,7 @@ export function UsageReport() {
           />
         </div>
         {!valid ? (
-          <p className="text-sm text-muted-foreground">Elige un mes (año y mes).</p>
+          <p className="text-sm text-muted-foreground">Elija un mes (año y mes).</p>
         ) : error || (data && !report) ? (
           <Alert variant="destructive">
             <AlertCircle />

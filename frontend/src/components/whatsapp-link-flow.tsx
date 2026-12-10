@@ -70,7 +70,7 @@ export function useWhatsAppConnect(admin: boolean, onSynced: () => unknown) {
       setWaiting(true);
       void verify();
     }
-    if (returned === 'failed') setError('La conexión no se completó. Puedes volver a intentarlo.');
+    if (returned === 'failed') setError('La conexión no se completó. Puede volver a intentarlo.');
   }, [admin, verify]);
   useEffect(() => {
     if (!waiting || attempts >= 20) return;
@@ -137,11 +137,11 @@ export function WhatsAppLinkFlow({ flow }: { flow: ReturnType<typeof useWhatsApp
         <Item variant="outline">
           <ItemContent>
             <ItemTitle>
-              <h2>Tu enlace está listo</h2>
+              <h2>Su enlace está listo</h2>
             </ItemTitle>
             <ItemDescription>
-              Vincula tu número en Kapso, nuestro proveedor de WhatsApp, y regresa a esta pestaña
-              cuando termines.
+              Vincule su número en Kapso, nuestro proveedor de WhatsApp, y regrese a esta pestaña
+              cuando termine.
             </ItemDescription>
           </ItemContent>
           <ItemActions className="basis-full">
@@ -169,8 +169,8 @@ export function WhatsAppLinkFlow({ flow }: { flow: ReturnType<typeof useWhatsApp
       {waiting && (
         <p className="text-sm text-muted-foreground" role="status">
           {attempts < 20
-            ? 'Esperando la conexión. Al volver, verificaremos tus números automáticamente.'
-            : 'Puedes seguir en Kapso. Cuando termines, pulsa Verificar conexión.'}
+            ? 'Esperando la conexión. Al volver, verificaremos sus números automáticamente.'
+            : 'Puede seguir en Kapso. Cuando termine, pulse Verificar conexión.'}
         </p>
       )}
       {result && (
@@ -179,10 +179,10 @@ export function WhatsAppLinkFlow({ flow }: { flow: ReturnType<typeof useWhatsApp
           <AlertDescription>
             <p>
               {result.added > 0
-                ? `${result.added} número(s) agregado(s) a tu hospital.`
+                ? `${result.added} número(s) agregado(s) a su hospital.`
                 : result.connected > 0
-                  ? 'Tus números conectados están actualizados.'
-                  : 'Todavía no encontramos un número conectado. Completa los pasos en Kapso y vuelve a verificar.'}
+                  ? 'Sus números conectados están actualizados.'
+                  : 'Todavía no encontramos un número conectado. Complete los pasos en Kapso y vuelva a verificar.'}
             </p>
             {result.warnings.map((w) => (
               <p key={w} className="font-medium text-foreground">

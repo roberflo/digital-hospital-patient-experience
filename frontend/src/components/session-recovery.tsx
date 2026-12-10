@@ -77,8 +77,8 @@ function Recovery({ children }: { children: ReactNode }) {
               refusal?.code === 'hospital_not_onboarded'
                 ? refusal.title
                 : response.status === 403
-                  ? 'Esta cuenta no tiene acceso al hospital. Entra con tu cuenta anterior o consulta al administrador.'
-                  : 'No pudimos comprobar la sesión. Revisa tu conexión e inténtalo de nuevo.',
+                  ? 'Esta cuenta no tiene acceso al hospital. Entre con su cuenta anterior o consulte al administrador.'
+                  : 'No pudimos comprobar la sesión. Revise su conexión e inténtelo de nuevo.',
             );
           return;
         }
@@ -106,11 +106,11 @@ function Recovery({ children }: { children: ReactNode }) {
           setError('');
           // SWR revalidates reads only. Failed sends and edits must be submitted by the user.
           await mutate(() => true);
-          toast.success('Sesión recuperada. Puedes continuar.');
+          toast.success('Sesión recuperada. Puede continuar.');
         }
       } catch {
         if (alive && isSessionPaused())
-          setError('No pudimos conectar. Tu trabajo sigue abierto; vuelve a comprobar la sesión.');
+          setError('No pudimos conectar. Su trabajo sigue abierto; vuelva a comprobar la sesión.');
       } finally {
         pending = false;
         if (alive) setChecking(false);
@@ -166,9 +166,9 @@ function Recovery({ children }: { children: ReactNode }) {
             <div className="flex size-10 items-center justify-center self-center rounded-md bg-muted sm:self-start">
               <LockKeyhole className="size-5" />
             </div>
-            <DialogTitle>Tu sesión terminó</DialogTitle>
+            <DialogTitle>Su sesión terminó</DialogTitle>
             <DialogDescription>
-              Vuelve a iniciar sesión para continuar. Esta pantalla y tus borradores siguen abiertos
+              Vuelva a iniciar sesión para continuar. Esta pantalla y sus borradores siguen abiertos
               en esta pestaña.
             </DialogDescription>
           </DialogHeader>
@@ -184,8 +184,8 @@ function Recovery({ children }: { children: ReactNode }) {
               </a>
             </Button>
             <p className="text-xs text-muted-foreground">
-              El acceso se abre en otra pestaña. Al terminar, vuelve aquí: recuperaremos tu sesión
-              sin recargar tu trabajo. No cierres esta pestaña.
+              El acceso se abre en otra pestaña. Al terminar, vuelva aquí: recuperaremos su sesión
+              sin recargar su trabajo. No cierre esta pestaña.
             </p>
           </div>
           <Button

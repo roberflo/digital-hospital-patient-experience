@@ -138,7 +138,7 @@ export default function PlatformWorkspace({
           <p className="text-muted-foreground">
             {actingFor
               ? 'Conexión con Hospital y WhatsApp. La atención, los contactos y los ajustes son del hospital.'
-              : 'Elige la recepción que vas a configurar.'}
+              : 'Elija la recepción que va a configurar.'}
           </p>
         </div>
         {state === 'acting_changed' ? (
@@ -150,7 +150,7 @@ export default function PlatformWorkspace({
             <AlertDescription className="gap-3">
               <p>
                 Esta pestaña mostraba {actingFor?.name ?? 'otra recepción'} y ya no actúa en su
-                nombre. No se envió nada. Recarga para ver la recepción actual.
+                nombre. No se envió nada. Recargue para ver la recepción actual.
               </p>
               <Button size="sm" onClick={() => window.location.assign('/')}>
                 <RefreshCw /> Recargar
@@ -161,7 +161,7 @@ export default function PlatformWorkspace({
           <Alert>
             <AlertCircle />
             <AlertTitle className="line-clamp-none">
-              Tu elección caducó; elige la recepción de nuevo.
+              Su elección caducó; elija la recepción de nuevo.
             </AlertTitle>
             <AlertDescription className="gap-3">
               <p>

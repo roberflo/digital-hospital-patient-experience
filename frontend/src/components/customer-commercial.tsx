@@ -117,7 +117,7 @@ export function CustomerCommercial({
                       </ItemGroup>
                     ) : (
                       <p className={hint}>
-                        No hay clientes con este teléfono. Puedes vincular el expediente del
+                        No hay clientes con este teléfono. Puede vincular el expediente del
                         paciente o registrar su primera compra desde una oportunidad.
                       </p>
                     )}

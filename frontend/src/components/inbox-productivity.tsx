@@ -95,13 +95,13 @@ export function SavedInboxViews({
           <Settings2 />
         </Button>
       </div>
-      {error && <p className="text-xs text-muted-foreground">No se pudieron cargar tus vistas.</p>}
+      {error && <p className="text-xs text-muted-foreground">No se pudieron cargar sus vistas.</p>}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-dvh overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Mis vistas de bandeja</DialogTitle>
             <DialogDescription>
-              Guarda los filtros actuales para volver a usarlos. Las vistas son personales y se
+              Guarde los filtros actuales para volver a usarlos. Las vistas son personales y se
               conservan entre sesiones.
             </DialogDescription>
           </DialogHeader>
@@ -424,7 +424,7 @@ export function ConversationMacros({
                       <ItemActions>
                         <ConfirmAction
                           title={`¿Eliminar la acción rápida «${m.name}»?`}
-                          description="Tu equipo dejará de verla en Acciones rápidas."
+                          description="Su equipo dejará de verla en Acciones rápidas."
                           action="Eliminar acción rápida"
                           destructive
                           onConfirm={async () => {

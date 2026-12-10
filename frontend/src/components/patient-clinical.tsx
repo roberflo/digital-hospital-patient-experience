@@ -147,11 +147,11 @@ function ClinicalRead<T>({
         const message = err.message as string;
         setError(
           message.includes('doctor_login_required')
-            ? 'Inicia sesión con tu cuenta médica de Hospital para consultar el expediente.'
+            ? 'Inicie sesión con su cuenta médica de Hospital para consultar el expediente.'
             : err.status === 403
-              ? 'No tienes acceso clínico. Comprueba tu cuenta médica y que sigues a cargo de esta conversación.'
+              ? 'No tiene acceso clínico. Compruebe su cuenta médica y que sigue a cargo de esta conversación.'
               : err.status === 404
-                ? 'No se pudo verificar el paciente o el documento. Comprueba el vínculo y el teléfono en Hospital.'
+                ? 'No se pudo verificar el paciente o el documento. Compruebe el vínculo y el teléfono en Hospital.'
                 : message.includes('not_configured')
                   ? 'Este negocio todavía no tiene configurada la conexión con Hospital.'
                   : message,
@@ -469,7 +469,7 @@ function ClinicalReader({ chat }: { chat: Chat }) {
                           )}
                           {!readable && (
                             <p className="text-xs text-muted-foreground">
-                              Detalle disponible en Hospital según tus permisos.
+                              Detalle disponible en Hospital según sus permisos.
                             </p>
                           )}
                         </ItemContent>
@@ -547,8 +547,8 @@ export function PatientClinical({ chat, me }: { chat: Chat; me: Me }) {
       {!allowed && (
         <span className="max-w-72 text-xs text-muted-foreground">
           {!chat.contact.patientId
-            ? 'Vincula al paciente con Hospital desde sus detalles.'
-            : 'Toma la conversación o solicita que te la asignen para consultar el expediente.'}
+            ? 'Vincule al paciente con Hospital desde sus detalles.'
+            : 'Tome la conversación o solicite que se la asignen para consultar el expediente.'}
         </span>
       )}
       <Dialog open={open && allowed} onOpenChange={setOpen}>

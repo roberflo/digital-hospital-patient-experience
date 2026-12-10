@@ -514,7 +514,7 @@ export function ChatPanel({
         <p className="text-sm text-muted-foreground">
           {chat.contact.patientId
             ? 'Paciente vinculado. El teléfono se verifica en cada consulta.'
-            : 'Vincula el expediente para consultar agenda y recetas.'}
+            : 'Vincule el expediente para consultar agenda y recetas.'}
         </p>
         <Button variant="outline" size="sm" className="w-full" onClick={() => setPatient(true)}>
           {chat.contact.patientId ? 'Ver paciente vinculado' : 'Vincular paciente'}
@@ -697,7 +697,7 @@ export function ChatPanel({
               <ConfirmAction
                 ask={c.status !== 'agent'}
                 title="¿Activar el agente en esta conversación?"
-                description="La conversación quedará sin responsable y el agente responderá los próximos mensajes del paciente por WhatsApp. Tu equipo puede retomarla en cualquier momento."
+                description="La conversación quedará sin responsable y el agente responderá los próximos mensajes del paciente por WhatsApp. Su equipo puede retomarla en cualquier momento."
                 action="Activar agente"
                 onConfirm={() =>
                   action(
@@ -974,7 +974,7 @@ export function ChatPanel({
             aria-keyshortcuts="Control+Enter Meta+Enter"
             rows={2}
             className="min-h-14"
-            placeholder="Escribe un mensaje para el paciente…"
+            placeholder="Escriba un mensaje para el paciente…"
             value={body}
             onChange={(e) => setBody(e.target.value)}
             onKeyDown={(e) => {
@@ -1032,10 +1032,10 @@ export function ChatPanel({
             {/* On a phone the help takes its own line under the buttons. */}
             <small className="order-last min-w-0 basis-full px-1 text-xs text-muted-foreground sm:order-none sm:flex-1 sm:basis-0">
               {!canReply
-                ? 'Solicita la transferencia al responsable para responder.'
+                ? 'Solicite la transferencia al responsable para responder.'
                 : blocked
                   ? 'Enviar no está disponible por ahora.'
-                  : 'Al responder, tomarás la conversación · ⌘/Ctrl+Enter envía'}
+                  : 'Al responder, tomará la conversación · ⌘/Ctrl+Enter envía'}
             </small>
             <Button
               type="submit"
@@ -1071,7 +1071,7 @@ export function ChatPanel({
       )}
       <FormDialog
         title="Nota interna"
-        description="Visible para tu equipo; no se envía por WhatsApp."
+        description="Visible para su equipo; no se envía por WhatsApp."
         open={note}
         onClose={() => setNote(false)}
         fields={[{ name: 'body', label: 'Nota de seguimiento', type: 'textarea', required: true }]}
@@ -1088,7 +1088,7 @@ export function ChatPanel({
         title="Guardar en el expediente"
         description={
           <>
-            {`«${record?.mediaName || 'Archivo sin nombre'}» pasa del WhatsApp del paciente a su expediente en Hospital, a tu nombre. Recepción no guarda una copia.`}
+            {`«${record?.mediaName || 'Archivo sin nombre'}» pasa del WhatsApp del paciente a su expediente en Hospital, a su nombre. Recepción no guarda una copia.`}
             {record?.type === 'image' && (
               <img
                 src={`/api/crm/messages/${record.id}/media`}

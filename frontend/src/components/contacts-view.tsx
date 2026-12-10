@@ -109,11 +109,11 @@ export function ContactsView({ search }: { search: string }) {
             </div>
           ) : search.trim() ? (
             <EmptyState icon={Users} title={`Sin resultados para «${search.trim()}»`}>
-              Prueba con otra parte del nombre o del teléfono.
+              Pruebe con otra parte del nombre o del teléfono.
             </EmptyState>
           ) : (
-            <EmptyState icon={Users} title="Tu próxima relación empieza aquí">
-              Agrega un contacto o recibe su primer mensaje por WhatsApp.
+            <EmptyState icon={Users} title="Su próxima relación empieza aquí">
+              Agregue un contacto o reciba su primer mensaje por WhatsApp.
             </EmptyState>
           )}
         </CardContent>
@@ -164,7 +164,7 @@ export function ContactsView({ search }: { search: string }) {
             required: true,
             value: edit?.phone,
             description:
-              'Elige el país y escribe el número. Para otro país, elige «Otro» y escríbelo con + y su código.',
+              'Elija el país y escriba el número. Para otro país, elija «Otro» y escríbalo con + y su código.',
           },
           { name: 'email', label: 'Correo electrónico', type: 'email', value: edit?.email },
           { name: 'tags', label: 'Etiquetas', value: edit?.tags },

@@ -55,7 +55,7 @@ test('a wrong account twice stops with an alert instead of looping', async ({ pa
   await page.locator('#password').fill(devPassword());
   await page.locator('#kc-login').click();
   await expect(
-    page.getByRole('alert').filter({ hasText: 'Entraste con una cuenta distinta' }),
+    page.getByRole('alert').filter({ hasText: 'Entró con una cuenta distinta' }),
   ).toBeVisible();
   expect(page.url()).toContain('step=2');
   await expect(

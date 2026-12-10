@@ -36,23 +36,23 @@ export default function Login({
           <CardHeader className="text-center">
             <CardTitle className="text-xl">
               <h1>
-                {returnTo === '/session-restored' ? 'Recupera tu sesión' : 'Bienvenido a recepción'}
+                {returnTo === '/session-restored' ? 'Recupere su sesión' : 'Bienvenido a recepción'}
               </h1>
             </CardTitle>
-            <CardDescription>Inicia sesión para continuar con la atención.</CardDescription>
+            <CardDescription>Inicie sesión para continuar con la atención.</CardDescription>
           </CardHeader>
           <CardContent>
             <FieldGroup>
               {auto && (
                 <p className="text-center text-sm text-muted-foreground" role="status">
-                  Conectando con tu cuenta del hospital…
+                  Conectando con su cuenta del hospital…
                 </p>
               )}
               {hospital?.step === 2 && (
                 <Alert variant="destructive">
                   <AlertCircle />
                   <AlertDescription>
-                    Entraste con una cuenta distinta a la de Hospital. Cierra sesión o continúa con
+                    Entró con una cuenta distinta a la de Hospital. Cierre sesión o continúe con
                     la cuenta del hospital correcto.
                   </AlertDescription>
                 </Alert>
@@ -65,9 +65,9 @@ export default function Login({
                 {/* E-11 (UX-5): Hospital's session is not reused (OQ-L1: its station lock forbids silent sign-in),
                     so the password is asked here too — said, not promised away. */}
                 <FieldDescription className="text-center">
-                  Usa el mismo usuario y contraseña de Hospital. Por seguridad, Recepción te pide la
+                  Use el mismo usuario y contraseña de Hospital. Por seguridad, Recepción le pide la
                   contraseña aunque Hospital esté abierto: así nadie entra con una sesión que
-                  dejaste abierta en otro equipo. Reconoceremos tu hospital y conservaremos tus
+                  dejó abierta en otro equipo. Reconoceremos su hospital y conservaremos sus
                   permisos.
                 </FieldDescription>
               </Field>
@@ -75,7 +75,7 @@ export default function Login({
           </CardContent>
         </Card>
         <FieldDescription className="px-6 text-center">
-          Tu acceso conserva los permisos del hospital.
+          Su acceso conserva los permisos del hospital.
         </FieldDescription>
       </div>
     </main>

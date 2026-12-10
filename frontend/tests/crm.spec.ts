@@ -73,7 +73,7 @@ test('contact creation and pipeline work through authenticated BFF', async ({ pa
   const phone = page.getByLabel('Teléfono', { exact: true });
   await phone.fill('7000');
   await phone.blur(); // said on leaving the number, not while typing
-  await expect(phone).toHaveAccessibleDescription('Escribe 8 dígitos para El Salvador.');
+  await expect(phone).toHaveAccessibleDescription('Escriba 8 dígitos para El Salvador.');
   await phone.fill(local);
   const created = page.waitForRequest(
     (r) => r.method() === 'POST' && new URL(r.url()).pathname.endsWith('/contacts'),
@@ -100,7 +100,7 @@ test('settings and connection state are honest; mobile layout fits', async ({ pa
   await login(page);
   await nav(page, 'Configuración');
   await expect(
-    page.getByRole('heading', { name: 'Tu hospital y su guía de atención' }),
+    page.getByRole('heading', { name: 'Su hospital y su guía de atención' }),
   ).toBeVisible();
   const settings = await (await page.request.get('/api/crm/settings')).json();
   const sendLabel = settings.sendEnabled
@@ -422,7 +422,7 @@ test('MR-17 pickers and cards find the patient on the server, past the 100 on pa
   await expect.poll(() => appointments.length).toBe(2);
   expect(appointments[1]).toMatchObject({ action: 'cancel', contactId: old.id });
   expect(reads.some((u) => u.searchParams.get('patientId') === PATIENT)).toBe(true);
-  await expect(page.getByText(/Vincula este paciente/)).toHaveCount(0);
+  await expect(page.getByText(/Vincule este paciente/)).toHaveCount(0);
 });
 
 test('MR-18 the attention mode travels as status=; an empty filtered list offers to clear filters', async ({
@@ -770,7 +770,7 @@ test('MR-28 a failed settings read offers «Reintentar»', async ({ page }) => {
   fail = false;
   await page.getByRole('button', { name: 'Reintentar', exact: true }).click();
   await expect(
-    page.getByRole('heading', { name: 'Tu hospital y su guía de atención' }),
+    page.getByRole('heading', { name: 'Su hospital y su guía de atención' }),
   ).toBeVisible();
 });
 

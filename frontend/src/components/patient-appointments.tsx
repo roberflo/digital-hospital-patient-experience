@@ -57,7 +57,7 @@ export function PatientAppointments({ contact, me }: { contact: Contact; me: Me 
       </div>
       {!contact.patientId ? (
         <p className="text-xs text-muted-foreground">
-          Vincula el expediente para consultar las citas del paciente.
+          Vincule el expediente para consultar las citas del paciente.
         </p>
       ) : (
         <>

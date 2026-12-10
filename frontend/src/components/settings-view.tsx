@@ -97,7 +97,7 @@ export function SettingsView({ me }: { me: Me }) {
   if (me.role !== 'admin')
     return (
       <EmptyState icon={ShieldCheck} title="Solo administradores">
-        Tu administrador gestiona las conexiones y la guía del negocio.
+        Su administrador gestiona las conexiones y la guía del negocio.
       </EmptyState>
     );
   return (
@@ -120,7 +120,7 @@ export function SettingsView({ me }: { me: Me }) {
             <Card className="min-w-0 lg:col-span-3">
               <CardHeader>
                 <CardTitle>
-                  <h2>Tu hospital y su guía de atención</h2>
+                  <h2>Su hospital y su guía de atención</h2>
                 </CardTitle>
               </CardHeader>
               <CardContent className="flex flex-col gap-6">
@@ -227,7 +227,7 @@ export function SettingsView({ me }: { me: Me }) {
                         maxLength={20}
                       />
                       <FieldDescription>
-                        El agente lo envía al paciente cada vez que deriva una conversación a tu
+                        El agente lo envía al paciente cada vez que deriva una conversación a su
                         equipo, con un botón para llamar. Puede ser un número corto, como 132 o 911.
                       </FieldDescription>
                     </UiField>
@@ -299,7 +299,7 @@ export function SettingsView({ me }: { me: Me }) {
                   })}
                 </div>
                 <p className="text-sm text-muted-foreground">
-                  Tu cuenta del Hospital reúne a tu equipo, pacientes y agenda. Google y WhatsApp te
+                  Su cuenta del Hospital reúne a su equipo, pacientes y agenda. Google y WhatsApp le
                   pedirán autorización al conectarlos.
                 </p>
                 <a

@@ -292,7 +292,7 @@ export function AppointmentForm({
           );
           toast[result.overlaps ? 'warning' : 'success'](
             result.overlaps
-              ? 'Cita registrada con solapamiento: verifica la agenda.'
+              ? 'Cita registrada con solapamiento: verifique la agenda.'
               : 'Agenda actualizada',
           );
           appointment.done();
@@ -315,7 +315,7 @@ export function AppointmentForm({
             patientId={modify?.patientId ?? patient?.patientId}
             contactId={patient?.contactId}
             linkedOnly
-            empty="Selecciona un paciente"
+            empty="Seleccione un paciente"
             required
             onChange={setContactId}
           />
@@ -393,7 +393,7 @@ export function AppointmentForm({
         )}
         {availability && !availability.professionals.length && (
           <p className="text-sm text-muted-foreground">
-            No hay doctores con horario ese día. Elige otra fecha o pide al administrador que cargue
+            No hay doctores con horario ese día. Elija otra fecha o pida al administrador que cargue
             los horarios en Hospital.
           </p>
         )}
@@ -402,7 +402,7 @@ export function AppointmentForm({
             className="flex flex-col items-start gap-2 text-sm text-muted-foreground"
             role="status"
           >
-            Ningún doctor tiene horario disponible en esta fecha. Elige otro día.{' '}
+            Ningún doctor tiene horario disponible en esta fecha. Elija otro día.{' '}
             {nextOpenDay && (
               <Button
                 type="button"
@@ -423,7 +423,7 @@ export function AppointmentForm({
             onChange={(e) => setDoctor(e.target.value)}
             required
           >
-            <NativeSelectOption value="">Selecciona un doctor</NativeSelectOption>
+            <NativeSelectOption value="">Seleccione un doctor</NativeSelectOption>
             {availability?.professionals.map((p) => (
               <NativeSelectOption value={p.clinicianId} key={p.clinicianId}>
                 {doctorName(p.clinicianName)}
@@ -440,7 +440,7 @@ export function AppointmentForm({
             required
             onChange={(e) => setSlotStart(e.target.value)}
           >
-            <NativeSelectOption value="">Selecciona un horario</NativeSelectOption>
+            <NativeSelectOption value="">Seleccione un horario</NativeSelectOption>
             {slots.map((s) => (
               <NativeSelectOption key={s.startsAt} value={s.startsAt}>
                 {time(s.startsAt, me.tenant.timeZone)} · {s.durationMinutes} min
@@ -449,7 +449,7 @@ export function AppointmentForm({
           </NativeSelect>
           {doctor && availability && !slots.length && (
             <FieldDescription>
-              No hay cupos disponibles para este doctor en la fecha seleccionada. Cambia el día o el
+              No hay cupos disponibles para este doctor en la fecha seleccionada. Cambie el día o el
               doctor.
             </FieldDescription>
           )}
@@ -675,20 +675,20 @@ export function CalendarView({ search, me }: { search: string; me: Me }) {
           ) : !rows?.length ? (
             <EmptyState
               icon={CalendarDays}
-              title={error ? 'Revisa la conexión de tu hospital' : 'Un día por organizar'}
+              title={error ? 'Revise la conexión de su hospital' : 'Un día por organizar'}
             >
               {notConfigured ? (
                 <>
-                  <span>Estás en «{me.tenant.name}», que aún no tiene una agenda conectada.</span>
+                  <span>Está en «{me.tenant.name}», que aún no tiene una agenda conectada.</span>
                   <span className="mt-2 block">
-                    Revisa la conexión o entra con tu cuenta del Hospital desde «Mi hospital».
+                    Revise la conexión o entre con su cuenta del Hospital desde «Mi hospital».
                   </span>
                   <Button className="mt-4" variant="outline" asChild>
                     <a href="/?view=hospital">Revisar conexión con Hospital</a>
                   </Button>
                 </>
               ) : error ? (
-                'No pudimos consultar Hospital. Revisa la conexión y vuelve a intentar.'
+                'No pudimos consultar Hospital. Revise la conexión y vuelva a intentar.'
               ) : (
                 'No hay citas para esta fecha.'
               )}
@@ -749,7 +749,7 @@ export function CalendarView({ search, me }: { search: string; me: Me }) {
               value={cancelReason}
               onChange={(e) => setCancelReason(e.target.value)}
             >
-              <NativeSelectOption value="">Selecciona un motivo</NativeSelectOption>
+              <NativeSelectOption value="">Seleccione un motivo</NativeSelectOption>
               <NativeSelectOption value="patient-requested">
                 El paciente lo pidió
               </NativeSelectOption>
@@ -781,7 +781,7 @@ export function CalendarView({ search, me }: { search: string; me: Me }) {
                     '/contacts?patientId=' + encodeURIComponent(cancel.patientId),
                   );
                   if (!c) {
-                    toast.error('Vincula este paciente a un contacto antes de cancelar.');
+                    toast.error('Vincule este paciente a un contacto antes de cancelar.');
                     return;
                   }
                   await appointment.save({

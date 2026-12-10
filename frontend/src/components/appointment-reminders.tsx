@@ -267,8 +267,8 @@ export function AppointmentReminders({ me }: { me: Me }) {
                 </p>
               )}
               <p className={hint}>
-                {data.consentingContacts} pacientes vinculados con autorización. Regístrala en la
-                ficha de la conversación o pide al paciente escribir ACTIVAR RECORDATORIOS. El
+                {data.consentingContacts} pacientes vinculados con autorización. Regístrela en la
+                ficha de la conversación o pida al paciente escribir ACTIVAR RECORDATORIOS. El
                 paciente los desactiva con el botón «No más recordatorios» o escribiendo BAJA.
               </p>
               <p className={hint}>
@@ -464,7 +464,7 @@ export function TomorrowReminders({ me }: { me: Me }) {
           <Alert variant="destructive">
             <AlertCircle />
             <AlertDescription>
-              No se pudo consultar los recordatorios de mañana. Revisa la agenda antes de llamar.
+              No se pudo consultar los recordatorios de mañana. Revise la agenda antes de llamar.
             </AlertDescription>
           </Alert>
         )}
@@ -536,7 +536,7 @@ export function ReminderConsent({ contactId }: { contactId: string }) {
           <p className={hint}>
             {data.enabled
               ? 'El paciente autorizó recordatorios por WhatsApp.'
-              : 'Registra la autorización sólo cuando el paciente haya aceptado recibir avisos.'}{' '}
+              : 'Registre la autorización sólo cuando el paciente haya aceptado recibir avisos.'}{' '}
             A las 09:00 del día anterior y una hora antes.
           </p>
           <Button
@@ -563,7 +563,7 @@ export function ReminderConsent({ contactId }: { contactId: string }) {
               ? 'Desactivar avisos del paciente'
               : 'Registrar autorización del paciente'}
           </Button>
-          {!data.linked && <p className={hint}>Vincula primero el expediente de Hospital.</p>}
+          {!data.linked && <p className={hint}>Vincule primero el expediente de Hospital.</p>}
         </>
       )}
     </section>

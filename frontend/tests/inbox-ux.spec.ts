@@ -634,13 +634,13 @@ test('R37-7 an inbox address with status=human opens on people, and a manual cha
   await page.getByRole('button', { name: 'Todas', exact: true }).click();
   await expect.poll(() => new URL(page.url()).searchParams.has('status')).toBe(false);
 });
-test('RB-2 «Esperando a tu equipo» opens «Necesitan respuesta», and turning it off drops needsReply=', async ({
+test('RB-2 «Esperando a su equipo» opens «Necesitan respuesta», and turning it off drops needsReply=', async ({
   page,
 }) => {
   const seen = await serveInbox(page, () => [chat('Ana Sintética')]);
   await login(page);
   await page.goto('/');
-  await page.getByRole('link', { name: /Esperando a tu equipo/ }).click();
+  await page.getByRole('link', { name: /Esperando a su equipo/ }).click();
   const toggle = page.getByRole('button', { name: 'Necesitan respuesta', exact: true });
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => new URL(seen.at(-1)!.url()).searchParams.get('needsReply')).toBe('true');

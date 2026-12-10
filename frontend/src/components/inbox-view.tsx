@@ -342,7 +342,7 @@ export function InboxView({
           <Alert role="none">
             <WifiOff />
             <AlertDescription>
-              Sin conexión; lo que ves puede estar desactualizado.
+              Sin conexión; lo que ve puede estar desactualizado.
             </AlertDescription>
           </Alert>
         )}
@@ -571,7 +571,7 @@ export function InboxView({
                       onChange={(e) => setBulkTarget(e.target.value)}
                     >
                       <NativeSelectOption value="" disabled>
-                        Elige un responsable
+                        Elija un responsable
                       </NativeSelectOption>
                       <NativeSelectOption value="none">Quitar responsable</NativeSelectOption>
                       {workload?.members
@@ -799,14 +799,14 @@ export function InboxView({
                   <h2>Todo comienza con una conversación</h2>
                 </EmptyTitle>
                 <EmptyDescription>
-                  Selecciona un paciente para ver sus mensajes,
+                  Seleccione un paciente para ver sus mensajes,
                   <br />
                   consultar el contexto y continuar la atención.
                 </EmptyDescription>
               </EmptyHeader>
               <EmptyContent>
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <ShieldCheck className="size-4" /> Información disponible según tus permisos
+                  <ShieldCheck className="size-4" /> Información disponible según sus permisos
                 </div>
               </EmptyContent>
             </Empty>

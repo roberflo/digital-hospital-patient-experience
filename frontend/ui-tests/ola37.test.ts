@@ -108,7 +108,7 @@ test('RB_2_waiting_for_the_team_opens_needs_reply', () => {
     h(DashboardView, { stats: { human: 2, needsReply: 5 }, onNavigate() {} }),
   );
   const card =
-    /<a[^>]*href="([^"]*)"((?:(?!<\/a>).)*Esperando a tu equipo(?:(?!<\/a>).)*)<\/a>/.exec(html);
+    /<a[^>]*href="([^"]*)"((?:(?!<\/a>).)*Esperando a su equipo(?:(?!<\/a>).)*)<\/a>/.exec(html);
   assert.equal(card?.[1].replaceAll('&amp;', '&'), '/?view=inbox&needsReply=true');
   assert.match(card?.[2] ?? '', />5</, 'la cifra es needsReply');
 });
@@ -269,7 +269,7 @@ test('M_4_R37_6_the_inbox_with_a_failed_read_shows_the_error_with_retry', () => 
   const html = inbox({ error: new Error('Error del servidor') });
   assert.ok(html.includes('No pudimos cargar las conversaciones'));
   assert.ok(button(html, 'Reintentar'));
-  assert.ok(!html.includes('Cargando tu espacio'));
+  assert.ok(!html.includes('Cargando su espacio'));
 });
 test('M_4_R37_7_the_inbox_opened_with_status_human_starts_on_people', () => {
   const html = inbox({ search: '?view=inbox&status=human' });
