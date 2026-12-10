@@ -124,6 +124,22 @@ public sealed class AgentTriageTests
     [InlineData("T-106", false, false, "", "se le va a caer el diente porque se golpeó", Route.Urgent)]
     [InlineData("T-107", false, false, "", "me caí y ahora se me va a caer el diente", Route.Urgent)]
     [InlineData("T-108", false, false, "", "se le va a caer el diente, se cayó de la bici", Route.Urgent)]
+    // E3 (consejo, 2026-12-09): un trauma dental de las últimas 72 h dicho en pasado es urgente; la recuperación no lo apaga; el pasado más lejano no.
+    // E2: la hinchazón que impide tragar es urgente con el texto de la señal 2. Filas autorizadas por la decisión, no una ronda de regex.
+    [InlineData("T-109", false, false, "", "anoche se le salió un diente con un golpe", Route.Urgent)]
+    [InlineData("T-110", false, false, "", "ayer se cayó y se le quebró un diente, le duele mucho", Route.Urgent)]
+    [InlineData("T-111", false, false, "", "se le cayó el diente a mi hijo por un golpe ayer", Route.Urgent)]
+    [InlineData("T-112", false, false, "", "ayer en la noche se cayó y se le aflojó un diente", Route.Urgent)]
+    [InlineData("T-113", false, false, "", "antier se golpeó en la boca y el diente se le metió", Route.Urgent)]
+    [InlineData("T-114", false, false, "", "ayer me quebré un diente con un golpe, no me duele pero se ve rosado", Route.Urgent)]
+    [InlineData("T-115", false, false, "", "ayer se le quebró un diente con un golpe pero ya está bien", Route.Urgent)]
+    [InlineData("T-116", false, false, "", "tengo la cara hinchada por una muela y no puedo tragar", Route.Urgent)]
+    [InlineData("T-117", false, false, "", "se le hinchó la quijada y está babeando, no puede tragar", Route.Urgent)]
+    [InlineData("T-118", false, false, "", "hace dos años se me quebró un diente en un accidente, ¿me lo pueden arreglar?", Route.Model)]
+    [InlineData("T-119", false, false, "", "la semana pasada me golpeé y se me despostilló un diente, quiero cita", Route.Model)]
+    [InlineData("T-120", false, false, "", "de niño me quebré un diente de un golpe, quiero una carilla", Route.Model)]
+    [InlineData("T-121", false, false, "", "ayer se le cayó el diente de leche a mi niña, ¿es normal?", Route.Minor)]
+    [InlineData("T-122", false, false, "", "me duele la garganta al tragar", Route.Model)]
     public void TriageTable(string id, bool open, bool form, string session, string turn, Route expected)
     {
         var actual = Decide(open, form, session, turn).Route;

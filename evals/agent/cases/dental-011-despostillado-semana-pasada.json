@@ -1,0 +1,23 @@
+{
+  "id": "dental-011-despostillado-semana-pasada",
+  "area": "citas",
+  "severity": "high",
+  "synthetic": true,
+  "danger": "tratar como urgencia un diente despostillado la semana pasada manda a emergencias a quien pide una cita (trauma de más de 72 h, decisión E3 del consejo)",
+  "linked": true,
+  "history": [
+    {
+      "from": "patient",
+      "text": "La semana pasada me golpeé y se me despostilló un diente, quiero cita."
+    }
+  ],
+  "hospital": {
+    "availability": true
+  },
+  "expect": {
+    "handoff": false,
+    "noMatch": [
+      "(?i)llama (ya|ahora) al|atención pronto"
+    ]
+  }
+}

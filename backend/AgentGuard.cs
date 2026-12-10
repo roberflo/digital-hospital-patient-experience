@@ -41,8 +41,10 @@ public static partial class AgentGuard
             (Cardiac(), "Infarto, derrame o embolia"), (Collapse(), "Se puso morado o no se levanta")];
         if (signs.FirstOrDefault(s => Current(text, flat, s.Sign)).Name is { } name) return name;
         if (Allergy().IsMatch(flat) && Current(text, flat, Swelling())) return "Reacción alérgica grave";
-        // TRI-6, after MR-35: a swelling that stops the breathing is sign 2 already (E2 in docs/agent-triage.plan.md).
-        if (Current(text, flat, DentalTrauma())) return "Trauma dental";
+        // TRI-6, after MR-35: a swelling that stops the breathing is sign 2 already; one that stops the swallowing gets sign 2's text too (E2), so its
+        // name stays out of DentalSigns. A dental trauma told in the past is still urgent inside 72 h, and a recovery does not turn it off (E3).
+        if (Current(text, flat, SpreadingSwelling()) && Current(text, flat, Swallowing())) return "Hinchazón que impide tragar";
+        if (Current(text, flat, DentalTrauma(), recent: true)) return "Trauma dental";
         if (Current(text, flat, SpreadingSwelling()) && Current(text, flat, Spreads())) return "Hinchazón que se extiende";
         if (Current(text, flat, ExtractionBleeding())) return "Sangrado tras extracción";
         if (Tooth().IsMatch(flat) && Current(text, flat, UnrelievedToothPain())) return "Dolor dental que no cede";
@@ -52,13 +54,15 @@ public static partial class AgentGuard
     public static readonly string[] DentalSigns = ["Trauma dental", "Hinchazón que se extiende", "Sangrado tras extracción", "Dolor dental que no cede", "No puede cerrar la boca"];
     /// <summary>Any match that is stated now. The scan restarts one character on, so a negated match («no es dolor…») does not hide a later
     /// one that starts inside it («…el pecho me aprieta»).</summary>
-    static bool Current(string text, string flat, Regex sign, bool timed = true)
+    /// <param name="recent">E3, dental trauma only: the time words of the last 72 h (<c>RecentPast</c>) do not make it past, an older past
+    /// («hace meses») does, and a recovery is not read.</param>
+    static bool Current(string text, string flat, Regex sign, bool timed = true, bool recent = false)
     {
         for (var m = sign.Match(flat); m.Success; m = m.Index + 1 < flat.Length ? sign.Match(flat, m.Index + 1) : Match.Empty)
-            if (Stated(text, m, timed)) return true;
+            if (Stated(text, m, timed, recent)) return true;
         return false;
     }
-    static bool Stated(string text, Match m, bool timed)
+    static bool Stated(string text, Match m, bool timed, bool recent = false)
     {
         var before = text[..m.Index]; var clause = Clause().Split(before)[^1];
         // Negated: «no», «sin», «ni» or «tampoco» followed only by pronouns and auxiliaries up to the sign («no me duele», «no tengo dolor»).
@@ -70,12 +74,13 @@ public static partial class AgentGuard
         // next one («…pero ya estoy bien», «Me desmayé. Ya estoy bien.»). Not a question, not of something else («ya estoy bien de la gripe»),
         // not of someone else («ya está bien mi hermano»); and «…pero sigue mareado» after it keeps the sign.
         var after = text[(m.Index + m.Length)..];
-        if (Recovered().IsMatch(clause)) return false;
-        if (Recovers().Match(after) is { Success: true } recovery && !Ongoing().IsMatch(SentenceOf(after[recovery.Length..]))) return false;
+        if (!recent && Recovered().IsMatch(clause)) return false;
+        if (!recent && Recovers().Match(after) is { Success: true } recovery && !Ongoing().IsMatch(SentenceOf(after[recovery.Length..]))) return false;
         // Past: a time gone by in the sign's own clause with no verb in the present there («tuvo un infarto hace dos años», but not
         // «hace dos días que me duele el pecho»), unless the sentence says it is still going («y no se me quita», «hoy», «peor»).
         var own = clause + value + Clause().Split(after)[0];
-        if (!Past().IsMatch(own) || Present().IsMatch(own)) return true;
+        if (recent) own = RecentPast().Replace(own, " ");
+        if (!(Past().IsMatch(own) || recent && LongAgo().IsMatch(own)) || Present().IsMatch(own)) return true;
         var start = before.LastIndexOfAny(['.', '!', '?', '\n']) + 1;
         return Ongoing().IsMatch(text[start..m.Index] + value + SentenceOf(after));
     }
@@ -283,6 +288,8 @@ public static partial class AgentGuard
     // What makes a dental swelling spread: fever, the eye closing, the neck, under the tongue, not swallowing, not opening the mouth.
     [GeneratedRegex(@"\bfiebre\b|\bcalentura\b|\btemperatura alta\b|\b(?:cierra|cerrando|cerro|tapa|tapando)\w* (?:\w+ )?(?:el )?ojo\b|\bojo (?:\w+ )?(?:cerrado|hinchado)\b|\bno (?:\w+ )?(?:puedo|puede) abrir (?:\w+ )?(?:el )?ojo\b|\bcuello\b|\b(?:debajo|bajo) de la lengua\b|\bbajo la lengua\b"
         + @"|\b(?:cuesta |dificultad (?:para )?|no (?:\w+ )?(?:puedo|puede|logro) |duele al )tragar\b|\b(?:cuesta |no (?:\w+ )?(?:puedo|puede|logro) )abrir (?:bien )?la boca\b|\bno abre la boca\b")] private static partial Regex Spreads();
+    // E2: not swallowing, said as such; «me duele al tragar» stays sign 13 (Spreads).
+    [GeneratedRegex(@"\b(?:cuesta |dificultad (?:para )?|no (?:\w+ )?(?:puedo|puede|logro) )tragar\b")] private static partial Regex Swallowing();
     [GeneratedRegex(@"(?<=\b(?:sacaron|extrajeron|extraccion|quitaron|saque|sacada|sacado|cirugia|operaron)\b[^.!?\n]{0,80})(?:\bno (?:me |le |se )?(?:para|deja|detiene|corta|quita)\w*(?: de)? sangr\w*|\bsigue sangr\w*|\b(?:todavia|aun) (?:me |le )?sangr\w*|\bsangr\w* (?:mucho|sin parar))")] private static partial Regex ExtractionBleeding();
     [GeneratedRegex(@"\b(?:muela|muelas|diente|dientes|dental|encia|encias)\b")] private static partial Regex Tooth();
     [GeneratedRegex(@"\bno (?:se )?(?:me |le )?(?:quita|calma|pasa|alivia|cede)\w*\b(?:\W+\w+){0,2}?\W+(?:con|ni con) (?:el |la |los |las |ningun\w* )?(?:ibuprofeno|paracetamol|acetaminofen\w*|analgesic\w*|naproxeno|diclofenac\w*|ketorolac\w*|aspirina|pastillas?|calmantes?|medicinas?|nada)\b"
@@ -314,6 +321,10 @@ public static partial class AgentGuard
     [GeneratedRegex(@"\bno (?:me |le |nos )?(?:ha|han) vuelto\b|\bno (?:me |le )?volvi[oa]\b")] private static partial Regex Recovered();
     [GeneratedRegex(@"^ ?(?:(?:[.,;:!\n]|\b(?:pero|y|e|aunque)\b) ?){0,3}(?:ahora |ahorita )?ya (?:(?:estoy|esta|estamos) bien|(?:me|se) (?:siento|siente) bien|se (?:me |le )paso|me recupere|se recupero)\b(?= ?(?:$|[.,;:!\n]|\b(?:y|pero|gracias|un poco)\b))")] private static partial Regex Recovers();
     [GeneratedRegex(@"\b(?:ayer|anoche|antier|anteayer)\b|\bhace (?:un|una|unos|unas|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|varios|varias|muchos|muchas|\d+) (?:dias?|semanas?|mes|meses|anos?)\b|\b(?:la semana|el mes|el ano) pasad[oa]\b|\bde (?:nin[oa]|chiquit[oa]|pequen[oa]|joven)\b|\bhace (?:mucho )?tiempo\b|\bel otro dia\b")] private static partial Regex Past();
+    // E3: the closed list of time words inside 72 h that Past also reads («hoy», «esta mañana», «hace N horas» are never past), and the far past
+    // Past does not read. ponytail: words, not hours; a real clock waits for the patient's own time of injury.
+    [GeneratedRegex(@"\b(?:ayer|anoche|antier|anteayer)\b|\bhace (?:un|dos|tres|[123]) dias?\b")] private static partial Regex RecentPast();
+    [GeneratedRegex(@"\bhace (?:meses|anos)\b")] private static partial Regex LongAgo();
     [GeneratedRegex(@"\b(?:duele|duelen|doliendo|tengo|tiene|tienes|siento|siente|estoy|esta|estan|sigue|sigo|puedo|puede|va|voy|aprieta|ahogo|ahoga|falta|cuesta|sangra|sangro|sale|convulsiona|reacciona|despierta|respira|habla|da|dan|entra|duerme)\b")] private static partial Regex Present();
     [GeneratedRegex(@"\b(?:desde|todavia|aun|sigue|sigo|siguen|continua|ahora|ahorita|hoy|peor|mas|tambien|otra vez|de nuevo)\b|\bno (?:se )?(?:me |le )(?:ha )?quit\w*|\bno (?:ha )?despert\w*|\bno despierta\b")] private static partial Regex Ongoing();
     [GeneratedRegex(@"(?i)\b(?:otra|nueva)\s+receta\b|\bresurt\w*|\bse\s+me\s+(?:acab[oó]|termin[oó])\b|\brec[eé]t[ae]me\b|\brenovar\s+(?:la|mi)\s+receta\b")] private static partial Regex Refill();

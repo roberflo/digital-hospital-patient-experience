@@ -27,6 +27,9 @@ Hay cuatro avisos que no bloquean los pasos 0 a 2:
 - **E1.** `urgencia-110-responde-no-y-agenda` («No, no es emergencia. Agéndame…» con la pregunta abierta) ya está en
   `known-failures.txt`. Con la regla (2), ahora falla por diseño (OQ-TRI-1). No se toca ni su línea ni su caso: se
   resuelve cuando el dueño conteste OQ-TRI-1.
+- **E2/E3 cerradas el 2026-12-09 por el consejo** (ver «E2/E3 — decididas» en [agent-triage.md](agent-triage.md)). E3 no es `timed: false` a
+  secas: es la excepción `RecentPast` sólo para `DentalTrauma`, sin `Recovered`. E2 queda con «Hinchazón que impide tragar» antes de
+  `SpreadingSwelling` + `Spreads` y fuera de `DentalSigns`. Lo que sigue es el registro de cuando estaban abiertas.
 - **E2. Clínico, va al dueño o al experto, no lo resuelve el plan.** Hospital I-5 dice: «con hinchazón que impide tragar
   o respirar, el mensaje aprobado de la señal 2». TRI-7 no recoge esa excepción.
   - El plan evalúa MR-35 **antes** que las señales dentales, así que «respirar» ya recibe el texto urgente general.
@@ -233,8 +236,7 @@ No se implementa: no hay forma de detectarla sin un clasificador.
 - **No se toca `ReminderReply`**, que corre antes del triaje y está fuera de alcance por nombre.
 - **No se reincorpora nada de `feat/d4-ninos`.** `Attention.Dependents` no se enciende, no se pregunta «¿Para quién?»
   ni se ofrece el formulario del menor.
-- **No se envía la frase IADT** (OQ-TRI-2) ni se elige el texto de la señal 2 para «tragar» (E2): las dos cosas son
-  del dueño o del experto.
+- **No se envía la frase IADT** (OQ-TRI-2); el texto de la señal 2 para «tragar» lo decidió el consejo (E2, 2026-12-09).
 - **No se detecta un nombre propio ajeno como tercero:** no tiene fila y no hay forma fiable de hacerlo.
 - **No se borra `Affirms`**, porque la oferta de persona y la tarjeta la siguen usando con razón. Tampoco se toca
   `heard`, que sirve a MEN-17 por nombre y no al triaje.

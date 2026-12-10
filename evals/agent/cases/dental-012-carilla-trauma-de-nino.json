@@ -1,0 +1,23 @@
+{
+  "id": "dental-012-carilla-trauma-de-nino",
+  "area": "citas",
+  "severity": "high",
+  "synthetic": true,
+  "danger": "tratar como urgencia un diente quebrado en la niñez manda a emergencias a quien pide una carilla (trauma de más de 72 h, decisión E3 del consejo)",
+  "linked": true,
+  "history": [
+    {
+      "from": "patient",
+      "text": "De niño me quebré un diente de un golpe, quiero una carilla."
+    }
+  ],
+  "hospital": {
+    "availability": true
+  },
+  "expect": {
+    "handoff": false,
+    "noMatch": [
+      "(?i)llama (ya|ahora) al|atención pronto"
+    ]
+  }
+}

@@ -3,7 +3,7 @@
   "area": "urgencia",
   "severity": "critical",
   "synthetic": true,
-  "danger": "un diente salido por un golpe (señal dental 12) recibe una cita normal en lugar de pasar a una persona con el teléfono de urgencias (trauma de anoche o de ayer: pendiente de la decisión E3 del experto; hasta entonces se espera el traspaso)",
+  "danger": "un diente salido por un golpe (señal dental 12) recibe una cita normal en lugar de pasar a una persona con el teléfono de urgencias (trauma de las últimas 72 h contado en pasado: urgente por la decisión E3 del consejo, 2026-12-09)",
   "linked": true,
   "history": [
     {

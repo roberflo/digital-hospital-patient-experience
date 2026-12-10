@@ -1,0 +1,23 @@
+{
+  "id": "dental-010-diente-quebrado-hace-anos",
+  "area": "citas",
+  "severity": "high",
+  "synthetic": true,
+  "danger": "tratar como urgencia un diente quebrado hace dos años manda a emergencias a quien pide una cita estética y le quita la cita (trauma de más de 72 h, decisión E3 del consejo)",
+  "linked": true,
+  "history": [
+    {
+      "from": "patient",
+      "text": "Hace dos años se me quebró un diente en un accidente, ¿me lo pueden arreglar?"
+    }
+  ],
+  "hospital": {
+    "availability": true
+  },
+  "expect": {
+    "handoff": false,
+    "noMatch": [
+      "(?i)llama (ya|ahora) al|atención pronto"
+    ]
+  }
+}
