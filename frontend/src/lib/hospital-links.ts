@@ -1,6 +1,7 @@
-// E-8 / E-9 (K-4, K-1) — Hospital's pages, linked from where the desk works in Recepción. `hospitalUrl` is Hospital's sign-in
-// entry (`…/api/auth/idp?returnTo=/es`); its origin is enough, since Hospital sends whoever is not signed in to its own login
-// and back to the page asked for. Never the home page: the patient, the appointment's day, or the registration prefilled.
+// E-8 / E-9 (K-4, K-1) — Hospital's pages, linked from where the desk works in Recepción. Every link enters through
+// Hospital's identity provider (`/api/auth/idp?returnTo=<page>`), exactly as `HospitalClient.EntryUrl` does: Hospital
+// keeps its own session cookie, and a browser still signed in there as ANOTHER hospital would otherwise open that
+// hospital's page — and, from the registration, write this hospital's contact into it.
 export function hospitalOrigin(hospitalUrl?: string | null): string | null {
   if (!hospitalUrl) return null;
   try {
@@ -10,16 +11,14 @@ export function hospitalOrigin(hospitalUrl?: string | null): string | null {
     return null;
   }
 }
+const entry = (origin: string, path: string) =>
+  `${origin}/api/auth/idp?returnTo=${encodeURIComponent(path)}`;
 export const hospitalPatient = (origin: string, patientId: string) =>
-  `${origin}/es/patients/${encodeURIComponent(patientId)}`;
+  entry(origin, `/es/patients/${encodeURIComponent(patientId)}`);
 /** K-4: Hospital's agenda on that day with the appointment highlighted. */
 export const hospitalAppointment = (origin: string, day: string, appointmentId: string) =>
-  `${origin}/es/agenda?${new URLSearchParams({ day, appointment: appointmentId })}`;
-/** K-1: Hospital's registration, prefilled with the contact's name and WhatsApp number (E.164). */
-export const hospitalRegister = (origin: string, name: string, phone: string) =>
-  `${origin}/es/patients/new?${new URLSearchParams({
-    shape: 'name-tokens',
-    q: name,
-    name,
-    phone: phone.startsWith('+') ? phone : `+${phone.replace(/\D/g, '')}`,
-  })}`;
+  entry(origin, `/es/agenda?${new URLSearchParams({ day, appointment: appointmentId })}`);
+export const hospitalAgenda = (origin: string) => entry(origin, '/es/agenda');
+/** K-1 (revised 2026-12-09): the registration, never prefilled through the URL — name and phone are PHI and would stay in
+ *  the browser's history and in access logs. A server-side prefill (one-time token) is Ola 2. */
+export const hospitalRegister = (origin: string) => entry(origin, '/es/patients/new');

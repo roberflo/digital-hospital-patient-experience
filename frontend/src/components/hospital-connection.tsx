@@ -32,7 +32,7 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from './ui
 import { NativeSelect, NativeSelectOption } from './ui/native-select';
 import { RadioGroup, RadioGroupItem } from './ui/radio-group';
 import { whatsAppPhone } from '@/lib/format';
-import { hospitalOrigin, hospitalPatient, hospitalRegister } from '@/lib/hospital-links';
+import { hospitalAgenda, hospitalOrigin, hospitalPatient, hospitalRegister } from '@/lib/hospital-links';
 
 type Connection = {
   hospital: Me['tenant'];
@@ -189,7 +189,7 @@ export function HospitalConnection({ platform = false }: { platform?: boolean })
                   {hospitalOrigin(data.hospitalUrl) && (
                     <Button asChild variant="outline">
                       <a
-                        href={`${hospitalOrigin(data.hospitalUrl)}/es/agenda`}
+                        href={hospitalAgenda(hospitalOrigin(data.hospitalUrl)!)}
                         target="_blank"
                         rel="noreferrer"
                       >
@@ -306,7 +306,7 @@ export function Dependents({ contact }: { contact: Contact }) {
     </section>
   );
 }
-/** E-9 (FM-10): nobody in Hospital for this WhatsApp contact — register them there, prefilled (K-1), then link here. */
+/** E-9 (FM-10): nobody in Hospital for this WhatsApp contact — register them there (K-1), then link here. */
 export function NoPatientFound({
   contact,
   hospital,
@@ -323,7 +323,7 @@ export function NoPatientFound({
       {hospital && (
         <Button asChild variant="outline" className="self-start">
           <a
-            href={hospitalRegister(hospital, contact.name, contact.phone)}
+            href={hospitalRegister(hospital)}
             target="_blank"
             rel="noreferrer"
           >
