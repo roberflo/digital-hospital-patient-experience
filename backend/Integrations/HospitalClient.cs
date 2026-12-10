@@ -564,6 +564,10 @@ public sealed class HospitalIntegrationException(string code, HttpStatusCode sta
         "commercial.service_unavailable" or "commercial.company_unavailable" => "Un servicio o empresa ya no está disponible en Hospital. Actualiza la cotización.",
         "commercial.idempotency_conflict" => "Esta compra ya tiene otro registro en Hospital. Revisa su historial antes de continuar.",
         "commercial.invalid_purchase" or "commercial.invalid_input" or "commercial.invalid_lines" or "commercial.invalid_phone" => "Hospital rechazó los datos de la compra. Revisa los servicios y el teléfono del contacto.",
+        // CCJ-9 / defecto 13: a definitive refusal of the cash desk says what happened, never «revisa la conexión».
+        "commercial.cash_drawer_closed" => "Tu caja de hoy está cerrada. Otra persona o el Administrador puede cobrar. No se registró ningún pago.",
+        "commercial.invalid_payment_method" => "Elige el método de pago: efectivo, tarjeta o transferencia. No se registró ningún pago.",
+        "commercial.payment_reference_required" => "Con tarjeta o transferencia escribe la referencia del pago. No se registró ningún pago.",
         "hospital.customer_identity_mismatch" => "El cliente Hospital no coincide con el teléfono o expediente de este contacto.",
         "hospital.not_configured" => "Tu cuenta del Hospital está reconocida. El administrador debe habilitar la agenda para este hospital desde la configuración de la plataforma.",
         "hospital.credentials_missing" or "hospital.token_request_failed" or "hospital.token_missing" or "hospital.token_tenant_or_expiry_invalid" => "No pudimos acceder a Hospital. Tu cuenta sigue vinculada; pide al administrador que revise la conexión.",
