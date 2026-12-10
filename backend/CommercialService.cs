@@ -79,19 +79,27 @@ public sealed class CommercialService(CrmDb db,TenantScope scope,HospitalClient 
         var quote=JsonSerializer.Deserialize<HospitalQuote>(opportunity.HospitalQuote??"null",Json)??throw new ArgumentException("Cotiza los servicios antes de registrar la compra.");
         if(input.QuoteVersion!=quote.QuoteVersion)throw new ArgumentException("La cotización cambió. Revisa los importes antes de registrar la compra.");
         var reference=(input.PaymentReference??"").Trim();if(reference.Length>120)throw new ArgumentException("Referencia de pago demasiado larga.");
+        var method=string.IsNullOrWhiteSpace(input.PaymentMethod)?null:input.PaymentMethod.Trim();
         if(opportunity.HospitalPurchaseRequest is null)
         {
+            // CCJ-13 / D2-5: a new purchase says how it was paid, from the closed list, never by default; card and transfer carry their reference.
+            if(method is not ("cash" or "card" or "transfer"))throw new ArgumentException("Elige el método de pago: efectivo, tarjeta o transferencia.");
+            if(method is not "cash"&&reference.Length==0)throw new ArgumentException("Con tarjeta o transferencia escribe la referencia del pago.");
             if(quote.CustomerId!=contact.HospitalCustomerId)throw new ArgumentException("El vínculo del cliente cambió. Vuelve a cotizar antes de registrar la compra.");
             if(contact.HospitalCustomerId is {} currentId)HospitalClient.VerifyCustomer(await hospital.Customer(scope.Id,currentId,ct),contact);
-            opportunity.HospitalPurchaseRequest=JsonSerializer.Serialize(new{customerId=quote.CustomerId,companyId=quote.CompanyId,lines=quote.Lines.Select(l=>new{l.ServiceId,l.Quantity}),quoteVersion=quote.QuoteVersion,idempotencyKey=opportunity.Id,paymentReference=reference,
+            opportunity.HospitalPurchaseRequest=JsonSerializer.Serialize(new{customerId=quote.CustomerId,companyId=quote.CompanyId,lines=quote.Lines.Select(l=>new{l.ServiceId,l.Quantity}),quoteVersion=quote.QuoteVersion,idempotencyKey=opportunity.Id,paymentReference=reference,paymentMethod=method,
                 customer=quote.CustomerId is null?new{name=contact.Name,phone=contact.Phone,email=contact.Email,externalReference="recepcion:"+contact.Id}:null},Json);
             await db.SaveChangesAsync(ct); // Preserve the exact request across an unknown network result.
         }
         var payload=JsonSerializer.Deserialize<JsonElement>(opportunity.HospitalPurchaseRequest,Json);
         if(payload.GetProperty("paymentReference").GetString()!=reference)throw new ArgumentException("Hay una compra en comprobación. Reintenta con la misma referencia de pago.");
+        // CCJ-14: the retry sends the stored body as it is; a body stored before D2-5 has no method and is resent without one.
+        if((payload.TryGetProperty("paymentMethod",out var stored)?stored.GetString():null)!=method)throw new ArgumentException("Hay una compra en comprobación. Reintenta con el mismo método de pago.");
         HospitalPurchase purchase;
         try {purchase=await hospital.Purchase(scope.Id,payload,ct);}
         catch(HospitalIntegrationException ex) when(ex.Code is "commercial.quote_changed" or "commercial.invalid_purchase" or "commercial.invalid_input" or "commercial.invalid_lines" or "commercial.invalid_phone" or "commercial.not_found" or "commercial.company_unavailable" or "commercial.service_unavailable" or "commercial.customer_company_conflict" or "commercial.customer_link_conflict"
+            // CCJ-15: the method, its reference and a closed drawer are definitive refusals too; the attempt is freed for a correction.
+            or "commercial.invalid_payment_method" or "commercial.payment_reference_required" or "commercial.cash_drawer_closed"
             // Hospital refused the person, or their token was refused before it was sent: no purchase was made.
             or "hospital.user_forbidden" or "hospital.user_token_rejected")
         {opportunity.HospitalPurchaseRequest=null;await db.SaveChangesAsync(CancellationToken.None);throw;}
@@ -107,4 +115,4 @@ public sealed class CommercialService(CrmDb db,TenantScope scope,HospitalClient 
         await db.SaveChangesAsync(ct);return purchase;
     }
 }
-public sealed record PurchaseConfirmation(string QuoteVersion,bool PaymentReceived,string? PaymentReference);
+public sealed record PurchaseConfirmation(string QuoteVersion,bool PaymentReceived,string? PaymentReference,string? PaymentMethod=null);

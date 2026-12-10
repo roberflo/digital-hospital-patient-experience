@@ -30,6 +30,15 @@ import {
   type Service,
 } from './commercial-shared';
 
+/** CCJ-16 / D2-5 (decidido por el consejo): obligatorio, sin valor inicial y sin recordar el último. */
+const METHODS = [
+  ['cash', 'Efectivo'],
+  ['card', 'Tarjeta'],
+  ['transfer', 'Transferencia'],
+] as const;
+type Method = (typeof METHODS)[number][0];
+const methodLabel = (m?: string | null) => METHODS.find(([v]) => v === m)?.[1] ?? 'Método no registrado';
+
 function readQuote(value?: string): Quote | null {
   try {
     return value ? JSON.parse(value) : null;
@@ -54,6 +63,7 @@ export function OpportunityCommercial({
   const [busy, setBusy] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [reference, setReference] = useState(opportunity.paymentReference ?? '');
+  const [method, setMethod] = useState<Method | null>(null);
   const { data: me } = useSWR<Me>('/me', fetcher);
   const fieldId = useId();
   const services = useSWR<Page<Service>>(
@@ -92,14 +102,19 @@ export function OpportunityCommercial({
       setBusy(false);
     }
   }
+  // A purchase in comprobación resends its stored method (null on a body before D2-5); a new one needs the person's choice.
+  const pending = !!opportunity.purchasePending;
+  const needsMethod = !pending && method === null;
+  const needsReference = !pending && (method === 'card' || method === 'transfer') && reference.trim() === '';
   async function purchase() {
-    if (!quote) return;
+    if (!quote || needsMethod || needsReference) return;
     setBusy(true);
     try {
       await api(`/commercial/opportunities/${opportunity.id}/purchase`, 'POST', {
         quoteVersion: quote.quoteVersion,
         paymentReceived: confirmed,
         paymentReference: reference,
+        paymentMethod: pending ? (opportunity.paymentMethod ?? null) : method,
       });
       toast.success('Compra registrada en Hospital. Contacto convertido en cliente.');
       setOpen(false);
@@ -291,6 +306,12 @@ export function OpportunityCommercial({
                     <strong className="font-semibold">Total</strong>
                     <strong className="font-semibold">{money(quote.total, quote.currency)}</strong>
                   </p>
+                  {opportunity.hospitalPurchaseId && (
+                    <p className="flex justify-between gap-4 text-muted-foreground">
+                      <span>Método de pago</span>
+                      <span>{methodLabel(opportunity.paymentMethod)}</span>
+                    </p>
+                  )}
                   {dirty && (
                     <p className="text-muted-foreground">
                       Recalcula la cotización para aplicar los cambios.
@@ -312,12 +333,47 @@ export function OpportunityCommercial({
               <>
                 <Separator />
                 <FieldGroup className="gap-4">
+                  {pending ? (
+                    <p className="flex justify-between gap-4 text-sm" data-testid="stored-method">
+                      <span>Método de pago</span>
+                      <strong className="font-medium">{methodLabel(opportunity.paymentMethod)}</strong>
+                    </p>
+                  ) : (
+                    <fieldset className="flex min-w-0 flex-col gap-2" aria-describedby={`${fieldId}-method-help`}>
+                      <legend className="text-sm font-medium">Método de pago</legend>
+                      <div className="flex flex-wrap gap-2">
+                        {METHODS.map(([value, label]) => (
+                          <label key={value} className="flex min-h-11 items-center gap-2 rounded-md border px-3 text-sm has-[:checked]:border-primary">
+                            <input
+                              type="radio"
+                              name={`${fieldId}-method`}
+                              value={value}
+                              checked={method === value}
+                              disabled={busy}
+                              onChange={() => setMethod(value)}
+                            />
+                            {label}
+                          </label>
+                        ))}
+                      </div>
+                      <FieldDescription id={`${fieldId}-method-help`}>
+                        {method === null
+                          ? 'Elija cómo pagó. No hay uno marcado de antemano.'
+                          : method === 'cash'
+                            ? 'En efectivo la referencia es opcional.'
+                            : 'Con tarjeta o transferencia la referencia es obligatoria.'}
+                      </FieldDescription>
+                    </fieldset>
+                  )}
                   <Field className="gap-2">
-                    <FieldLabel htmlFor={`${fieldId}-reference`}>Referencia del pago</FieldLabel>
+                    <FieldLabel htmlFor={`${fieldId}-reference`}>
+                      {!pending && method !== null && method !== 'cash' ? 'Referencia del pago (obligatoria)' : 'Referencia del pago'}
+                    </FieldLabel>
                     <Input
                       id={`${fieldId}-reference`}
                       maxLength={120}
                       value={reference}
+                      aria-required={!pending && method !== null && method !== 'cash'}
                       disabled={busy || opportunity.purchasePending}
                       onChange={(e) => setReference(e.target.value)}
                     />
@@ -336,7 +392,12 @@ export function OpportunityCommercial({
                   </Field>
                 </FieldGroup>
                 <DialogFooter>
-                  <Button disabled={!confirmed || busy || dirty} onClick={purchase}>
+                  <Button
+                    disabled={!confirmed || busy || dirty}
+                    aria-disabled={needsMethod || needsReference || undefined}
+                    aria-describedby={needsMethod || needsReference ? `${fieldId}-method-help` : undefined}
+                    onClick={purchase}
+                  >
                     {busy
                       ? 'Comprobando Hospital…'
                       : opportunity.purchasePending
