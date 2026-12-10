@@ -120,6 +120,8 @@ export type Opportunity = {
   hospitalPurchaseId?: string;
   purchasePending?: boolean;
   paymentReference?: string;
+  /** CCJ-14: the method stored with the purchase body; null on a body stored before D2-5 («Método no registrado»). */
+  paymentMethod?: string | null;
   id: string;
   title: string;
   contactId: string;

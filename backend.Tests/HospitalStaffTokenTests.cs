@@ -176,7 +176,7 @@ public sealed class HospitalStaffTokenTests : IAsyncLifetime
             "POST /api/appointment-reminders/sync" => ("", null, "admin"),
             "POST /api/commercial/contacts/{id:guid}/link" => ("", new CustomerLink(customer), "agent"),
             "POST /api/commercial/opportunities/{id:guid}/quote" => ("", new QuoteInput([new(quote.Lines[0].ServiceId, 1)], null), "agent"),
-            "POST /api/commercial/opportunities/{id:guid}/purchase" => ("", new PurchaseConfirmation("v1", true, "receipt"), "agent"),
+            "POST /api/commercial/opportunities/{id:guid}/purchase" => ("", new PurchaseConfirmation("v1", true, "receipt", "transfer"), "agent"),
             "POST /api/contacts/{id:guid}/patient" => ("", new PatientLinkInput(h.Contact.PatientId!.Value), "agent"),
             _ => ("", (object?)null, "agent"),
         };
@@ -277,7 +277,7 @@ public sealed class HospitalStaffTokenTests : IAsyncLifetime
         await Prepare();
         var hospital = Recorded(r => r.RequestUri!.AbsolutePath == "/v1/commercial/purchases" && r.Method == HttpMethod.Post ? new HttpResponseMessage(refusal) : null);
 
-        await Assert.ThrowsAsync<HospitalIntegrationException>(() => Call(App(hospital), "POST /api/commercial/opportunities/{id:guid}/purchase", "", new PurchaseConfirmation("v1", true, "receipt"), "agent", id: opportunity!.Id));
+        await Assert.ThrowsAsync<HospitalIntegrationException>(() => Call(App(hospital), "POST /api/commercial/opportunities/{id:guid}/purchase", "", new PurchaseConfirmation("v1", true, "receipt", "transfer"), "agent", id: opportunity!.Id));
 
         await using var db = h.NewDb(h.Scope);
         Assert.Null((await db.Opportunities.SingleAsync(o => o.Id == opportunity!.Id)).HospitalPurchaseRequest);

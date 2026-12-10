@@ -584,11 +584,11 @@ public sealed partial class AgentIntegrationTests:IAsyncLifetime {
         var commercial=new CommercialService(db,scope,new HospitalClient(new HttpClient(handler),GoogleConfig()),Service(Sending()));var user=new CurrentUser{Subject="test",Name="Synthetic",Role="agent"};
         await commercial.Quote(opportunity,contact,[new(serviceId,1)],null,user);Assert.Equal(85,opportunity.Value);Assert.False(contact.IsCustomer);
         await Assert.ThrowsAsync<ArgumentException>(()=>commercial.Purchase(opportunity,contact,new("hospital-v1",false,"receipt"),user));Assert.Equal(0,calls);
-        await Assert.ThrowsAsync<HttpRequestException>(()=>commercial.Purchase(opportunity,contact,new("hospital-v1",true,"receipt"),user));Assert.False(contact.IsCustomer);Assert.NotNull(opportunity.HospitalPurchaseRequest);
+        await Assert.ThrowsAsync<HttpRequestException>(()=>commercial.Purchase(opportunity,contact,new("hospital-v1",true,"receipt","transfer"),user));Assert.False(contact.IsCustomer);Assert.NotNull(opportunity.HospitalPurchaseRequest);
         await Assert.ThrowsAsync<ArgumentException>(()=>commercial.Link(contact,Guid.NewGuid(),user));
         Assert.False(await commercial.Sync(contact,user));
         await Assert.ThrowsAsync<ArgumentException>(()=>commercial.Quote(opportunity,contact,[new(serviceId,2)],null,user));
-        await commercial.Purchase(opportunity,contact,new("hospital-v1",true,"receipt"),user);await commercial.Purchase(opportunity,contact,new("hospital-v1",true,"receipt"),user);
+        await commercial.Purchase(opportunity,contact,new("hospital-v1",true,"receipt","transfer"),user);await commercial.Purchase(opportunity,contact,new("hospital-v1",true,"receipt","transfer"),user);
         Assert.True(contact.IsCustomer);Assert.Equal(purchaseId,opportunity.HospitalPurchaseId);Assert.Equal(85,opportunity.Value);Assert.Equal("won",opportunity.Stage);
         Assert.Single(await db.Activities.Where(a=>a.Kind=="purchase").ToListAsync());Assert.Single(await db.Activities.Where(a=>a.Kind=="customer_converted").ToListAsync());
     }
@@ -600,17 +600,72 @@ public sealed partial class AgentIntegrationTests:IAsyncLifetime {
         var handler=new Fake(req=>{if(req.RequestUri!.AbsolutePath.EndsWith("/quotes"))return Task.FromResult(Json(quote));if(req.Method==HttpMethod.Post){purchases++;throw new Exception("Must not commit under a duplicate customer");}return Task.FromResult(Json(customer));});
         var commercial=new CommercialService(db,scope,new HospitalClient(new HttpClient(handler),GoogleConfig()),Service(Sending()));var user=new CurrentUser{Subject="test",Name="Synthetic",Role="agent"};
         await commercial.Quote(opportunity,contact,[new(serviceId,1)],null,user);await commercial.Link(contact,customerId,user);
-        await Assert.ThrowsAsync<ArgumentException>(()=>commercial.Purchase(opportunity,contact,new("lead-v1",true,"receipt"),user));Assert.Equal(0,purchases);Assert.Null(opportunity.HospitalPurchaseRequest);
+        await Assert.ThrowsAsync<ArgumentException>(()=>commercial.Purchase(opportunity,contact,new("lead-v1",true,"receipt","transfer"),user));Assert.Equal(0,purchases);Assert.Null(opportunity.HospitalPurchaseRequest);
     }
     [Theory][InlineData("commercial.quote_changed",false)][InlineData("commercial.customer_link_conflict",false)][InlineData("commercial.invalid_phone",false)][InlineData("commercial.idempotency_conflict",true)]
+    // CCJ-15: Hospital's definitive refusals of the method, the reference and a closed drawer free the attempt too.
+    [InlineData("commercial.invalid_payment_method",false)][InlineData("commercial.payment_reference_required",false)][InlineData("commercial.cash_drawer_closed",false)]
     public async Task DefinitivePurchaseRejectionAllowsCorrectionButUncertainIdentityKeepsAttempt(string code,bool pending)
     {
         var serviceId=Guid.NewGuid();var quote=new HospitalQuote("v1",null,null,"USD",0,100,0,100,[new(serviceId,1,"CONS","Synthetic","consultation",1,100,100,0,100)]);
         var opportunity=new Opportunity{TenantId=scope.Id,ContactId=contact.Id,Title="Synthetic",HospitalQuote=JsonSerializer.Serialize(quote,new JsonSerializerOptions(JsonSerializerDefaults.Web))};db.Add(opportunity);await db.SaveChangesAsync();
         var handler=new Fake(_=>{var response=Json(new{code});response.StatusCode=HttpStatusCode.Conflict;return Task.FromResult(response);});
         var commercial=new CommercialService(db,scope,new HospitalClient(new HttpClient(handler),GoogleConfig()),Service(Sending()));
-        var failure=await Assert.ThrowsAsync<HospitalIntegrationException>(()=>commercial.Purchase(opportunity,contact,new("v1",true,"receipt"),new(){Subject="test",Name="Synthetic",Role="agent"}));
+        var failure=await Assert.ThrowsAsync<HospitalIntegrationException>(()=>commercial.Purchase(opportunity,contact,new("v1",true,"receipt","transfer"),new(){Subject="test",Name="Synthetic",Role="agent"}));
         Assert.Equal(code,failure.Code);Assert.Equal(pending,opportunity.PurchasePending);Assert.False(contact.IsCustomer);
+    }
+    // ---- CCJ-13/14 (caja-cierre.spec.md, D2-5): the method chosen at the desk travels in the stored body ----
+    (Opportunity Opportunity,HospitalQuote Quote,Guid PurchaseId) MethodWorld()
+    {
+        var serviceId=Guid.NewGuid();var quote=new HospitalQuote("v1",null,null,"USD",0,100,0,100,[new(serviceId,1,"CONS","Synthetic","consultation",1,100,100,0,100)]);
+        var opportunity=new Opportunity{TenantId=scope.Id,ContactId=contact.Id,Title="Synthetic",HospitalQuote=JsonSerializer.Serialize(quote,new JsonSerializerOptions(JsonSerializerDefaults.Web))};
+        db.Add(opportunity);return (opportunity,quote,Guid.NewGuid());
+    }
+    Fake MethodHospital(Opportunity opportunity,HospitalQuote quote,Guid purchaseId,List<string> bodies,Func<int,bool>? lose=null)=>new(async req=>{
+        if(req.Method==HttpMethod.Get)return Json(new HospitalCustomer(Guid.NewGuid(),contact.Name,contact.Phone,"",null,"recepcion:"+contact.Id,null,null,"purchase",1,DateTimeOffset.UtcNow));
+        var body=await req.Content!.ReadAsStringAsync();bodies.Add(body);
+        if(lose?.Invoke(bodies.Count)==true)throw new HttpRequestException("Lost response after Hospital completed");
+        return Json(new HospitalPurchase(purchaseId,Guid.NewGuid(),opportunity.Id,"completed",DateTimeOffset.UtcNow,"",quote));
+    });
+    static readonly CurrentUser Desk=new(){Subject="test",Name="Synthetic",Role="agent"};
+    [Theory][InlineData(null,"")][InlineData("","")][InlineData("cheque","")][InlineData("card","")][InlineData("transfer","  ")]
+    public async Task CCJ13_a_new_purchase_without_a_valid_method_or_its_reference_never_reaches_Hospital(string? method,string reference)
+    {
+        var (opportunity,quote,purchaseId)=MethodWorld();await db.SaveChangesAsync();var bodies=new List<string>();
+        var commercial=new CommercialService(db,scope,new HospitalClient(new HttpClient(MethodHospital(opportunity,quote,purchaseId,bodies)),GoogleConfig()),Service(Sending()));
+        await Assert.ThrowsAsync<ArgumentException>(()=>commercial.Purchase(opportunity,contact,new("v1",true,reference,method),Desk));
+        Assert.Empty(bodies);Assert.Null(opportunity.HospitalPurchaseRequest);
+    }
+    [Fact] public async Task CCJ13_cash_goes_in_the_body_and_without_a_reference()
+    {
+        var (opportunity,quote,purchaseId)=MethodWorld();await db.SaveChangesAsync();var bodies=new List<string>();
+        var commercial=new CommercialService(db,scope,new HospitalClient(new HttpClient(MethodHospital(opportunity,quote,purchaseId,bodies)),GoogleConfig()),Service(Sending()));
+        await commercial.Purchase(opportunity,contact,new("v1",true,"","cash"),Desk);
+        Assert.Equal("cash",JsonDocument.Parse(Assert.Single(bodies)).RootElement.GetProperty("paymentMethod").GetString());
+        Assert.Equal(purchaseId,opportunity.HospitalPurchaseId);
+    }
+    [Fact] public async Task CCJ14_a_retry_sends_the_same_method_and_another_method_is_refused()
+    {
+        var (opportunity,quote,purchaseId)=MethodWorld();await db.SaveChangesAsync();var bodies=new List<string>();
+        var commercial=new CommercialService(db,scope,new HospitalClient(new HttpClient(MethodHospital(opportunity,quote,purchaseId,bodies,n=>n==1)),GoogleConfig()),Service(Sending()));
+        await Assert.ThrowsAsync<HttpRequestException>(()=>commercial.Purchase(opportunity,contact,new("v1",true,"V-1","card"),Desk));
+        Assert.Equal("card",opportunity.PaymentMethod);
+        await Assert.ThrowsAsync<ArgumentException>(()=>commercial.Purchase(opportunity,contact,new("v1",true,"V-1","transfer"),Desk));
+        Assert.Single(bodies);
+        await commercial.Purchase(opportunity,contact,new("v1",true,"V-1","card"),Desk);
+        Assert.Equal(2,bodies.Count);Assert.Equal(bodies[0],bodies[1]);Assert.Equal(purchaseId,opportunity.HospitalPurchaseId);
+    }
+    [Fact] public async Task CCJ14_a_body_stored_before_the_method_is_resent_as_it_was()
+    {
+        var (opportunity,quote,purchaseId)=MethodWorld();
+        // As Recepción stored it before D2-5: no paymentMethod key, so Hospital replays with the old fingerprint instead of 409.
+        opportunity.HospitalPurchaseRequest=JsonSerializer.Serialize(new{customerId=(Guid?)null,companyId=(Guid?)null,lines=quote.Lines.Select(l=>new{l.ServiceId,l.Quantity}),quoteVersion=quote.QuoteVersion,idempotencyKey=opportunity.Id,paymentReference="R-old",
+            customer=new{name=contact.Name,phone=contact.Phone,email=contact.Email,externalReference="recepcion:"+contact.Id}},new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        await db.SaveChangesAsync();Assert.Null(opportunity.PaymentMethod);var bodies=new List<string>();
+        var commercial=new CommercialService(db,scope,new HospitalClient(new HttpClient(MethodHospital(opportunity,quote,purchaseId,bodies)),GoogleConfig()),Service(Sending()));
+        await Assert.ThrowsAsync<ArgumentException>(()=>commercial.Purchase(opportunity,contact,new("v1",true,"R-old","cash"),Desk));
+        await commercial.Purchase(opportunity,contact,new("v1",true,"R-old",null),Desk);
+        Assert.False(JsonDocument.Parse(Assert.Single(bodies)).RootElement.TryGetProperty("paymentMethod",out _));
     }
     ConversationService Service(Fake k)=>new(db,scope,new KapsoClient(new HttpClient(k),config));
     AgentRuntime Runtime(Fake ai,Fake k)=>new(new HttpClient(ai),config,db,scope,new HospitalClient(new HttpClient(new Fake(_=>throw new Exception("Unexpected hospital request"))),config),Service(k),new KapsoClient(new HttpClient(k),config));
