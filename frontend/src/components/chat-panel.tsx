@@ -63,6 +63,8 @@ import { api, fetcher, type Me, type Chat, type Message, type Activity } from '@
 import { cn } from '@/lib/utils';
 import { canSaveToRecord, recordBody, recordCategories } from '@/lib/record-file';
 import { dayInZone, inZone, whatsAppPhone } from '@/lib/format';
+import { hospitalOrigin } from '@/lib/hospital-links';
+import { AddWhatsappToRecord } from './add-whatsapp-to-record';
 import { agentNotice } from '@/lib/agent-notice';
 import { ConfirmAction } from './confirm-action';
 import { ReminderConsent } from './appointment-reminders';
@@ -323,6 +325,9 @@ export function ChatPanel({
     error,
     mutate,
   } = useSWR<Message[]>(`/conversations/${c.id}/messages`, fetcher, { refreshInterval: 4000 });
+  // D2-6: Hospital's origin, to hand the contact's WhatsApp over to «Editar datos» (a POST, never a URL).
+  const { data: hospitalConnection } = useSWR<{ hospitalUrl?: string }>('/hospital/connection', fetcher);
+  const hospital = hospitalOrigin(hospitalConnection?.hospitalUrl);
   const { data: activities, mutate: refreshActivities } = useSWR<Activity[]>(
     `/activities?contactId=${chat.contact.id}`,
     fetcher,
@@ -514,6 +519,13 @@ export function ChatPanel({
         <Button variant="outline" size="sm" className="w-full" onClick={() => setPatient(true)}>
           {chat.contact.patientId ? 'Ver paciente vinculado' : 'Vincular paciente'}
         </Button>
+        {hospital && chat.contact.patientId && chat.contact.phone && (
+          <AddWhatsappToRecord
+            hospital={hospital}
+            patientId={chat.contact.patientId}
+            phone={chat.contact.phone}
+          />
+        )}
       </div>
       <WorkflowControls chat={chat} onChange={changed} />
       <PatientAppointments contact={chat.contact} me={me} />
