@@ -133,7 +133,7 @@ public sealed partial class HospitalClient(HttpClient http, IConfiguration confi
 
     public async Task<JsonElement> GetPatientAppointmentRangeAsync(Guid tenantId,Guid patientId,string phone,DateOnly from,DateOnly to,CancellationToken ct=default)
     {
-        if(to<from||to.DayNumber-from.DayNumber>30)throw new ArgumentException("Consulta hasta 31 días de citas");
+        if(to<from||to.DayNumber-from.DayNumber>30)throw new ArgumentException("Consulte hasta 31 días de citas");
         await GetVerifiedPatientAsync(tenantId,patientId,phone,ct);
         return await ReadAsync<JsonElement>(tenantId,$"v1/agenda/patients/{patientId:D}?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}",ct);
     }
@@ -648,6 +648,6 @@ public sealed record AppointmentCancellation(string Reason, bool CancelledByPati
     {
         "patient-requested" => new(reason, true),
         "clinician-unavailable" or "clinic-closed" or "duplicate" or "other" => new(reason, false),
-        _ => throw new ArgumentException("Indica el motivo de la cancelación."),
+        _ => throw new ArgumentException("Indique el motivo de la cancelación."),
     };
 }

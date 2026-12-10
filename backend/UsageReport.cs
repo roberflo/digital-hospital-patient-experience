@@ -18,7 +18,7 @@ public static class UsageReport
     {
         if (!u.Platform) throw new AccessDeniedException();
         if (month is not { Length: 7 } || !DateTime.TryParseExact(month, "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out var first))
-            throw new ArgumentException("Mes inválido: escribe año y mes como 2026-10.");
+            throw new ArgumentException("Mes inválido: escriba año y mes como 2026-10.");
         var tenants = await db.Tenants.AsNoTracking().OrderBy(x => x.Name).ThenBy(x => x.Id).Select(x => new { x.Id, x.Name, x.TimeZone }).ToListAsync(ct);
         var channels = await db.Channels.IgnoreQueryFilters().Where(x => !x.PhoneNumberId.StartsWith("demo"))
             .GroupBy(x => x.TenantId).Select(g => new { g.Key, Connected = g.Count(), Enabled = g.Count(x => x.Enabled) }).ToDictionaryAsync(x => x.Key, ct);

@@ -360,11 +360,11 @@ public sealed class TemplateOutreachTests : IAsyncLifetime
     // ---------------- RCT-10 ----------------
     [Theory]
     [InlineData("400", "failed", "WhatsApp rechazó el envío; el mensaje no salió.")]
-    [InlineData("401", "failed", "Recepción no está autorizada en WhatsApp; revisa la conexión del canal.")]
-    [InlineData("429", "failed", "WhatsApp limitó los envíos; el mensaje no salió. Inténtalo en unos minutos.")]
-    [InlineData("500", "uncertain", "Entrega sin confirmar. Comprueba WhatsApp antes de volver a enviar.")]
-    [InlineData("timeout", "uncertain", "Entrega sin confirmar. Comprueba WhatsApp antes de volver a enviar.")]
-    [InlineData("no id", "uncertain", "Entrega sin confirmar. Comprueba WhatsApp antes de volver a enviar.")]
+    [InlineData("401", "failed", "Recepción no está autorizada en WhatsApp; revise la conexión del canal.")]
+    [InlineData("429", "failed", "WhatsApp limitó los envíos; el mensaje no salió. Inténtelo en unos minutos.")]
+    [InlineData("500", "uncertain", "Entrega sin confirmar. Compruebe WhatsApp antes de volver a enviar.")]
+    [InlineData("timeout", "uncertain", "Entrega sin confirmar. Compruebe WhatsApp antes de volver a enviar.")]
+    [InlineData("no id", "uncertain", "Entrega sin confirmar. Compruebe WhatsApp antes de volver a enviar.")]
     public async Task Kapso_failures_are_failed_or_uncertain_and_never_retried(string answer, string status, string note)
     {
         var k = NewKapso(); await Waba(k);
@@ -487,7 +487,7 @@ public sealed class TemplateOutreachTests : IAsyncLifetime
 
         Assert.Equal(200, Code(result));
         var answer = JsonSerializer.SerializeToElement(((IValueHttpResult)result).Value);
-        Assert.Equal("No se pudieron consultar las plantillas en Meta. Inténtalo de nuevo en unos minutos.", answer.GetProperty("templatesError").GetString());
+        Assert.Equal("No se pudieron consultar las plantillas en Meta. Inténtelo de nuevo en unos minutos.", answer.GetProperty("templatesError").GetString());
         Assert.Empty(answer.GetProperty("templates").EnumerateArray());
     }
 
@@ -501,7 +501,7 @@ public sealed class TemplateOutreachTests : IAsyncLifetime
 
         var answer = JsonSerializer.SerializeToElement(((IValueHttpResult)await Get(k, forbidden)).Value);
 
-        Assert.Equal("Tu usuario no tiene permiso para consultar las citas en Hospital.", answer.GetProperty("appointmentsError").GetString());
+        Assert.Equal("Su usuario no tiene permiso para consultar las citas en Hospital.", answer.GetProperty("appointmentsError").GetString());
         Assert.Contains(answer.GetProperty("templates").EnumerateArray(), t => t.GetProperty("name").GetString() == TemplateCatalog.Seguimiento.Name && t.GetProperty("ready").GetBoolean());
     }
 

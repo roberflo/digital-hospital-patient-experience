@@ -220,7 +220,7 @@ public sealed class ReminderReplyTests : IAsyncLifetime
         var note = Assert.Single(notes, a => a.Kind is "appointment_confirmation_rejected" or "appointment_confirmation_unverified");
         Assert.Equal(scenario == "hospital_down" ? "appointment_confirmation_unverified" : "appointment_confirmation_rejected", note.Kind);
         if (scenario == "hospital_down") Assert.StartsWith("Confirmación recibida, sin verificar con Hospital.", note.Body);
-        if (scenario == "uncertain") Assert.Equal("El paciente tocó «Confirmar» en un recordatorio cuya entrega no se confirmó; no se registró. Confirma la cita con el paciente.", note.Body);
+        if (scenario == "uncertain") Assert.Equal("El paciente tocó «Confirmar» en un recordatorio cuya entrega no se confirmó; no se registró. Confirme la cita con el paciente.", note.Body);
         Assert.Empty(h.Sent);
         Assert.Empty(h.HospitalWrites);
     }

@@ -82,9 +82,9 @@ public static class PlatformOwner
         // get a token or is not yet let in, Hospital's reconciler has not finished creating it. Nothing is created.
         try { clinic = await h.GetClinicAsync(id, ct); }
         catch (HospitalIntegrationException ex) when (ex.Code is "hospital.token_request_failed" or "hospital.token_missing" or "hospital.token_tenant_or_expiry_invalid" or "hospital.http_401" or "hospital.http_403")
-        { return Results.Conflict(new { title = "La cuenta de servicio de este hospital se está creando. Vuelve a intentarlo en un minuto.", code = "service_account_pending" }); }
+        { return Results.Conflict(new { title = "La cuenta de servicio de este hospital se está creando. Vuelva a intentarlo en un minuto.", code = "service_account_pending" }); }
         // Same row Identity.Bind creates on a hospital's first sign-in, with the name and zone its sync would copy next.
-        var tenant = new Tenant { Id = id, Name = clinic.DisplayName ?? "Hospital · configura tu nombre", AgentEnabled = false };
+        var tenant = new Tenant { Id = id, Name = clinic.DisplayName ?? "Hospital · configure su nombre", AgentEnabled = false };
         if (clinic.TimeZone is not null) tenant.TimeZone = clinic.TimeZone;
         scope.Id = id; db.Tenants.Add(tenant); CrmEndpoints.Audit(db, scope, u, "tenant.opened", id);
         try { await db.SaveChangesAsync(ct); }

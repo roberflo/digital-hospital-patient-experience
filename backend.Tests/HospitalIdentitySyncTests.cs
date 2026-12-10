@@ -22,7 +22,7 @@ public sealed class HospitalIdentitySyncTests : IAsyncLifetime
         if (string.IsNullOrEmpty(connection)) throw new InvalidOperationException("Run scripts/test-backend.sh to provide the isolated PostgreSQL database.");
         options = new DbContextOptionsBuilder<CrmDb>().UseNpgsql(connection).Options;
         db = new(options, scope, protection); await db.Database.MigrateAsync();
-        db.Tenants.Add(new Tenant { Id = scope.Id, Name = "Hospital · configura tu nombre", TimeZone = "America/El_Salvador" });
+        db.Tenants.Add(new Tenant { Id = scope.Id, Name = "Hospital · configure su nombre", TimeZone = "America/El_Salvador" });
         db.Tenants.Add(new Tenant { Id = otherScope.Id, Name = "Other synthetic", TimeZone = "America/El_Salvador" });
         await db.SaveChangesAsync();
     }
@@ -55,13 +55,13 @@ public sealed class HospitalIdentitySyncTests : IAsyncLifetime
     {
         var h = Client(_ => new((HttpStatusCode)status), out _);
         Assert.False(await Sync(h));
-        Assert.Equal("Hospital · configura tu nombre", (await Row(scope.Id)).Name); Assert.Equal(0, await Audits());
+        Assert.Equal("Hospital · configure su nombre", (await Row(scope.Id)).Name); Assert.Equal(0, await Audits());
     }
     [Fact] public async Task NetworkFailureLeavesTenantUnchanged()
     {
         var h = Client(_ => throw new HttpRequestException("down"), out _);
         Assert.False(await Sync(h));
-        Assert.Equal("Hospital · configura tu nombre", (await Row(scope.Id)).Name);
+        Assert.Equal("Hospital · configure su nombre", (await Row(scope.Id)).Name);
     }
     [Fact] public async Task UnconfiguredHospitalIsSwallowed()
         => Assert.False(await Sync(new HospitalClient(new HttpClient(), new ConfigurationBuilder().Build())));
@@ -75,7 +75,7 @@ public sealed class HospitalIdentitySyncTests : IAsyncLifetime
     {
         if (name == "OVERSIZED") name = new string('x', 201);
         Assert.True(await Sync(Client(_ => Clinic(name, "America/Mexico_City"), out _)));
-        var row = await Row(scope.Id); Assert.Equal("Hospital · configura tu nombre", row.Name); Assert.Equal("America/Mexico_City", row.TimeZone);
+        var row = await Row(scope.Id); Assert.Equal("Hospital · configure su nombre", row.Name); Assert.Equal("America/Mexico_City", row.TimeZone);
     }
     [Fact] public async Task NeverTouchesAnotherTenant()
     {
@@ -101,7 +101,7 @@ public sealed class HospitalIdentitySyncTests : IAsyncLifetime
     [Fact] public async Task SlowHospitalIsSwallowedAtTheDeadlineAndLeavesTenantUnchanged()
     {
         Assert.False(await HospitalIdentitySync.Run(db, scope, new CurrentUser(), SlowClient(), NullLogger.Instance, default, TimeSpan.FromMilliseconds(100)));
-        Assert.Equal("Hospital · configura tu nombre", (await Row(scope.Id)).Name);
+        Assert.Equal("Hospital · configure su nombre", (await Row(scope.Id)).Name);
     }
     [Fact] public async Task HttpClientTimeoutIsSwallowed()
         => Assert.False(await Sync(Client(_ => throw new TaskCanceledException("timeout"), out _)));
@@ -112,11 +112,11 @@ public sealed class HospitalIdentitySyncTests : IAsyncLifetime
     }
     [Fact] public async Task SettingsFreezeNameOnlyWhenHospitalAnswersWithOne()
     {
-        var row = new Tenant { Id = scope.Id, Name = "Hospital · configura tu nombre", TimeZone = "America/El_Salvador" };
+        var row = new Tenant { Id = scope.Id, Name = "Hospital · configure su nombre", TimeZone = "America/El_Salvador" };
         Assert.False(await CrmEndpoints.HospitalOwnsIdentity(row, SlowClient(), TimeSpan.FromMilliseconds(100), default));
         Assert.False(await CrmEndpoints.HospitalOwnsIdentity(row, Client(_ => throw new HttpRequestException("down"), out _), TimeSpan.FromSeconds(3), default));
         Assert.False(await CrmEndpoints.HospitalOwnsIdentity(row, Client(_ => Clinic(null, "America/Mexico_City"), out _), TimeSpan.FromSeconds(3), default));
-        Assert.Equal("Hospital · configura tu nombre", row.Name);
+        Assert.Equal("Hospital · configure su nombre", row.Name);
         CrmEndpoints.ApplySettings(row, new SettingsInput("Manual", "g", "America/Mexico_City", false, null), false);
         Assert.Equal("Manual", row.Name);
         Assert.True(await CrmEndpoints.HospitalOwnsIdentity(row, Client(_ => Clinic("Hospital Sintético", "America/Mexico_City"), out _), TimeSpan.FromSeconds(3), default));

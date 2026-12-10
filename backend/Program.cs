@@ -29,8 +29,8 @@ app.Use(async (ctx, next) =>
         if (gate is null && !await Identity.Bind(ctx, ctx.RequestServices.GetRequiredService<CrmDb>(), ctx.RequestServices.GetRequiredService<TenantScope>(), ctx.RequestServices.GetRequiredService<CurrentUser>(), config))
         {
             ctx.Response.StatusCode = 403;
-            if (ctx.Items.ContainsKey("hospital-reminders-only")) await ctx.Response.WriteAsJsonAsync(new { title = "Tu hospital no usa Recepción: sólo recibe recordatorios de citas desde el número general de la plataforma.", code = "hospital_reminders_only" });
-            else if (ctx.Items.ContainsKey("hospital-pending")) await ctx.Response.WriteAsJsonAsync(new { title = "Tu hospital aún no está dado de alta en Recepción. Pide al Administrador del hospital que inicie sesión primero.", code = "hospital_not_onboarded" });
+            if (ctx.Items.ContainsKey("hospital-reminders-only")) await ctx.Response.WriteAsJsonAsync(new { title = "Su hospital no usa Recepción: sólo recibe recordatorios de citas desde el número general de la plataforma.", code = "hospital_reminders_only" });
+            else if (ctx.Items.ContainsKey("hospital-pending")) await ctx.Response.WriteAsJsonAsync(new { title = "Su hospital aún no está dado de alta en Recepción. Pida al Administrador del hospital que inicie sesión primero.", code = "hospital_not_onboarded" });
             return;
         }
         // First sign-in of a hospital: take its real name and zone from Hospital, best effort.

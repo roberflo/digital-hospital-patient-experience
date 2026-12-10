@@ -160,8 +160,8 @@ public sealed class AgentTraceTests : IAsyncLifetime
             ("patient_registered", $"Paciente registrado en Hospital por WhatsApp, con confirmación del paciente. Referencia Hospital: {reference}.", "Paciente registrado en Hospital por WhatsApp, con confirmación del paciente."),
             ("prescription_delivered", $"Receta emitida entregada por WhatsApp. Referencia Hospital: {reference}.", "Receta emitida entregada por WhatsApp."),
             ("handoff", $"Cita registrada con un solapamiento. Recepción debe verificar la disponibilidad. Referencia Hospital: {reference}.", "Cita registrada con un solapamiento. Recepción debe verificar la disponibilidad."),
-            ("handoff", $"La operación de agenda necesita conciliación. Comprueba el hospital antes de repetirla. Referencia Hospital: {reference}. Hospital creó un expediente que no se pudo verificar ni vincular: revísalo antes de registrar de nuevo. Referencia Hospital: {orphan}.",
-                "La operación de agenda necesita conciliación. Comprueba el hospital antes de repetirla. Hospital creó un expediente que no se pudo verificar ni vincular: revísalo antes de registrar de nuevo."),
+            ("handoff", $"La operación de agenda necesita conciliación. Compruebe el hospital antes de repetirla. Referencia Hospital: {reference}. Hospital creó un expediente que no se pudo verificar ni vincular: revísalo antes de registrar de nuevo. Referencia Hospital: {orphan}.",
+                "La operación de agenda necesita conciliación. Compruebe el hospital antes de repetirla. Hospital creó un expediente que no se pudo verificar ni vincular: revísalo antes de registrar de nuevo."),
             ("agent_provider", "Ningún proveedor de IA respondió (InvalidOperationException). Conversación pasada a una persona.", "Ningún proveedor de IA respondió. Conversación pasada a una persona."),
             ("agent_provider", "Ningún proveedor de IA respondió (429). Conversación pasada a una persona.", "Ningún proveedor de IA respondió. Conversación pasada a una persona.") })
         {

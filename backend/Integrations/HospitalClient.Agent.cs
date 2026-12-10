@@ -49,7 +49,7 @@ public sealed partial class HospitalClient
     /// <summary>General number (S3): the recipients of a hospital without Recepción, from criterio 41 only. Never the day agenda or the patient record (B7).</summary>
     public async Task<IReadOnlyList<HospitalReminderRecipient>> GetReminderRecipientsAsync(Guid tenantId, DateOnly from, DateOnly to, CancellationToken ct = default)
     {
-        if (to < from || to.DayNumber - from.DayNumber > 6) throw new ArgumentException("Consulta hasta 7 días de destinatarios");
+        if (to < from || to.DayNumber - from.DayNumber > 6) throw new ArgumentException("Consulte hasta 7 días de destinatarios");
         return (await ReadAsync<HospitalReminderRecipients>(tenantId, $"v1/agenda/whatsapp-reminders?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}", ct)).Rows ?? [];
     }
     /// <summary>General number (criterio 20): L1, strictly. 404 is «nothing published» (null); any other failure is thrown, so a Hospital that is down

@@ -208,7 +208,7 @@ public sealed class AgentAppointmentsTests : IAsyncLifetime
         Assert.Equal(1, posts);
         Assert.Equal("done", await h.Db.Jobs.AsNoTracking().Where(j => j.Id == h.Job.Id).Select(j => j.Status).SingleAsync());
         Assert.Equal("human", (await h.Fresh()).Status);
-        Assert.Equal("La operación de agenda necesita conciliación. Comprueba el hospital antes de repetirla.", (await h.Db.Activities.AsNoTracking().SingleAsync(a => a.ConversationId == h.Conversation.Id && a.Kind == "handoff")).Body);
+        Assert.Equal("La operación de agenda necesita conciliación. Compruebe el hospital antes de repetirla.", (await h.Db.Activities.AsNoTracking().SingleAsync(a => a.ConversationId == h.Conversation.Id && a.Kind == "handoff")).Body);
         Assert.DoesNotContain(h.Sent, text => text.Contains("quedó agendada"));
     }
 
@@ -243,7 +243,7 @@ public sealed class AgentAppointmentsTests : IAsyncLifetime
         await Say(Options()[0].Id, hospital);
 
         Assert.Equal(1, posts);
-        Assert.Equal($"La operación de agenda necesita conciliación. Comprueba el hospital antes de repetirla. Referencia Hospital: {appointment}.", (await h.Db.Activities.AsNoTracking().SingleAsync(a => a.ConversationId == h.Conversation.Id && a.Kind == "handoff")).Body);
+        Assert.Equal($"La operación de agenda necesita conciliación. Compruebe el hospital antes de repetirla. Referencia Hospital: {appointment}.", (await h.Db.Activities.AsNoTracking().SingleAsync(a => a.ConversationId == h.Conversation.Id && a.Kind == "handoff")).Body);
     }
 
     [Fact]

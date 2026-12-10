@@ -88,7 +88,7 @@ public static class HospitalConnectionRules
         static Uri Url(string value)
         {
             if (!Uri.TryCreate(value?.Trim(),UriKind.Absolute,out var uri) || uri.Scheme is not ("https" or "http") || !string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment) || uri.AbsolutePath!="/")
-                throw new ArgumentException("Usa la dirección base del hospital, sin rutas, credenciales ni parámetros.");
+                throw new ArgumentException("Use la dirección base del hospital, sin rutas, credenciales ni parámetros.");
             return uri;
         }
         var api=Url(input.BaseUrl); var web=Url(input.PublicUrl);
@@ -101,7 +101,7 @@ public static class HospitalConnectionRules
         if(!development && web.Scheme!="https") throw new ArgumentException("La dirección pública de Hospital debe usar HTTPS.");
         var issuer=config["KEYCLOAK_INTERNAL_ISSUER"]??config["Auth:Authority"];
         if(!Uri.TryCreate(issuer,UriKind.Absolute,out var identity)||identity.Scheme is not("http" or "https")||!string.IsNullOrEmpty(identity.UserInfo)||!string.IsNullOrEmpty(identity.Query)||!string.IsNullOrEmpty(identity.Fragment))
-            throw new ArgumentException("Configura primero la identidad compartida de Hospital en Easypanel.");
+            throw new ArgumentException("Configure primero la identidad compartida de Hospital en Easypanel.");
         return new(){["BaseUrl"]=api.AbsoluteUri,["PublicUrl"]=web.GetLeftPart(UriPartial.Authority),["ClientId"]=Rules.Required(input.ClientId,150),["ClientSecret"]=Rules.Required(input.ClientSecret,4096),["TokenEndpoint"]=issuer!.TrimEnd('/')+"/protocol/openid-connect/token",["AccessToken"]=null};
     }
 }

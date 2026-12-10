@@ -74,7 +74,7 @@ public sealed partial class AppointmentReminderService(CrmDb db,TenantScope scop
         using var lease = await conversations.Lock(ReminderRules.LockId(scope.Id),ct);
         var tenant = await db.Tenants.SingleAsync(t=>t.Id==scope.Id,ct);
         if(tenant.Mode=="reminders"){await SyncGeneral(tenant,now,ct);return;} // the general number (S3), never this tenant's channels
-        if(tenant.ReminderChannelId is not {} channelId) throw new ArgumentException("Selecciona el número general del hospital para los recordatorios.");
+        if(tenant.ReminderChannelId is not {} channelId) throw new ArgumentException("Seleccione el número general del hospital para los recordatorios.");
         var channel = await db.Channels.SingleOrDefaultAsync(c=>c.Id==channelId,ct);
         if(channel is null || !channel.Enabled) throw new ArgumentException("El canal de recordatorios está desactivado.");
         // D5 (AVC-12, plan §D-5): one read per contact up to today+30 serves the notices too; reminders are still only made up to today+2.
@@ -85,12 +85,12 @@ public sealed partial class AppointmentReminderService(CrmDb db,TenantScope scop
         var pending=await db.AppointmentReminders.Where(r=>r.Status=="pending"||r.Status=="sending").ToListAsync(ct);
         foreach(var row in pending.Where(r=>r.Status=="sending"&&r.AttemptedAt<now.AddMinutes(-10)))
         {
-            row.Status="uncertain";row.Reason="Envío interrumpido; comprueba WhatsApp antes de repetir.";
+            row.Status="uncertain";row.Reason="Envío interrumpido; compruebe WhatsApp antes de repetir.";
             if(row.MessageId is {} messageId)
                 await db.Messages.Where(m=>m.Id==messageId&&m.Status=="sending").ExecuteUpdateAsync(s=>s.SetProperty(m=>m.Status,"uncertain"),ct);
         }
         foreach(var row in pending.Where(r=>r.Status=="pending"&&!contacts.Any(c=>c.Id==r.ContactId&&c.PatientId==r.PatientId))) { row.Status="cancelled";row.Reason="Autorización retirada o expediente desvinculado."; }
-        await db.AppointmentNotices.Where(n=>n.Status=="sending"&&n.AttemptedAt<now.AddMinutes(-10)).ExecuteUpdateAsync(s=>s.SetProperty(n=>n.Status,"uncertain").SetProperty(n=>n.Reason,"Envío interrumpido; comprueba WhatsApp antes de avisar de nuevo."),ct);
+        await db.AppointmentNotices.Where(n=>n.Status=="sending"&&n.AttemptedAt<now.AddMinutes(-10)).ExecuteUpdateAsync(s=>s.SetProperty(n=>n.Status,"uncertain").SetProperty(n=>n.Reason,"Envío interrumpido; compruebe WhatsApp antes de avisar de nuevo."),ct);
         await db.AppointmentNotices.Where(n=>n.Status=="pending"&&!db.Contacts.Any(c=>c.Id==n.ContactId&&c.PatientId==n.PatientId&&c.ReminderConsentAt!=null)).ExecuteUpdateAsync(s=>s.SetProperty(n=>n.Status,"cancelled").SetProperty(n=>n.Reason,"Autorización retirada o expediente desvinculado."),ct);
         var failures=0;var noticeFailures=0;
         foreach(var contact in contacts)
@@ -151,7 +151,7 @@ public sealed partial class AppointmentReminderService(CrmDb db,TenantScope scop
         var row=await db.AppointmentReminders.AsNoTracking().SingleOrDefaultAsync(r=>r.Id==reminderId&&r.Window=="day_before",ct);
         if(row is null||contact is null||row.ContactId!=contact.Id||contact.PatientId!=row.PatientId)return await Reject();
         if(row.Status=="confirmed")return (ReminderAck.AlreadyConfirmed,null,null);
-        if(row.Status=="uncertain")return await Reject("El paciente tocó «Confirmar» en un recordatorio cuya entrega no se confirmó; no se registró. Confirma la cita con el paciente.");
+        if(row.Status=="uncertain")return await Reject("El paciente tocó «Confirmar» en un recordatorio cuya entrega no se confirmó; no se registró. Confirme la cita con el paciente.");
         if(row.Status!="sent"||row.StartsAt<=now)return await Reject();
         bool booked;
         try
@@ -161,7 +161,7 @@ public sealed partial class AppointmentReminderService(CrmDb db,TenantScope scop
         }
         catch(HospitalIntegrationException ex) when(ex.Code=="hospital.patient_phone_mismatch") { booked=false; } // the tap is not from the patient's number
         catch(Exception ex) when(ex is HttpRequestException or HospitalIntegrationException||ex is TaskCanceledException&&!ct.IsCancellationRequested)
-        { return await Note(ReminderAck.Unverified,"appointment_confirmation_unverified","Confirmación recibida, sin verificar con Hospital. Confirma la cita con el paciente."); }
+        { return await Note(ReminderAck.Unverified,"appointment_confirmation_unverified","Confirmación recibida, sin verificar con Hospital. Confirme la cita con el paciente."); }
         if(!booked)return await Reject();
         using(await conversations.Lock(ReminderRules.LockId(scope.Id),ct))
         {
@@ -217,7 +217,7 @@ public sealed partial class AppointmentReminderService(CrmDb db,TenantScope scop
             // Kapso refusing the send (4xx) means nothing was delivered; a 5xx or timeout may have been. Neither is retried.
             var refused=ex is HttpRequestException{StatusCode:>=HttpStatusCode.BadRequest and <HttpStatusCode.InternalServerError};
             message.Status=refused||ex is ArgumentException?"failed":"uncertain";row.Status=message.Status;
-            row.Reason=refused?"WhatsApp rechazó el envío; no se entregó.":"Entrega sin confirmar. Revisa WhatsApp antes de volver a enviar.";
+            row.Reason=refused?"WhatsApp rechazó el envío; no se entregó.":"Entrega sin confirmar. Revise WhatsApp antes de volver a enviar.";
         }
         conv.LastMessage=body;conv.UpdatedAt=now;conv.Revision++;
         await db.SaveChangesAsync(CancellationToken.None);

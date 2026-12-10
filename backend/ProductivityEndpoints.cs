@@ -40,7 +40,7 @@ public static class ProductivityEndpoints
             var row=await db.Conversations.SingleOrDefaultAsync(x=>x.Id==id);
             var macro=await db.Macros.SingleOrDefaultAsync(x=>x.Id==macroId);
             if(row is null||macro is null)return Results.NotFound();
-            if(row.Revision!=input.ExpectedRevision)return Results.Conflict(new{title="La conversación cambió. Revisa los cambios antes de aplicar la macro."});
+            if(row.Revision!=input.ExpectedRevision)return Results.Conflict(new{title="La conversación cambió. Revise los cambios antes de aplicar la macro."});
             TeamEndpoints.RequireEditable(row,user);
             Apply(macro,row,user.Subject);
             db.Activities.Add(InboxWorkflow.Event(scope,row,user,"macro","Acción rápida aplicada: "+macro.Name));
@@ -53,7 +53,7 @@ public static class ProductivityEndpoints
         if(filters is null||filters.State is null||filters.Assignment is null||filters.ChannelId is null||filters.Priority is null||filters.Label is null||filters.Mode is null)throw new ArgumentException("Filtros requeridos");
         if(filters.State!=""&&!InboxWorkflow.States.Contains(filters.State)||(!new[]{"all","mine","unassigned"}.Contains(filters.Assignment)&&!(filters.Assignment.StartsWith("member:",StringComparison.Ordinal)&&filters.Assignment.Length is >7 and <=207))||filters.Priority!=""&&!InboxWorkflow.Priorities.Contains(filters.Priority)||!new[]{"all","human","agent"}.Contains(filters.Mode))throw new ArgumentException("Filtro inválido");
         if(filters.ChannelId!=""&&!Guid.TryParse(filters.ChannelId,out _))throw new ArgumentException("Canal inválido");
-        if(filters.Label.Length>40||filters.Label.Contains(','))throw new ArgumentException("Usa una sola etiqueta por vista");
+        if(filters.Label.Length>40||filters.Label.Contains(','))throw new ArgumentException("Use una sola etiqueta por vista");
         return filters with{Label=InboxWorkflow.Labels(filters.Label)};
     }
     public static ConversationMacro CreateMacro(MacroInput input)
@@ -61,7 +61,7 @@ public static class ProductivityEndpoints
         if(input.State is not(null or "" or "open" or "pending" or "resolved"))throw new ArgumentException("Estado de macro inválido");
         if(!string.IsNullOrEmpty(input.Priority)&&!InboxWorkflow.Priorities.Contains(input.Priority))throw new ArgumentException("Prioridad inválida");
         var row=new ConversationMacro{Name=Rules.Required(input.Name,80),State=string.IsNullOrEmpty(input.State)?null:input.State,Priority=string.IsNullOrEmpty(input.Priority)?null:input.Priority,Labels=InboxWorkflow.Labels(input.Labels??""),Note=string.IsNullOrWhiteSpace(input.Note)?"":Rules.Required(input.Note,4000),TakeOwnership=input.TakeOwnership};
-        if(row.State is null&&row.Priority is null&&row.Labels==""&&row.Note==""&&!row.TakeOwnership)throw new ArgumentException("Agrega al menos una acción a la macro");
+        if(row.State is null&&row.Priority is null&&row.Labels==""&&row.Note==""&&!row.TakeOwnership)throw new ArgumentException("Agregue al menos una acción a la macro");
         return row;
     }
     public static void Apply(ConversationMacro macro,Conversation row,string subject)

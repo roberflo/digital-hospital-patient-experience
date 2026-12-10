@@ -31,9 +31,9 @@ public sealed partial class HospitalClient
 
     public async Task<HospitalPatientHit[]> SearchPatients(Guid tenantId, string shape, string term, CancellationToken ct = default)
     {
-        if (shape is not ("name-tokens" or "dui" or "record-number")) throw new ArgumentException("Selecciona nombre, DUI o expediente");
+        if (shape is not ("name-tokens" or "dui" or "record-number")) throw new ArgumentException("Seleccione nombre, DUI o expediente");
         term = term.Trim();
-        if (term.Length is < 3 or > 100) throw new ArgumentException("Escribe entre 3 y 100 caracteres para buscar");
+        if (term.Length is < 3 or > 100) throw new ArgumentException("Escriba entre 3 y 100 caracteres para buscar");
         var page = await ReadAsync<HospitalPatientSearch>(tenantId, $"v1/patients/search?queryShape={shape}&term={Uri.EscapeDataString(term)}", ct);
         // No clinical history, document identifiers or unrelated demographics leave this boundary.
         return page.Results.Take(30).ToArray();

@@ -34,7 +34,7 @@ public sealed class ConversationService(CrmDb db, TenantScope scope, KapsoClient
         }
         var conv = await db.Conversations.SingleAsync(x => x.Id == id, ct);
         await db.Entry(conv).ReloadAsync(ct);
-        if (actingSubject is not null && conv.AssignedTo != actingSubject) throw new ArgumentException("La conversación se transfirió a otra persona. Revisa el responsable antes de responder.");
+        if (actingSubject is not null && conv.AssignedTo != actingSubject) throw new ArgumentException("La conversación se transfirió a otra persona. Revise el responsable antes de responder.");
         var channel = await RequireSendable(conv, sender == "human", ct); var contact = await db.Contacts.SingleAsync(x => x.Id == conv.ContactId, ct);
         var message = new Message { TenantId = scope.Id, ConversationId = id, Body = body, Sender = sender, RequestKey = requestKey, MediaId = mediaId, Type = type, Status = "sending" }; db.Add(message);
         db.Activities.Add(new Activity { TenantId = scope.Id, ConversationId = id, ContactId = conv.ContactId,
@@ -61,12 +61,12 @@ public sealed class ConversationService(CrmDb db, TenantScope scope, KapsoClient
     }
     /// <summary>The delivery note of a send that failed or is in doubt, by what Kapso answered (never retried).</summary>
     void Failed(Conversation conv, Message message, Exception ex, bool refused) =>
-            db.Activities.Add(new Activity { TenantId = scope.Id, ConversationId = conv.Id, ContactId = conv.ContactId, Kind = "delivery", Actor = "Sistema", ActorRole = "system", Body = message.Status == "uncertain" ? "Entrega sin confirmar. Comprueba WhatsApp antes de volver a enviar."
+            db.Activities.Add(new Activity { TenantId = scope.Id, ConversationId = conv.Id, ContactId = conv.ContactId, Kind = "delivery", Actor = "Sistema", ActorRole = "system", Body = message.Status == "uncertain" ? "Entrega sin confirmar. Compruebe WhatsApp antes de volver a enviar."
                 : !refused ? "El envío no está habilitado o fue rechazado localmente."
                 : (ex as HttpRequestException)!.StatusCode switch
                 {
-                    System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden => "Recepción no está autorizada en WhatsApp; revisa la conexión del canal.",
-                    System.Net.HttpStatusCode.TooManyRequests => "WhatsApp limitó los envíos; el mensaje no salió. Inténtalo en unos minutos.",
+                    System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden => "Recepción no está autorizada en WhatsApp; revise la conexión del canal.",
+                    System.Net.HttpStatusCode.TooManyRequests => "WhatsApp limitó los envíos; el mensaje no salió. Inténtelo en unos minutos.",
                     _ => "WhatsApp rechazó el envío; el mensaje no salió."
                 } });
     /// <summary>D5 (D-3): what a template send asked for, compared on a replay. Kept in <see cref="Message.MediaName"/> of a «template» message.

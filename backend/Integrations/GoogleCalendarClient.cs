@@ -20,7 +20,7 @@ public sealed class GoogleCalendarClient(HttpClient http, IConfiguration config,
     public async Task<IReadOnlyList<CalendarChoice>> Calendars(CancellationToken ct = default)
     {
         var tenant = await db.Tenants.SingleAsync(x => x.Id == scope.Id, ct);
-        if (string.IsNullOrEmpty(tenant.GoogleRefreshToken)) throw new ArgumentException("Conecta tu cuenta de Google para elegir un calendario.");
+        if (string.IsNullOrEmpty(tenant.GoogleRefreshToken)) throw new ArgumentException("Conecte su cuenta de Google para elegir un calendario.");
         var token = await Token(new() { ["refresh_token"] = tenant.GoogleRefreshToken, ["grant_type"] = "refresh_token" }, ct);
         var calendars = new List<CalendarChoice>();
         string? page = null;
@@ -30,7 +30,7 @@ public sealed class GoogleCalendarClient(HttpClient http, IConfiguration config,
             if (page != null) url += "&pageToken=" + Uri.EscapeDataString(page);
             using var req = Google(HttpMethod.Get, url, token.GetProperty("access_token").GetString()!);
             using var res = await http.SendAsync(req, ct);
-            if (!res.IsSuccessStatusCode) throw new ArgumentException("No pudimos consultar tus calendarios. Vuelve a conectar Google para revisar el acceso.");
+            if (!res.IsSuccessStatusCode) throw new ArgumentException("No pudimos consultar sus calendarios. Vuelva a conectar Google para revisar el acceso.");
             var payload = await res.Content.ReadFromJsonAsync<JsonElement>(ct);
             foreach (var item in payload.GetProperty("items").EnumerateArray())
             {
@@ -46,7 +46,7 @@ public sealed class GoogleCalendarClient(HttpClient http, IConfiguration config,
     public async Task SelectCalendar(string id, CancellationToken ct = default)
     {
         var calendars = await Calendars(ct);
-        if (!calendars.Any(x => x.Id == id)) throw new ArgumentException("Elige uno de los calendarios disponibles en tu cuenta de Google.");
+        if (!calendars.Any(x => x.Id == id)) throw new ArgumentException("Elija uno de los calendarios disponibles en su cuenta de Google.");
         var tenant = await db.Tenants.SingleAsync(x => x.Id == scope.Id, ct);
         tenant.GoogleCalendarId = id;
         await db.SaveChangesAsync(ct);
@@ -56,7 +56,7 @@ public sealed class GoogleCalendarClient(HttpClient http, IConfiguration config,
     {
         if (days is < 1 or > 31) throw new ArgumentException("Sincroniza entre 1 y 31 días");
         var tenant = await db.Tenants.SingleAsync(x => x.Id == scope.Id, ct);
-        if (string.IsNullOrEmpty(tenant.GoogleRefreshToken) || string.IsNullOrEmpty(tenant.GoogleCalendarId)) throw new ArgumentException("Conecta Google y selecciona un calendario");
+        if (string.IsNullOrEmpty(tenant.GoogleRefreshToken) || string.IsNullOrEmpty(tenant.GoogleCalendarId)) throw new ArgumentException("Conecte Google y seleccione un calendario");
         // Every day is read from Hospital before Google is touched: a token or permission that fails midway leaves Google as it was.
         var agendas = new List<JsonElement>();
         for (var i = 0; i < days; i++) agendas.Add(await hospital.GetAgendaDayAsync(scope.Id, from.AddDays(i), ct));
