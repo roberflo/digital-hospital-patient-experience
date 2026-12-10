@@ -21,4 +21,16 @@ public sealed partial class AgentIntegrationTests {
         db.Add(new Message{TenantId=scope.Id,ConversationId=conversation.Id,Sender="human",Body="Le llamamos para cambiarla.",Status="sent",RequestKey="answer-"+Guid.NewGuid(),CreatedAt=now.AddMinutes(-30)});await db.SaveChangesAsync();
         Assert.False((await ReminderEndpoints.Tomorrow(db,staff,scope,now)).Single(r=>r.Id==asked.Id).ChangeRequested);
     }
+    // E-10: la agenda de Recepción marca «Confirmó por WhatsApp» en la fila de la cita, así que Mañana dice de qué cita es cada recordatorio.
+    [Fact] public async Task TomorrowNamesTheAppointmentOfEachReminder()
+    {
+        var now=new DateTimeOffset(2026,10,3,15,0,0,TimeSpan.Zero);
+        contact.PatientId=Guid.NewGuid();
+        var appointment=Guid.NewGuid();
+        var confirmed=new AppointmentReminder{TenantId=scope.Id,ContactId=contact.Id,PatientId=contact.PatientId.Value,ChannelId=conversation.ChannelId,AppointmentId=appointment,
+            StartsAt=DateTimeOffset.Parse("2026-10-04T16:00:00Z"),DueAt=now,Window="day_before",Status="confirmed",AttemptedAt=now.AddHours(-2)};
+        db.Add(confirmed);await db.SaveChangesAsync();
+        var row=(await ReminderEndpoints.Tomorrow(db,new CurrentUser{Role="agent",Subject="agent",Name="agent"},scope,now)).Single(r=>r.Id==confirmed.Id);
+        Assert.Equal(appointment,row.AppointmentId);Assert.Equal("confirmed",row.Status);
+    }
 }

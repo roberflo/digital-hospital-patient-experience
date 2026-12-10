@@ -62,9 +62,13 @@ export default function Login({
                   Continuar con mi cuenta del hospital
                   <ArrowRight />
                 </Button>
+                {/* E-11 (UX-5): Hospital's session is not reused (OQ-L1: its station lock forbids silent sign-in),
+                    so the password is asked here too — said, not promised away. */}
                 <FieldDescription className="text-center">
-                  Si ya tienes una sesión abierta en Hospital, podrás continuar con ella.
-                  Reconoceremos tu hospital y conservaremos tus permisos.
+                  Usa el mismo usuario y contraseña de Hospital. Por seguridad, Recepción te pide la
+                  contraseña aunque Hospital esté abierto: así nadie entra con una sesión que
+                  dejaste abierta en otro equipo. Reconoceremos tu hospital y conservaremos tus
+                  permisos.
                 </FieldDescription>
               </Field>
             </FieldGroup>

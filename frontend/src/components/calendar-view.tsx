@@ -1,7 +1,15 @@
 'use client';
 import { useState, useRef } from 'react';
 import useSWR from 'swr';
-import { CalendarDays, Plus, ChevronLeft, ChevronRight, Stethoscope } from 'lucide-react';
+import {
+  ArrowUpRight,
+  CalendarDays,
+  CheckCheck,
+  Plus,
+  ChevronLeft,
+  ChevronRight,
+  Stethoscope,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
@@ -21,6 +29,7 @@ import { NativeSelect, NativeSelectOption } from './ui/native-select';
 import { Spinner } from './ui/spinner';
 import { api, fetcher, type Me, type Contact } from '@/lib/api';
 import { dayInZone, zoneName } from '@/lib/format';
+import { hospitalAppointment, hospitalOrigin, hospitalPatient } from '@/lib/hospital-links';
 import { TomorrowReminders } from './appointment-reminders';
 import { time, PersonAvatar, EmptyState, ErrorBox, Loading } from './workspace-shared';
 import { ContactPicker } from './form-dialog';
@@ -474,6 +483,107 @@ export function AppointmentForm({
     </form>
   );
 }
+/** E-7 (FM-11): Hospital's appointment states in the desk's words; «in-progress» is «En consulta», never the raw code. */
+export const agendaStatusLabels: Record<string, string> = {
+  booked: 'Programada',
+  'cancelled-by-patient': 'Cancelada por paciente',
+  'cancelled-by-clinic': 'Cancelada por hospital',
+  arrived: 'Presente',
+  'in-progress': 'En consulta',
+  fulfilled: 'Atendida',
+  'no-show': 'No asistió',
+  'not-recorded': 'Sin registrar',
+  'entered-in-error': 'Registrada por error',
+};
+/** One appointment of the day: who, when, its state, and where to work on it (here or in Hospital). */
+export function AgendaRowItem({
+  row: r,
+  me,
+  day,
+  hospital,
+  confirmed,
+  onModify,
+  onCancel,
+}: {
+  row: AgendaRow;
+  me: Me;
+  day: string;
+  hospital: string | null;
+  confirmed: boolean;
+  onModify: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <Item variant="outline">
+      <div className="flex w-16 shrink-0 flex-col">
+        <strong className="font-medium">{time(r.scheduledStart, me.tenant.timeZone)}</strong>
+        <span className="text-xs text-muted-foreground">{r.durationMinutes} min</span>
+      </div>
+      <ItemMedia>
+        <PersonAvatar name={r.displayName} />
+      </ItemMedia>
+      <ItemContent className="min-w-40">
+        <ItemTitle>
+          <h3>
+            {hospital ? (
+              <a
+                className="underline-offset-4 hover:underline"
+                href={hospitalPatient(hospital, r.patientId)}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {r.displayName}
+              </a>
+            ) : (
+              r.displayName
+            )}
+          </h3>
+        </ItemTitle>
+        <ItemDescription className="flex items-center gap-1">
+          <Stethoscope className="size-3.5 shrink-0" />
+          {doctorName(r.clinicianName)} · {r.placeName}
+        </ItemDescription>
+      </ItemContent>
+      <ItemActions className="flex-wrap">
+        <Badge variant="secondary">{agendaStatusLabels[r.status] ?? r.status}</Badge>
+        {confirmed && (
+          <Badge variant="outline">
+            <CheckCheck /> Confirmó por WhatsApp
+          </Badge>
+        )}
+        {r.overlaps && <Badge variant="destructive">Solapamiento</Badge>}
+        {hospital && (
+          <Button variant="ghost" size="sm" asChild>
+            <a
+              href={hospitalAppointment(hospital, day, r.appointmentId)}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={`Ver la cita de ${r.displayName} en Hospital`}
+            >
+              Ver en Hospital <ArrowUpRight />
+            </a>
+          </Button>
+        )}
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={r.status !== 'booked' && r.status !== 'not-recorded'}
+          onClick={onModify}
+        >
+          Reprogramar
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={r.status !== 'booked' && r.status !== 'not-recorded'}
+          onClick={onCancel}
+        >
+          Cancelar
+        </Button>
+      </ItemActions>
+    </Item>
+  );
+}
 export function CalendarView({ search, me }: { search: string; me: Me }) {
   const today = dayInZone(new Date(), me.tenant.timeZone);
   const [day, setDay] = useState(today);
@@ -488,6 +598,18 @@ export function CalendarView({ search, me }: { search: string; me: Me }) {
     `/hospital/agenda?date=${day}`,
     fetcher,
     { shouldRetryOnError: false },
+  );
+  // E-8 (K-4): each row opens the patient and the appointment in Hospital, never its home page.
+  const { data: connection } = useSWR<{ hospitalUrl?: string }>('/hospital/connection', fetcher);
+  const hospital = hospitalOrigin(connection?.hospitalUrl);
+  // E-10: who confirmed by WhatsApp is said on the appointment's own row (the desk's roles only, A11).
+  const desk = me.role === 'admin' || me.role === 'agent';
+  const { data: tomorrow } = useSWR<{ appointmentId?: string; status: string }[]>(
+    desk ? '/appointment-reminders/tomorrow' : null,
+    fetcher,
+  );
+  const confirmed = new Set(
+    (tomorrow ?? []).filter((t) => t.status === 'confirmed').map((t) => t.appointmentId),
   );
   const rows = data?.rows.filter(
     (r) =>
@@ -574,62 +696,19 @@ export function CalendarView({ search, me }: { search: string; me: Me }) {
           ) : (
             <div className="flex flex-col gap-2">
               {rows.map((r) => (
-                <Item variant="outline" key={r.appointmentId}>
-                  <div className="flex w-16 shrink-0 flex-col">
-                    <strong className="font-medium">
-                      {time(r.scheduledStart, me.tenant.timeZone)}
-                    </strong>
-                    <span className="text-xs text-muted-foreground">{r.durationMinutes} min</span>
-                  </div>
-                  <ItemMedia>
-                    <PersonAvatar name={r.displayName} />
-                  </ItemMedia>
-                  <ItemContent className="min-w-40">
-                    <ItemTitle>
-                      <h3>{r.displayName}</h3>
-                    </ItemTitle>
-                    <ItemDescription className="flex items-center gap-1">
-                      <Stethoscope className="size-3.5 shrink-0" />
-                      {doctorName(r.clinicianName)} · {r.placeName}
-                    </ItemDescription>
-                  </ItemContent>
-                  <ItemActions className="flex-wrap">
-                    <Badge variant="secondary">
-                      {(
-                        {
-                          booked: 'Programada',
-                          'cancelled-by-patient': 'Cancelada por paciente',
-                          'cancelled-by-clinic': 'Cancelada por hospital',
-                          arrived: 'Presente',
-                          fulfilled: 'Atendida',
-                          'no-show': 'No asistió',
-                          'not-recorded': 'Sin registrar',
-                          'entered-in-error': 'Registrada por error',
-                        } as Record<string, string>
-                      )[r.status] ?? r.status}
-                    </Badge>
-                    {r.overlaps && <Badge variant="destructive">Solapamiento</Badge>}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={r.status !== 'booked' && r.status !== 'not-recorded'}
-                      onClick={() => setModify(r)}
-                    >
-                      Reprogramar
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={r.status !== 'booked' && r.status !== 'not-recorded'}
-                      onClick={() => {
-                        setCancelReason('');
-                        setCancel(r);
-                      }}
-                    >
-                      Cancelar
-                    </Button>
-                  </ItemActions>
-                </Item>
+                <AgendaRowItem
+                  key={r.appointmentId}
+                  row={r}
+                  me={me}
+                  day={day}
+                  hospital={hospital}
+                  confirmed={confirmed.has(r.appointmentId)}
+                  onModify={() => setModify(r)}
+                  onCancel={() => {
+                    setCancelReason('');
+                    setCancel(r);
+                  }}
+                />
               ))}
             </div>
           )}

@@ -32,6 +32,7 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from './ui
 import { NativeSelect, NativeSelectOption } from './ui/native-select';
 import { RadioGroup, RadioGroupItem } from './ui/radio-group';
 import { whatsAppPhone } from '@/lib/format';
+import { hospitalOrigin, hospitalPatient, hospitalRegister } from '@/lib/hospital-links';
 
 type Connection = {
   hospital: Me['tenant'];
@@ -184,10 +185,15 @@ export function HospitalConnection({ platform = false }: { platform?: boolean })
                       </a>
                     </Button>
                   )}
-                  {data.hospitalUrl && (
+                  {/* E-8: Hospital's agenda, the desk's work there — not its home page. */}
+                  {hospitalOrigin(data.hospitalUrl) && (
                     <Button asChild variant="outline">
-                      <a href={data.hospitalUrl} target="_blank" rel="noreferrer">
-                        Abrir Hospital <ArrowUpRight />
+                      <a
+                        href={`${hospitalOrigin(data.hospitalUrl)}/es/agenda`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Abrir agenda de Hospital <ArrowUpRight />
                       </a>
                     </Button>
                   )}
@@ -300,6 +306,34 @@ export function Dependents({ contact }: { contact: Contact }) {
     </section>
   );
 }
+/** E-9 (FM-10): nobody in Hospital for this WhatsApp contact — register them there, prefilled (K-1), then link here. */
+export function NoPatientFound({
+  contact,
+  hospital,
+}: {
+  contact: Contact;
+  hospital: string | null;
+}) {
+  return (
+    <>
+      <p className="text-sm">
+        No se encontraron pacientes. Revisa los datos o regístralo en Hospital con el nombre y el
+        WhatsApp de este contacto; luego vuelve a buscarlo aquí.
+      </p>
+      {hospital && (
+        <Button asChild variant="outline" className="self-start">
+          <a
+            href={hospitalRegister(hospital, contact.name, contact.phone)}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Registrar en Hospital <ArrowUpRight />
+          </a>
+        </Button>
+      )}
+    </>
+  );
+}
 export function PatientLink({
   contact,
   open,
@@ -320,6 +354,7 @@ export function PatientLink({
   const { data: connection } = useSWR<Connection>(open ? '/hospital/connection' : null, fetcher);
   const { data: me } = useSWR<Me>(open ? '/me' : null, fetcher);
   const allowed = me && ['admin', 'agent'].includes(me.role);
+  const hospital = hospitalOrigin(connection?.hospitalUrl);
   const fieldId = useId();
   function reset() {
     setResults(null);
@@ -447,10 +482,7 @@ export function PatientLink({
                 aria-label="Pacientes encontrados"
               >
                 {results.length === 0 ? (
-                  <p className="text-sm">
-                    No se encontraron pacientes. Revisa los datos o registra al paciente desde
-                    Hospital.
-                  </p>
+                  <NoPatientFound contact={contact} hospital={hospital} />
                 ) : (
                   <>
                     <p className="text-sm text-muted-foreground">
@@ -552,10 +584,11 @@ export function PatientLink({
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
-        {connection?.hospitalUrl && (
+        {/* E-8: the linked patient's record in Hospital, not Hospital's home page. */}
+        {hospital && contact.patientId && (
           <Button asChild variant="link" className="justify-self-start">
-            <a href={connection.hospitalUrl} target="_blank" rel="noreferrer">
-              Abrir Hospital →
+            <a href={hospitalPatient(hospital, contact.patientId)} target="_blank" rel="noreferrer">
+              Abrir expediente en Hospital →
             </a>
           </Button>
         )}
