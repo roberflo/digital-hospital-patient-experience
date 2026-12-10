@@ -152,6 +152,15 @@ test('opportunity uses Hospital quote and requires received payment before recor
   await expect(buy).toBeDisabled();
   await page.getByLabel('Referencia del pago').fill('RECIBO-SINTETICO');
   await page.getByRole('checkbox').check();
+  // CCJ-16 / D2-5: the method is required, none comes chosen, and without it nothing is sent.
+  const methods = page.getByRole('group', { name: 'Método de pago' });
+  for (const name of ['Efectivo', 'Tarjeta', 'Transferencia'])
+    await expect(methods.getByRole('radio', { name })).not.toBeChecked();
+  await expect(buy).toHaveAttribute('aria-disabled', 'true');
+  await buy.click({ force: true });
+  expect(purchaseBody).toBeUndefined();
+  await methods.getByRole('radio', { name: 'Transferencia' }).check();
+  await expect(page.getByLabel('Referencia del pago (obligatoria)')).toHaveValue('RECIBO-SINTETICO');
   await expect(buy).toBeEnabled();
   await page.screenshot({
     path: `../artifacts/commercial-quote-${info.project.name}.png`,
@@ -167,6 +176,7 @@ test('opportunity uses Hospital quote and requires received payment before recor
     quoteVersion: 'server-v1',
     paymentReceived: true,
     paymentReference: 'RECIBO-SINTETICO',
+    paymentMethod: 'transfer',
   });
   await expect(
     page.getByRole('button', { name: 'Ver compra Hospital', exact: true }),
