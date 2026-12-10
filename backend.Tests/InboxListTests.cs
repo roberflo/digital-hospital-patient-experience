@@ -130,6 +130,24 @@ public sealed class InboxListTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task E8_hospital_opens_the_patients_conversation_by_its_opaque_id_inside_the_tenant()
+    {
+        // Plan «oficio UX» E-8 (revisión ronda 1): Hospital links `/?view=inbox&patient=<id>`, never the phone; the contact
+        // is resolved here, on the server, and only among this hospital's contacts.
+        var patient = Guid.NewGuid();
+        await using var other = new AgentHarness(phone: "50370000000");
+        await other.Start();
+        other.Contact.PatientId = patient; await other.Db.SaveChangesAsync();
+        Assert.Empty(await ByPatient(patient)); // linked to that patient in ANOTHER hospital only
+
+        h.Contact.PatientId = patient; await h.Db.SaveChangesAsync();
+        Assert.Equal(h.Conversation.Id, Assert.Single(await ByPatient(patient)).Conversation.Id);
+        Assert.Empty(await ByPatient(Guid.NewGuid()));
+    }
+    Task<List<InboxRow>> ByPatient(Guid patientId) =>
+        WhatsAppEndpoints.List(h.Db, h.Scope, Staff, new ConfigurationBuilder().Build(), Service(), null, null, null, null, "all", null, null, null, null, null, null, null, patientId: patientId);
+
+    [Fact]
     public async Task MR49_a_person_taking_the_conversation_is_named_in_its_activity()
     {
         h.Db.Members.Add(new Member { TenantId = h.Scope.Id, Subject = Staff.Subject, Name = Staff.Name, Role = "reception" }); await h.Db.SaveChangesAsync();

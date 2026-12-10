@@ -102,6 +102,8 @@ export function InboxView({
   const [linkedPhone, setLinkedPhone] = useState('');
   const [linkedNumber, setLinkedNumber] = useState('');
   const [linkedConversation, setLinkedConversation] = useState('');
+  // E-8: Hospital opens a patient's conversation by the patient's opaque id (never the phone); resolved by the server.
+  const [linkedPatient, setLinkedPatient] = useState('');
   const [channelId, setChannelId] = useState('');
   // MR-45: a doctor with their own number starts on it, unless a link or team view says otherwise.
   const ownNumberPending = useRef(!initialAssignment);
@@ -109,13 +111,19 @@ export function InboxView({
     setLinkedPhone('');
     setLinkedNumber('');
     setLinkedConversation('');
+    setLinkedPatient('');
     const url = new URL(location.href);
-    for (const key of ['conversationId', 'phone', 'phoneNumberId']) url.searchParams.delete(key);
+    for (const key of ['conversationId', 'phone', 'phoneNumberId', 'patient'])
+      url.searchParams.delete(key);
     history.replaceState(null, '', url.pathname + url.search);
   }
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    if (['conversationId', 'phone', 'channelId', 'status', 'needsReply'].some((k) => params.get(k)))
+    if (
+      ['conversationId', 'phone', 'patient', 'channelId', 'status', 'needsReply'].some((k) =>
+        params.get(k),
+      )
+    )
       ownNumberPending.current = false;
     if (params.get('conversationId')) {
       setLinkedConversation(params.get('conversationId')!);
@@ -125,6 +133,10 @@ export function InboxView({
     if (params.get('phone')) {
       setLinkedPhone(params.get('phone')!);
       setLinkedNumber(params.get('phoneNumberId') ?? '');
+      setState('');
+    }
+    if (params.get('patient')) {
+      setLinkedPatient(params.get('patient')!);
       setState('');
     }
     // A number's history (WhatsApp settings): every conversation on that channel, in any state.
@@ -185,6 +197,7 @@ export function InboxView({
   if (q) query.set('q', q);
   if (linkedConversation) query.set('conversationId', linkedConversation);
   if (linkedPhone) query.set('phone', linkedPhone);
+  if (linkedPatient) query.set('patientId', linkedPatient);
   if (linkedNumber) query.set('phoneNumberId', linkedNumber);
   const {
     data: chats,
@@ -227,7 +240,7 @@ export function InboxView({
     inList ??
     selectedRows?.find((c) => c.conversation.id === selected) ??
     (shown.current?.conversation.id === selected ? shown.current : undefined) ??
-    (linkedPhone && chats?.length === 1 ? chats[0] : undefined);
+    ((linkedPhone || linkedPatient) && chats?.length === 1 ? chats[0] : undefined);
   useEffect(() => {
     shown.current = active;
   });
@@ -455,9 +468,13 @@ export function InboxView({
                 </NativeSelect>
               </CollapsibleContent>
             </Collapsible>
-            {(linkedPhone || linkedConversation) && (
+            {(linkedPhone || linkedPatient || linkedConversation) && (
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
-                {linkedConversation ? 'Solo esta conversación' : 'Conversación desde WhatsApp'}{' '}
+                {linkedConversation
+                  ? 'Solo esta conversación'
+                  : linkedPatient
+                    ? 'Conversaciones de este paciente'
+                    : 'Conversación desde WhatsApp'}{' '}
                 <Button variant="link" size="sm" onClick={clearLinkedConversation}>
                   Ver todas
                 </Button>

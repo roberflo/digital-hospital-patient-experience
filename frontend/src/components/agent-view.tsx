@@ -20,7 +20,7 @@ import { Item, ItemActions, ItemContent, ItemTitle } from './ui/item';
 import { Spinner } from './ui/spinner';
 import { Textarea } from './ui/textarea';
 import { api, fetcher, type Me, type Activity } from '@/lib/api';
-import { AppointmentReminders, TomorrowReminders } from './appointment-reminders';
+import { AppointmentReminders } from './appointment-reminders';
 import { StatusBadge, EmptyState, ErrorBox, ActivityTimeline } from './workspace-shared';
 import { ContactPicker } from './form-dialog';
 export function AgentView({ me }: { me: Me }) {
@@ -176,7 +176,7 @@ export function AgentView({ me }: { me: Me }) {
           </CardContent>
         </Card>
       </div>
-      {(admin || me.role === 'agent') && <TomorrowReminders me={me} />}
+      {/* E-10: «Recordatorios de mañana» lives in the Agenda, beside the appointments it confirms. */}
       {admin && <AppointmentReminders me={me} />}
       {admin && (
         <Alert>

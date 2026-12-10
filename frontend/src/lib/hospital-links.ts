@@ -1,0 +1,24 @@
+// E-8 / E-9 (K-4, K-1) — Hospital's pages, linked from where the desk works in Recepción. Every link enters through
+// Hospital's identity provider (`/api/auth/idp?returnTo=<page>`), exactly as `HospitalClient.EntryUrl` does: Hospital
+// keeps its own session cookie, and a browser still signed in there as ANOTHER hospital would otherwise open that
+// hospital's page — and, from the registration, write this hospital's contact into it.
+export function hospitalOrigin(hospitalUrl?: string | null): string | null {
+  if (!hospitalUrl) return null;
+  try {
+    const url = new URL(hospitalUrl);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+const entry = (origin: string, path: string) =>
+  `${origin}/api/auth/idp?returnTo=${encodeURIComponent(path)}`;
+export const hospitalPatient = (origin: string, patientId: string) =>
+  entry(origin, `/es/patients/${encodeURIComponent(patientId)}`);
+/** K-4: Hospital's agenda on that day with the appointment highlighted. */
+export const hospitalAppointment = (origin: string, day: string, appointmentId: string) =>
+  entry(origin, `/es/agenda?${new URLSearchParams({ day, appointment: appointmentId })}`);
+export const hospitalAgenda = (origin: string) => entry(origin, '/es/agenda');
+/** K-1 (revised 2026-12-09): the registration, never prefilled through the URL — name and phone are PHI and would stay in
+ *  the browser's history and in access logs. A server-side prefill (one-time token) is Ola 2. */
+export const hospitalRegister = (origin: string) => entry(origin, '/es/patients/new');

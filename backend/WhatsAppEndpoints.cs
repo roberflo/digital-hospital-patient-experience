@@ -209,7 +209,7 @@ public static class WhatsAppEndpoints
         return Results.Ok(await svc.Send(id, Path.GetFileName(file.FileName), "human", key, mid, type, actingSubject: u.Subject, actor: u, audit: "media.sent"));
     }
     /// <summary>The inbox page: up to 100 conversations under the filters, with what the list and the open chat need to show.</summary>
-    public static async Task<List<InboxRow>> List(CrmDb db, TenantScope t, CurrentUser user, IConfiguration config, ConversationService svc, string? phone, string? phoneNumberId, string? status,string? state,string? assignment,Guid? conversationId,Guid? contactId,Guid? channelId,string? priority,string? label,string? q,int? page,bool? needsReply=null)
+    public static async Task<List<InboxRow>> List(CrmDb db, TenantScope t, CurrentUser user, IConfiguration config, ConversationService svc, string? phone, string? phoneNumberId, string? status,string? state,string? assignment,Guid? conversationId,Guid? contactId,Guid? channelId,string? priority,string? label,string? q,int? page,bool? needsReply=null,Guid? patientId=null)
     {
             if(q?.Length>100)throw new ArgumentException("Búsqueda demasiado larga");
             // MR-46: with the hospital's agent off nobody answers an «agent» conversation; it waits for the team (F-1: shown, never rewritten).
@@ -220,6 +220,8 @@ public static class WhatsAppEndpoints
             else if(status!=null)query=query.Where(x=>x.Status==status);
             query=query.Where(x=>(conversationId==null||x.Id==conversationId)&&(state==null||x.State==state)&&(contactId==null||x.ContactId==contactId)&&(channelId==null||x.ChannelId==channelId)&&(priority==null||x.Priority==priority));
             if(!string.IsNullOrEmpty(phone)){var hash=Rules.PhoneHash(phone,config["PHONE_HASH_KEY"]!);query=query.Where(x=>db.Contacts.Any(c=>c.Id==x.ContactId&&c.PhoneHash==hash));}
+            // E-8: Hospital opens a patient's conversation by its opaque id, never by the phone (PHI in a URL); Contacts is tenant-filtered.
+            if(patientId is {} pid)query=query.Where(x=>db.Contacts.Any(c=>c.Id==x.ContactId&&c.PatientId==pid));
             if(!string.IsNullOrEmpty(phoneNumberId))query=query.Where(x=>db.Channels.Any(c=>c.Id==x.ChannelId&&c.PhoneNumberId==phoneNumberId));
             if(assignment=="mine")query=query.Where(x=>x.AssignedTo==user.Subject);
             if(assignment?.StartsWith("member:",StringComparison.Ordinal)==true){var subject=assignment[7..];query=query.Where(x=>x.AssignedTo==subject);}

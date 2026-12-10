@@ -521,7 +521,9 @@ public sealed partial class AgentIntegrationTests:IAsyncLifetime {
             Assert.Equal(["confirmed","sent","uncertain","failed","skipped","cancelled"],list.Select(r=>r.Status));
             Assert.Equal("read",list[0].DeliveryStatus);
             var wire=JsonSerializer.SerializeToElement(list[0],new JsonSerializerOptions(JsonSerializerDefaults.Web));
-            Assert.Equal(["id","startsAt","contactName","status","deliveryStatus","conversationId","changeRequested"],wire.EnumerateObject().Select(p=>p.Name));
+            // E-10 adds the appointment's opaque id (the agenda row it confirms), which the desk already reads from Hospital's agenda.
+            Assert.Equal(["id","startsAt","contactName","status","deliveryStatus","conversationId","changeRequested","appointmentId"],wire.EnumerateObject().Select(p=>p.Name));
+            Assert.Equal(tomorrow[0].AppointmentId,list[0].AppointmentId);
         }
         await Assert.ThrowsAsync<AccessDeniedException>(()=>ReminderEndpoints.Tomorrow(db,new CurrentUser{Role="doctor",Subject="doctor",Name="doctor"},scope,now));
     }
