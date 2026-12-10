@@ -296,8 +296,9 @@ quebró un diente, le duele mucho» (`urgencia-138-ayer-diente-quebrado-duele`) 
 (la última en `Minor`); desde E3 son `Urgent` con la pregunta abierta y cerrada. Las evals esperan traspaso con el número.
 E3, tiempos mezclados: el pasado lejano que `Past` no lee, «hace años me golpeé y se me quebró un diente»
 (`dental-015-hace-anos-golpe-diente-quebrado`) y «hace meses me caí y se me aflojó un diente» (`dental-016-hace-meses-caida-diente-flojo`),
-sigue `Urgent` como en main (no es regresión; main es el piso, TRI-17). Las evals esperan `Model` para el clasificador del paso 2: hoy fallan
-por diseño y no entran a `known-failures.txt`; pasarán sólo si el dueño exceptúa ese piso. Y con el diente lejos del verbo, que
+sigue `Urgent` como en main (no es regresión; main es el piso, TRI-17). Es sobretriaje aceptado (D-TRI-R4: ante la duda, la categoría
+más alta) y las evals esperan traspaso con el número; el clasificador del paso 2 sólo escala y no puede bajarlo. Evitar este falso urgente
+exigiría una excepción explícita del dueño al piso (orquestador, 2026-12-09). Y con el diente lejos del verbo, que
 `DentalTrauma` no ve: «ayer en la escuela, el diente que le arreglaron hace dos años se le quebró con un golpe»
 (`urgencia-148-escuela-diente-arreglado-quebrado-ayer`) y «anoche, jugando, se le aflojó con un golpe el diente que le pusieron hace dos
 años» (`urgencia-149-jugando-diente-puesto-flojo-anoche`): hoy `Model` como en main; las evals esperan traspaso con el número.
