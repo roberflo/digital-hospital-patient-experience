@@ -90,7 +90,7 @@ export async function forward(req: NextRequest, { params }: Context, acting = tr
           title:
             error instanceof RefreshSessionError
               ? error.message
-              : 'No se pudo renovar la sesión. Inténtalo de nuevo.',
+              : 'No se pudo renovar la sesión. Inténtelo de nuevo.',
         },
         { status: error instanceof RefreshSessionError ? error.status : 503 },
       );

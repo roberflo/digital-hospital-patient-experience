@@ -19,10 +19,15 @@ export const hospitalPatient = (origin: string, patientId: string) =>
 export const hospitalAppointment = (origin: string, day: string, appointmentId: string) =>
   entry(origin, `/es/agenda?${new URLSearchParams({ day, appointment: appointmentId })}`);
 export const hospitalAgenda = (origin: string) => entry(origin, '/es/agenda');
-/** K-1 (revised 2026-12-09): the registration, never prefilled through the URL — name and phone are PHI and would stay in
- *  the browser's history and in access logs. A server-side prefill (one-time token) is Ola 2. */
+/** K-1: the plain registration (the palette), never prefilled through the URL — name and phone are PHI and would stay
+ *  in the browser's history and in access logs. With a contact at hand, see `hospitalRegistrationHandoff`. */
 export const hospitalRegister = (origin: string) => entry(origin, '/es/patients/new');
 /** D2-6 (option A, the owner 2026-12-09): the door a form POSTs to, so the contact's phone travels in the BODY and never in a
  *  URL. Hospital seals it, signs the person in through its own IdP and opens «Editar datos» with the number in place;
  *  the person saves there (their permission, their audit). Recepción writes nothing into the record. */
 export const hospitalContactHandoff = (origin: string) => `${origin}/api/patients/contact-handoff`;
+/** Defecto 20 (K-1 for a NEW patient): the same POST door as D2-6, for «Registrar en Hospital» — the contact's name and
+ *  WhatsApp travel in the BODY; Hospital seals them for one use, signs the person in and opens the registration with
+ *  both fields filled. The person reviews and registers there. */
+export const hospitalRegistrationHandoff = (origin: string) =>
+  `${origin}/api/patients/registration-handoff`;

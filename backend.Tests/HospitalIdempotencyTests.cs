@@ -156,7 +156,7 @@ public sealed class HospitalIdempotencyTests : IAsyncLifetime
         var error = await Assert.ThrowsAsync<HospitalIntegrationException>(() => StaffBooks(Hospital(_ => Reused("scheduling.idempotency_key_reused")), key));
 
         Assert.Equal(("scheduling.idempotency_key_reused", HttpStatusCode.Conflict), (error.Code, error.StatusCode));
-        Assert.Contains("Comprueba la agenda", error.DisplayMessage);
+        Assert.Contains("Compruebe la agenda", error.DisplayMessage);
         Assert.Single(writes);
         // The result is uncertain: the key stays spent, so the same request is not sent again from here.
         Assert.True(await h.Db.Receipts.AnyAsync(r => r.Key == "appointment:" + key));

@@ -243,7 +243,7 @@ export function ShortcutsSheet({
           <label htmlFor="single-key-shortcuts" className="flex flex-col gap-0.5 text-sm">
             <span className="font-medium">Atajos de una tecla</span>
             <span className="text-muted-foreground">
-              J, K, / y ?. Apágalos si los pulsas sin querer o usas un lector de pantalla.
+              J, K, / y ?. Apáguelos si los pulsa sin querer o usa un lector de pantalla.
             </span>
           </label>
           <Switch id="single-key-shortcuts" checked={singleKeys} onCheckedChange={onSingleKeys} />

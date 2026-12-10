@@ -120,23 +120,31 @@ test('E10_tomorrows_reminders_live_in_the_agenda_not_in_the_agent_view', () => {
 });
 
 test('E9_no_match_offers_registering_in_hospital_without_phi_in_the_url', () => {
+  // Defecto 20: «Registrar en Hospital» keeps its promise — the contact's name and WhatsApp go in a POST BODY to
+  // Hospital's one-use handoff door (the same as D2-6), which pre-fills the registration. Nothing in any URL.
+  const contact = { name: 'Ana Sintética', phone: '70000000' };
   const html = renderToStaticMarkup(
-    h(NoPatientFound, { hospital: 'https://hospital.example' } as unknown as Parameters<
+    h(NoPatientFound, { hospital: 'https://hospital.example', contact } as unknown as Parameters<
       typeof NoPatientFound
     >[0]),
   );
-  assert.match(html, /Registrar en Hospital/);
-  const href = /href="([^"]+)"/.exec(html)![1].replaceAll('&amp;', '&');
-  const url = new URL(href);
-  assert.equal(url.pathname, '/api/auth/idp');
-  assert.equal(url.searchParams.get('returnTo'), '/es/patients/new');
-  // K-1 revised: the contact's name and phone never travel in the address.
-  assert.doesNotMatch(decodeURIComponent(href), /Ana|70000000/);
-  // Without Hospital's address, the sentence stays and no dead link is drawn.
+  assert.match(html, /regístrelo en Hospital con el nombre y el\s+WhatsApp de este contacto/);
+  assert.match(html, /<form[^>]*method="post"/);
+  assert.match(html, /action="https:\/\/hospital\.example\/api\/patients\/registration-handoff"/);
+  assert.match(html, /target="_blank"/);
+  assert.match(html, /<input type="hidden" name="name" value="Ana Sintética"\/>/);
+  assert.match(html, /<input type="hidden" name="phone" value="\+50370000000"\/>/);
+  assert.match(html, /<button[^>]*type="submit"[^>]*>Registrar en Hospital/);
+  const action = /action="([^"]*)"/.exec(html)![1];
+  assert.doesNotMatch(decodeURIComponent(action), /Ana|7000|\+503/);
+  assert.doesNotMatch(html, /href=/);
+  // Without Hospital's address, the sentence stays and no dead door is drawn.
   const none = renderToStaticMarkup(
-    h(NoPatientFound, { hospital: null } as unknown as Parameters<typeof NoPatientFound>[0]),
+    h(NoPatientFound, { hospital: null, contact } as unknown as Parameters<
+      typeof NoPatientFound
+    >[0]),
   );
-  assert.doesNotMatch(none, /<a /);
+  assert.doesNotMatch(none, /<form|<a /);
 });
 
 test('E11_login_does_not_promise_hospitals_session_and_says_why_the_password', () => {
