@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils';
 import { inZone } from '@/lib/format';
 import { HospitalCompanies } from './commercial-workspace';
 import { ActivityWorkspace } from './activity-workspace';
+import { CommandPalette } from './command-palette';
 import { HospitalConnection } from './hospital-connection';
 import { DashboardView } from './dashboard-view';
 import { FirstSteps } from './first-steps';
@@ -129,6 +130,8 @@ export default function Workspace() {
             </BreadcrumbList>
           </Breadcrumb>
           <div className="ml-auto flex items-center gap-3 text-sm text-muted-foreground">
+            {/* G-1: ⌘K — the views and Hospital's pages; the same `navigate` as the sidebar (N-3). */}
+            <CommandPalette me={me} view={view} onNavigate={navigate} />
             <span className="hidden sm:inline">{todayLabel}</span>
             <Badge variant="outline">
               <ShieldCheck /> Sesión protegida

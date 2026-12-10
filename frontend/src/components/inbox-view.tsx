@@ -614,6 +614,8 @@ export function InboxView({
                     className="conversation-card min-w-0 flex-1 flex-nowrap items-start p-0 text-left after:absolute after:inset-0"
                   >
                     <button
+                      // G-3: j/k walk the conversations; Intro opens one, as a click does.
+                      data-list-row
                       aria-current={active?.conversation.id === c.id ? 'true' : undefined}
                       onClick={() => select(c.id)}
                     >
