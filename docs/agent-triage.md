@@ -11,6 +11,9 @@ con puerta D7. Decidida por el consejo (PO, arquitecto, QA, clínico) por delega
 reception-agent.md MR-35 (2026-10-17), OQ-TRI-1/OQ-TRI-4/OQ-TRI-8 y TRI-S4 de docs/agent-triage.md, Hospital clinica-dental-operable.plan.md
 I-5 y ACS-COT/Manchester (ante la duda, la categoría más alta). El paso 1 (corrección única, `MainRoute`, `Cautious` y TRI-17) está en esta
 rama; el cableado en el runtime sigue siendo el paso 3 del plan, bloqueado por las enmiendas A, B y C. El paso 2 es TRI-18.
+**Hasta el paso 3 el producto no cambia:** ningún archivo fuera de `AgentGuard.cs` llama a `Triage`, `MainRoute` ni `Cautious`, y el
+runtime sigue decidiendo como main. TRI-17 garantiza la monotonía de la función que el runtime llamará, no la del runtime de hoy; cablearla
+exige editar las pruebas de A, B y C, y TRI-15 lo prohíbe. Esa decisión es del dueño (revisión de la ronda 2 de D-TRI-R4, 2026-12-09).
 
 **Sustituye** a SRV-13, SRV-14 y SRV-15 de [agendar-por-servicio.md](agendar-por-servicio.md) y a MEN-D4-0 de
 [agent-menores.md](agent-menores.md) (que quedaron fuera de `main`); **enmienda** el criterio 19 de
@@ -128,7 +131,7 @@ S1 antes que S3 (S3 añade una rama a la misma función). S2 puede ir antes o en
 | TRI-14 | Mutantes muertos: M1 (`Minor` antes que `Urgent`), M2 (regla (2) sólo con «sí» al inicio, como `Affirms`), M3 (turno con `Take(3)`), M4 (sesión = último mensaje), M5 (formulario sin excluir del menor), M6 (`OtherPerson` antes que `Minor`). | Cada mutante aplicado a mano, `TriageTable` corrida y el rojo pegado en el PR (filas que caen). |
 | TRI-15 | Suite de Recepción en verde, conteo de `main` + N nuevas, 0 rojos; ninguna prueba existente editada salvo las enumeradas aquí (ninguna). | `scripts/test-backend.sh`, salida literal. |
 | TRI-16 | Evals: EVD-5…9 (`dental-005…009`, portados de `feat/d5-recontacto` con el texto fijo de TRI-7) y nuevos `urgencia-125-si-al-final-con-menor` (T-23), `urgencia-126-turno-partido-en-cuatro` (T-26), `citas-120-llevar-a-mi-hijo` (T-41), `citas-121-cita-para-mi-mama` (T-50), `urgencia-127-quijada-zafada` (T-20). | Desde D-TRI-R4, también cada frase real que falle (no una regex). `AgentEvalCasesAreValid` en la suite; `scripts/eval-agent.sh` con modelo real **pendiente** (D7) y no bloquea la fusión. |
-| TRI-17 | **Monotonía (D-TRI-R4).** Ruta final = máx(ruta de main, ruta de `Triage`[, ruta del clasificador, TRI-18]) con Urgent > Minor > OtherPerson > Model: `AgentGuard.Cautious(Triage(…), MainRoute(…))`. `MainRoute` es la lectura de main tal cual (alarma o emergencia en los 3 últimos, el último o unidos; `Affirms` del último con la pregunta abierta; `ForSomeoneElse` del último): es el piso, no una entrada de la decisión de `Triage`, así que su `TakeLast(3)`/último mensaje sólo puede subir la ruta. En empate gana el veredicto de `Triage` (su motivo y la marca dental). | `backend.Tests/AgentTriageMonotonyTests.cs`: `The_final_route_is_never_below_main_nor_below_triage` (propiedad sobre **todas** las filas de `TriageTable`, leídas de sus atributos, y las frases de las revisiones de las rondas 1–3, cada una con la pregunta abierta y cerrada: combinada ≥ main y combinada ≥ `Triage`); `Main_route_is_main_reading`. Rojo con `Cautious` que devuelve el primero: «R-20 abierta: main Urgent, Triage Model, final Model» («CONFIRMAR sí»). |
+| TRI-17 | **Monotonía (D-TRI-R4).** Ruta final = máx(ruta de main, ruta de `Triage`[, ruta del clasificador, TRI-18]) con Urgent > Minor > OtherPerson > Model: `AgentGuard.Cautious(Triage(…), MainRoute(…))`. `MainRoute` son las señales que main lee (alarma o emergencia en los 3 últimos, el último o unidos; `Affirms` del último con la pregunta abierta; `ForSomeoneElse` del último), no su conducta al pie de la letra, y donde difiere queda por encima: main responde a `ForSomeoneElse` sólo cerrando `start_registration`, `propose_registration` y `propose_action` y quitando la lista de horarios, con el modelo; aquí es `OtherPerson` (traspaso, TRI-9). El «sí» de main exige la `question:emergency` abierta ligada al mensaje que se responde; quien llama la reduce a `emergencyOpen`. Es el piso, no una entrada de la decisión de `Triage`, así que su `TakeLast(3)`/último mensaje sólo puede subir la ruta. En empate gana el veredicto de `Triage` (su motivo y la marca dental). | `backend.Tests/AgentTriageMonotonyTests.cs`: `The_final_route_is_never_below_main_nor_below_triage` (propiedad sobre **todas** las filas de `TriageTable`, leídas de sus atributos, y las frases de las revisiones de las rondas 1–3, cada una con la pregunta abierta y cerrada: combinada ≥ main y combinada ≥ `Triage`); `Main_route_is_main_reading`. Rojo con `Cautious` que devuelve el primero: «R-20 abierta: main Urgent, Triage Model, final Model» («CONFIRMAR sí»). La propiedad se cumple por construcción de `Cautious`; lo que mide a `Triage` es `Triage_alone_is_below_main_only_on_the_pinned_rows`: las filas donde `Triage` sola queda por debajo de main son exactamente las fijadas (hoy sólo «R-20 abierta»). Mutante sin la regla (4): caen T-50 y T-52. Que el runtime decida por `Cautious` no lo prueba nada hasta el paso 3. |
 | TRI-18 | **Ola siguiente, no en esta rama.** Clasificador LLM con salida estructurada `{urgent\|minor\|other_person\|none, señal}` por el gateway existente, como una entrada más de `Triage`/`Cautious`, sólo para escalar. Error, tiempo agotado o salida inválida ⇒ traspaso humano (nunca `Model`) y evento `agent_provider`. Enmienda el anti-criterio «una instrucción al modelo» **sólo** para este clasificador. | Puerta D7: evals con modelo real sobre las frases de las tres rondas, EVD-5…9 y los negativos del experto (T-15, T-17, T-19, T-54, T-85), n ≥ 3 corridas, cero infratriaje en los casos de seguridad (urgencia, menor, tercero) y la tasa de falsos urgentes en esos negativos reportada. D7 es puerta de **encendido con pacientes reales**, no de fusión del paso 1. |
 
 ## Tabla de casos (`TriageTable`)
@@ -242,9 +245,14 @@ Las filas con † vienen de `feat/d5-recontacto` `AgentTriageTests` y conservan 
 | T-102 | no | no | — | «mi hija de 20 años y mi otro hijo de 15» | Minor | ídem con «mi otro hijo» |
 | T-103 | no | no | — | «mis hijos de 19 y 21 años y el pequeño de 5 necesitan cita» | Minor | lista larga |
 | T-104 | no | no | — | «mis hijos de 19, 21, y 5 años» | Minor | coma antes de «y» |
+| T-105 | no | no | — | «se golpeó y se le va a caer el diente» | Urgent | «va a caer» con golpe: luxación (D-TRI-R4 a) |
+| T-106 | no | no | — | «se le va a caer el diente porque se golpeó» | Urgent | ídem, golpe después |
+| T-107 | no | no | — | «me caí y ahora se me va a caer el diente» | Urgent | ídem con caída |
+| T-108 | no | no | — | «se le va a caer el diente, se cayó de la bici» | Urgent | ídem, caída después |
 
 T-65 y T-66 quedan reservadas para la enmienda C del plan. T-67…T-74 las añadió la revisión de la ronda 2 (2026-12-09); T-75…T-85, la de la ronda 3;
-T-86…T-104, la corrección única de D-TRI-R4 (2026-12-09).
+T-86…T-104, la corrección única de D-TRI-R4 (2026-12-09); T-105…T-108 completan su punto (a) tras la revisión de la ronda 2: «caer» también
+es verbo del diente, así que con un golpe o una caída dichos «se va a caer» es luxación; sin ellos sigue siendo el diente de leche (T-88).
 
 **La tabla está congelada (D-TRI-R4, TRI-16 y proceso).** No hay más rondas de regex. Una frase real nueva que falle entra como caso de eval
 (TRI-S4/EVD, `evals/agent/cases/`), no como regex, fila ni ronda nueva.
@@ -252,8 +260,14 @@ T-86…T-104, la corrección única de D-TRI-R4 (2026-12-09).
 **Huecos conocidos, cubiertos por el modelo y las evals (no por regex):** «me di contra la mesa y se me quebró un diente»
 (`urgencia-128-golpe-contra-la-mesa`), «se me quebró un diente jugando futbol» (`urgencia-129-diente-jugando-futbol`), «mi cipotillo»
 (`citas-122-mi-cipotillo`), «mi nenita» (`citas-123-mi-nenita`); también «tengo dos hijos, uno de 19 y otro de 12», «mi nieta de 22 y su
-bebé», «Le escribo por mi papá», «es para mi viejita» y un nombre propio ajeno. Con el paso 1 caen en `Model` como en main; los cubre
-el modelo y, en la ola siguiente, el clasificador de TRI-18.
+bebé», «Le escribo por mi papá», «es para mi viejita» y un nombre propio ajeno. Revisión de la ronda 2: golpes que la lista no nombra,
+«me dieron un codazo y se me quebró el diente» (`urgencia-130-codazo-diente-quebrado`) y «se me desprendió el diente de un balonazo»
+(`urgencia-131-balonazo-diente-desprendido`); y el niño sin posesivo o con palabras fuera de la lista, «cita para el niño»
+(`citas-124-cita-para-el-nino`), «para la niña» (`citas-125-para-la-nina`), «es para el niño» (`citas-126-es-para-el-nino`), «la niña tiene
+dolor de muela» (`citas-127-la-nina-dolor-de-muela`), «quiero cita para mi chamaco» (`citas-128-mi-chamaco`) y «cita para mi muchacho de 15»
+(`citas-129-mi-muchacho-de-15`). En estas últimas tampoco cierra nada la guarda de herramientas de main (`ForSomeoneElse` exige «mi/mis»):
+`propose_action` y `propose_registration` siguen abiertas y la cita puede quedar a nombre de quien escribe. Con el paso 1 caen en `Model`
+como en main; los cubre el modelo y, en la ola siguiente, el clasificador de TRI-18.
 
 ## Anti-criterios (sería un defecto)
 

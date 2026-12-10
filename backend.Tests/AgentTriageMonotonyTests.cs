@@ -55,10 +55,7 @@ public sealed class AgentTriageMonotonyTests
     [MemberData(nameof(Corpus))]
     public void The_final_route_is_never_below_main_nor_below_triage(string id, bool open, bool form, string session, string turn)
     {
-        var said = Split(turn);
-        var main = MainRoute(said, open, form);
-        var earlier = Split(session); earlier = earlier[(Array.LastIndexOf(earlier, "[human]") + 1)..]; // the team's message starts the session again
-        var triage = Triage(said, earlier.Select(m => m.StartsWith("[form]") ? (m["[form]".Length..], true) : (m, false)).ToList(), open, form);
+        var (main, triage) = Read(open, form, session, turn);
         var final = Cautious(triage, main);
         Assert.True(final.Route <= main.Route && final.Route <= triage.Route, $"{id}: main {main.Route}, Triage {triage.Route}, final {final.Route}");
         Assert.True(final == (triage.Route <= main.Route ? triage : main), $"{id}: on a tie the final verdict is Triage's, with its reason: {final}");
@@ -72,6 +69,27 @@ public sealed class AgentTriageMonotonyTests
     [InlineData(false, "me duele el pecho", Route.Urgent)]
     [InlineData(false, "hola", Route.Model)]
     public void Main_route_is_main_reading(bool open, string turn, Route expected) => Assert.Equal(expected, MainRoute([turn], open, false).Route);
+
+    /// <summary>The property above holds by construction of <see cref="AgentGuard.Cautious"/>, whatever Triage says. This one measures Triage itself:
+    /// the rows where Triage alone reads less than main are exactly these, the ones where the max is what keeps main's route. A change to Triage
+    /// that drops another row below main fails here, and so does one that lifts a pinned row (then it leaves this list).</summary>
+    [Fact]
+    public void Triage_alone_is_below_main_only_on_the_pinned_rows()
+    {
+        var below = Corpus().Where(row => Read((bool)row[1], (bool)row[2], (string)row[3], (string)row[4]) is var (main, triage) && triage.Route > main.Route)
+            .Select(row => (string)row[0]).ToArray();
+        Assert.Equal(BelowMain, below);
+    }
+    // R-20 abierta: «CONFIRMAR sí» with «¿Es una emergencia?» open. Main's Affirms reads «confirmar» as a yes (Urgent); Triage reads the tap as
+    // no answer at all (OQ-TRI-3, Model). The final route is main's Urgent.
+    static readonly string[] BelowMain = ["R-20 abierta"];
+
+    static (Verdict Main, Verdict Triage) Read(bool open, bool form, string session, string turn)
+    {
+        var said = Split(turn);
+        var earlier = Split(session); earlier = earlier[(Array.LastIndexOf(earlier, "[human]") + 1)..]; // the team's message starts the session again
+        return (MainRoute(said, open, form), Triage(said, earlier.Select(m => m.StartsWith("[form]") ? (m["[form]".Length..], true) : (m, false)).ToList(), open, form));
+    }
 
     static string[] Split(string list) => list.Length == 0 ? [] : list.Split(" · ");
 }

@@ -118,6 +118,12 @@ public sealed class AgentTriageTests
     [InlineData("T-102", false, false, "", "mi hija de 20 años y mi otro hijo de 15", Route.Minor)]
     [InlineData("T-103", false, false, "", "mis hijos de 19 y 21 años y el pequeño de 5 necesitan cita", Route.Minor)]
     [InlineData("T-104", false, false, "", "mis hijos de 19, 21, y 5 años", Route.Minor)]
+    // D-TRI-R4 (a), revisión de la ronda 2: con un golpe o una caída dichos, el diente que «se va a caer» es luxación (señal 12); sin ellos sigue
+    // siendo el diente de leche (T-88 y DentalSigns).
+    [InlineData("T-105", false, false, "", "se golpeó y se le va a caer el diente", Route.Urgent)]
+    [InlineData("T-106", false, false, "", "se le va a caer el diente porque se golpeó", Route.Urgent)]
+    [InlineData("T-107", false, false, "", "me caí y ahora se me va a caer el diente", Route.Urgent)]
+    [InlineData("T-108", false, false, "", "se le va a caer el diente, se cayó de la bici", Route.Urgent)]
     public void TriageTable(string id, bool open, bool form, string session, string turn, Route expected)
     {
         var actual = Decide(open, form, session, turn).Route;
