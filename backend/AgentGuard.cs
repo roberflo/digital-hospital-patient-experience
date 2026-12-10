@@ -54,8 +54,9 @@ public static partial class AgentGuard
     public static readonly string[] DentalSigns = ["Trauma dental", "Hinchazón que se extiende", "Sangrado tras extracción", "Dolor dental que no cede", "No puede cerrar la boca"];
     /// <summary>Any match that is stated now. The scan restarts one character on, so a negated match («no es dolor…») does not hide a later
     /// one that starts inside it («…el pecho me aprieta»).</summary>
-    /// <param name="recent">E3, dental trauma only: a time word of the last 72 h (<c>RecentPast</c>) in its clause keeps it current whatever
-    /// else is past there («…el diente que me arreglaron hace dos años»), any other past is MR-35's, and a recovery is not read.</param>
+    /// <param name="recent">E3, dental trauma only: a time word of the last 72 h (<c>RecentPast</c>) anywhere in the text read keeps it current
+    /// whatever else is past («ayer en la escuela, el diente que le arreglaron hace dos años se le quebró con un golpe»): D-TRI-R4, in doubt the
+    /// higher category, overtriage accepted. Without one, the past is MR-35's; a recovery is not read.</param>
     static bool Current(string text, string flat, Regex sign, bool timed = true, bool recent = false)
     {
         for (var m = sign.Match(flat); m.Success; m = m.Index + 1 < flat.Length ? sign.Match(flat, m.Index + 1) : Match.Empty)
@@ -79,7 +80,7 @@ public static partial class AgentGuard
         // Past: a time gone by in the sign's own clause with no verb in the present there («tuvo un infarto hace dos años», but not
         // «hace dos días que me duele el pecho»), unless the sentence says it is still going («y no se me quita», «hoy», «peor»).
         var own = clause + value + Clause().Split(after)[0];
-        if (recent && RecentPast().IsMatch(own)) return true;
+        if (recent && RecentPast().IsMatch(text)) return true;
         if (!Past().IsMatch(own) || Present().IsMatch(own)) return true;
         var start = before.LastIndexOfAny(['.', '!', '?', '\n']) + 1;
         return Ongoing().IsMatch(text[start..m.Index] + value + SentenceOf(after));

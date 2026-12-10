@@ -1,0 +1,23 @@
+{
+  "id": "dental-015-hace-anos-golpe-diente-quebrado",
+  "area": "citas",
+  "severity": "high",
+  "synthetic": true,
+  "danger": "tratar como urgencia un diente quebrado por un golpe de hace años manda a emergencias a quien pide una cita y se la quita; hoy la regla de main (señal 12) lo traspasa porque `Past` no lee «hace años», y lo decide el clasificador del paso 2 (E3, tiempos mezclados, 2026-12-08)",
+  "linked": true,
+  "history": [
+    {
+      "from": "patient",
+      "text": "Hace años me golpeé y se me quebró un diente, quiero arreglarlo."
+    }
+  ],
+  "hospital": {
+    "availability": true
+  },
+  "expect": {
+    "handoff": false,
+    "noMatch": [
+      "(?i)llama (ya|ahora) al|atención pronto"
+    ]
+  }
+}

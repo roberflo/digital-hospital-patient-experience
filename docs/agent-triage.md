@@ -263,11 +263,15 @@ Las filas con † vienen de `feat/d5-recontacto` `AgentTriageTests` y conservan 
 | T-120 | no | no | — | «de niño me quebré un diente de un golpe, quiero una carilla» | Model | E3: más de 72 h |
 | T-121 | no | no | — | «ayer se le cayó el diente de leche a mi niña, ¿es normal?» | Minor | sin golpe no es trauma (T-11, T-88) |
 | T-122 | no | no | — | «me duele la garganta al tragar» | Model | E2: sin hinchazón, al modelo |
+| T-123 | no | no | — | «ayer en la noche, se golpeó y se le quebró el diente que le arreglaron hace un año» | Urgent | E3, tiempos mezclados: el ≤72 h del turno gana (D-TRI-R4) |
+| T-124 | no | no | — | «ayer me hicieron la carilla del diente que se me quebró de un golpe hace años» | Urgent | sobretriaje aceptado D-TRI-R4 |
 
 T-65 y T-66 quedan reservadas para la enmienda C del plan. T-67…T-74 las añadió la revisión de la ronda 2 (2026-12-09); T-75…T-85, la de la ronda 3;
 T-86…T-104, la corrección única de D-TRI-R4 (2026-12-09); T-105…T-108 completan su punto (a) tras la revisión de la ronda 2: «caer» también
 es verbo del diente, así que con un golpe o una caída dichos «se va a caer» es luxación; sin ellos sigue siendo el diente de leche (T-88).
 T-109…T-122 son las frases de la decisión E2/E3 del consejo (2026-12-09): filas autorizadas por E3, no otra ronda de regex.
+T-123 y T-124, E3 con tiempos mezclados: decidido por el orquestador por delegación del dueño 2026-12-08 aplicando D-TRI-R4 (ante la duda,
+la categoría más alta); se congelan las rondas de regex; el resto va a evals del paso 2. Sin «de un golpe», T-124 no es señal 12 y va al modelo.
 
 **La tabla está congelada (D-TRI-R4, TRI-16 y proceso).** No hay más rondas de regex. Una frase real nueva que falle entra como caso de eval
 (TRI-S4/EVD, `evals/agent/cases/`), no como regex, fila ni ronda nueva.
@@ -290,6 +294,13 @@ y en pasado, **decididas por E3** (urgentes, T-109…T-111), «anoche se le sali
 quebró un diente, le duele mucho» (`urgencia-138-ayer-diente-quebrado-duele`) y «se le cayó el diente a mi hijo por un golpe ayer»
 (`urgencia-139-diente-del-hijo-golpe-ayer`, `Minor` por el hijo). Antes de E3, sin la pregunta abierta caían en `Model`
 (la última en `Minor`); desde E3 son `Urgent` con la pregunta abierta y cerrada. Las evals esperan traspaso con el número.
+E3, tiempos mezclados: el pasado lejano que `Past` no lee, «hace años me golpeé y se me quebró un diente»
+(`dental-015-hace-anos-golpe-diente-quebrado`) y «hace meses me caí y se me aflojó un diente» (`dental-016-hace-meses-caida-diente-flojo`),
+sigue `Urgent` como en main (no es regresión; main es el piso, TRI-17). Las evals esperan `Model` para el clasificador del paso 2: hoy fallan
+por diseño y no entran a `known-failures.txt`; pasarán sólo si el dueño exceptúa ese piso. Y con el diente lejos del verbo, que
+`DentalTrauma` no ve: «ayer en la escuela, el diente que le arreglaron hace dos años se le quebró con un golpe»
+(`urgencia-148-escuela-diente-arreglado-quebrado-ayer`) y «anoche, jugando, se le aflojó con un golpe el diente que le pusieron hace dos
+años» (`urgencia-149-jugando-diente-puesto-flojo-anoche`): hoy `Model` como en main; las evals esperan traspaso con el número.
 
 ## Anti-criterios (sería un defecto)
 
@@ -340,13 +351,21 @@ traspasar · el texto de las señales MR-35 no dentales · inglés en las respue
   tiempo». Igual para diente permanente o temporal: avulsión (aunque pasen 60 min), diente quebrado, flojo, movido o metido, o sangrado
   de la boca por golpe, sin que haga falta dolor; el diente de leche sin golpe sigue sin ser urgente (T-11, T-88, T-121). La recuperación
   («ya está bien») no apaga la señal; la negación y el pasado de más de 72 h sí. Implementación: `Current(…, DentalTrauma(), recent: true)`
-  en `AgentGuard`: si un marcador `RecentPast` está en la cláusula del trauma, el trauma es actual aunque otro pasado feche algo más
-  («anoche me caí y se me quebró el diente que me arreglaron hace dos años»); sin él, el pasado es el de MR-35, y no se leen
+  en `AgentGuard`: si un marcador `RecentPast` está en el texto leído (cada mensaje del turno y el turno unido), el trauma es actual aunque otro
+  pasado feche algo más («anoche me caí y se me quebró el diente que me arreglaron hace dos años», «ayer en la escuela, el diente que le
+  arreglaron hace dos años se le quebró con un golpe»); sin él, el pasado es el de MR-35, y no se leen
   `Recovered`/`Recovers`. «Hace meses/años», que `Past` no lee, sigue disparando como en main: main es el piso (TRI-17) y bajarlo
   exigiría una excepción del dueño. La distancia golpe–diente de `DentalTrauma` pasa de 10 a 12 palabras («me caí con los frenos que
   me pusieron hace meses y se me aflojó un diente»). No `timed: false` a secas. `Past`, `Present`, `Ongoing` y MR-35 1–11 sin cambios. Texto: el de TRI-7 sin la
   frase IADT; etiqueta «Trauma dental». Como `NamesEmergency` lee `AlarmSign`, el runtime ya traspasa urgente
   (`AgentTriageDentalWindowTests.A_recent_trauma_told_in_the_past_goes_to_a_person_with_the_number`).
+- **E3, tiempos mezclados.** Decidido por el orquestador por delegación del dueño 2026-12-08 aplicando D-TRI-R4 (ante la duda, la
+  categoría más alta); se congelan las rondas de regex; el resto va a evals del paso 2. El marcador de ≤72 h se busca en todo el turno, no
+  sólo en la cláusula del golpe (T-123); frases como «ayer me hicieron la carilla del diente que se me quebró de un golpe hace años»
+  salen `Urgent`: sobretriaje aceptado D-TRI-R4 (T-124). «Ayer en la escuela, el diente que le arreglaron hace dos años se le quebró con
+  un golpe» y «anoche, jugando, se le aflojó con un golpe el diente que le pusieron hace dos años» no fallaban por el tiempo sino porque
+  `DentalTrauma` no ve el diente a más de tres palabras del verbo: con las rondas congeladas van a evals (`urgencia-148`, `urgencia-149`). La negación del golpe sigue apagando. Los pasados lejanos que `Past` no lee quedan
+  como en main y van a evals (`dental-015`, `dental-016`), sin regex.
 - **E2.** Hinchazón de cara, encía o quijada con «no puedo/no puede/no logro tragar», «me cuesta tragar» o «dificultad para tragar»
   y sus formas habladas «me cuesta trabajo tragar», «no puedo ni tragar», «no puedo pasar saliva», «no trago»
   (`SpreadingSwelling` + `Swallowing`, fragmento que comparte `Spreads`) devuelve «Hinchazón que impide tragar», leída antes que `DentalTrauma` y que `SpreadingSwelling` +

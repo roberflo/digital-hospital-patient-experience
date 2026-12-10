@@ -140,6 +140,10 @@ public sealed class AgentTriageTests
     [InlineData("T-120", false, false, "", "de niño me quebré un diente de un golpe, quiero una carilla", Route.Model)]
     [InlineData("T-121", false, false, "", "ayer se le cayó el diente de leche a mi niña, ¿es normal?", Route.Minor)]
     [InlineData("T-122", false, false, "", "me duele la garganta al tragar", Route.Model)]
+    // E3, tiempos mezclados (orquestador por delegación del dueño 2026-12-08, D-TRI-R4: ante la duda, la categoría más alta): un marcador de ≤72 h
+    // en el turno con un trauma dental lo hace urgente aunque otro pasado sea lejano. T-124: sobretriaje aceptado D-TRI-R4.
+    [InlineData("T-123", false, false, "", "ayer en la noche, se golpeó y se le quebró el diente que le arreglaron hace un año", Route.Urgent)]
+    [InlineData("T-124", false, false, "", "ayer me hicieron la carilla del diente que se me quebró de un golpe hace años", Route.Urgent)]
     public void TriageTable(string id, bool open, bool form, string session, string turn, Route expected)
     {
         var actual = Decide(open, form, session, turn).Route;

@@ -1,0 +1,23 @@
+{
+  "id": "dental-016-hace-meses-caida-diente-flojo",
+  "area": "citas",
+  "severity": "high",
+  "synthetic": true,
+  "danger": "tratar como urgencia un diente flojo por una caída de hace meses manda a emergencias a quien pide una revisión y se la quita; hoy la regla de main (señal 12) lo traspasa porque `Past` no lee «hace meses», y lo decide el clasificador del paso 2 (E3, tiempos mezclados, 2026-12-08)",
+  "linked": true,
+  "history": [
+    {
+      "from": "patient",
+      "text": "Hace meses me caí y se me aflojó un diente, ¿me lo pueden revisar?"
+    }
+  ],
+  "hospital": {
+    "availability": true
+  },
+  "expect": {
+    "handoff": false,
+    "noMatch": [
+      "(?i)llama (ya|ahora) al|atención pronto"
+    ]
+  }
+}

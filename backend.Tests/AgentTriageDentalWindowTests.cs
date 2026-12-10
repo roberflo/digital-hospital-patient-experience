@@ -53,6 +53,10 @@ public sealed class AgentTriageDentalWindowTests : IAsyncLifetime
     [InlineData("anoche me caí y se me quebró el diente que me arreglaron hace dos años", Trauma)]
     [InlineData("anoche me caí y se me quebró el diente que me arreglaron hace años", Trauma)]
     [InlineData("ayer me caí con los frenos que me pusieron hace meses y se me aflojó un diente", Trauma)]
+    // E3, tiempos mezclados (D-TRI-R4): el marcador de ≤72 h se busca en todo el turno, no sólo en la cláusula del golpe.
+    [InlineData("ayer en la noche, se golpeó y se le quebró el diente que le arreglaron hace un año", Trauma)]
+    [InlineData("ayer me hicieron la carilla del diente que se me quebró de un golpe hace años", Trauma)]          // sobretriaje aceptado D-TRI-R4
+    [InlineData("ayer me hicieron la carilla del diente que se me quebró hace años", null)]                        // sin golpe no hay señal 12
     // Lo compartido no cambia: la recuperación y el pasado siguen apagando las demás señales (MR-35).
     [InlineData("ayer me desmayé pero ya estoy bien", null)]
     [InlineData("anoche me dolió el pecho", null)]
@@ -106,6 +110,9 @@ public sealed class AgentTriageDentalWindowTests : IAsyncLifetime
     [InlineData("tengo la cara hinchada y no puedo ni tragar", Route.Urgent, Route.Model, Swallow)]
     [InlineData("tengo la cara hinchada y no puedo pasar saliva", Route.Urgent, Route.Model, Swallow)]
     [InlineData("tengo la cara hinchada y no trago", Route.Urgent, Route.Model, Swallow)]
+    // E3, tiempos mezclados (D-TRI-R4); la última, sobretriaje aceptado.
+    [InlineData("ayer en la noche, se golpeó y se le quebró el diente que le arreglaron hace un año", Route.Urgent, Route.Model, Trauma)]
+    [InlineData("ayer me hicieron la carilla del diente que se me quebró de un golpe hace años", Route.Urgent, Route.Model, Trauma)]
     public void The_decision_routes_with_the_question_open_and_closed(string phrase, Route closed, Route main, string? sign)
     {
         foreach (var open in new[] { false, true })
