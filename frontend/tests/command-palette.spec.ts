@@ -37,10 +37,19 @@ test('N-22: «?» abre la hoja de atajos; nada se guarda salvo el interruptor', 
   );
 });
 
-test('N-6: a 360 px no hay disparador y ⌘K no abre', async ({ page }, info) => {
+test('defecto 23: a 360 px el disparador se ve y abre; ⌘K y «?» también', async ({
+  page,
+}, info) => {
   test.skip(info.project.name !== 'mobile', 'phone only');
   await login(page, 'agent');
-  await expect(page.locator('[data-command-trigger]')).toBeHidden();
+  await page.getByRole('button', { name: 'Buscar' }).click();
+  const palette = page.getByRole('dialog', { name: 'Ir a' });
+  await expect(palette).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(palette).toBeHidden();
   await page.keyboard.press(`${mod}+k`);
-  await expect(page.getByRole('dialog', { name: 'Ir a' })).toHaveCount(0);
+  await expect(palette).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('body').press('?');
+  await expect(page.getByRole('dialog', { name: 'Atajos de teclado' })).toBeVisible();
 });

@@ -5,7 +5,11 @@ import { readFileSync } from 'node:fs';
 import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { nextRow, recepcionCommands, recepcionShortcut } from '../src/lib/commands.ts';
-import { CommandPalette, ShortcutsSheet } from '../src/components/command-palette.tsx';
+import {
+  CommandPalette,
+  ShortcutsSheet,
+  paletteKeyDown,
+} from '../src/components/command-palette.tsx';
 
 const agent = { role: 'agent' };
 const admin = { role: 'admin' };
@@ -103,7 +107,7 @@ test('N-21: j/k avanzan y retroceden por las filas', () => {
   assert.equal(nextRow(rows, 'b', -1)?.id, 'a');
 });
 
-test('N-1 / N-6: el disparador sólo a md+, y nada sin sesión', () => {
+test('defecto 23: el disparador se ve en todos los anchos, con nombre; nada sin sesión', () => {
   const me = {
     subject: 's',
     name: 'Rosa Sintética',
@@ -113,12 +117,48 @@ test('N-1 / N-6: el disparador sólo a md+, y nada sin sesión', () => {
   const html = renderToStaticMarkup(
     h(CommandPalette, { me: me as never, view: 'inbox', onNavigate: () => {} }),
   );
-  assert.match(html, /data-command-trigger/);
-  assert.match(html, /hidden[^"]*md:inline-flex/);
+  const trigger = html.match(/<button[^>]*data-command-trigger[^>]*>/)?.[0] ?? '';
+  assert.match(trigger, /aria-label="Buscar"/);
+  // Ninguna clase que lo esconda en la base (360 px): `hidden` sólo puede ir con un prefijo de ancho.
+  assert.doesNotMatch(trigger, /class="[^"]*(?<![:\w-])hidden\b/);
   assert.equal(
     renderToStaticMarkup(h(CommandPalette, { me: undefined, view: 'inbox', onNavigate: () => {} })),
     '',
   );
+});
+
+test('defecto 23: a 360 px ⌘K abre la paleta y «?» la hoja (el listener real)', () => {
+  const g = globalThis as Record<string, unknown>;
+  const saved = { window: g.window, document: g.document };
+  // Un teléfono: ningún `min-width` casa. Si el listener volviera a mirar el ancho, aquí no abriría nada.
+  g.window = {
+    matchMedia: () => ({ matches: false }),
+    localStorage: { getItem: () => null },
+  };
+  g.document = { querySelector: () => null, querySelectorAll: () => [], activeElement: null };
+  try {
+    const calls: string[] = [];
+    const palette = {
+      isOpen: () => false,
+      toggle: () => calls.push('palette'),
+      openSheet: () => calls.push('sheet'),
+    };
+    const target = { ownerDocument: g.document, closest: () => null };
+    let prevented = 0;
+    const key = (k: string, o: object = {}) =>
+      ({
+        ...ev(k, target, o),
+        preventDefault: () => (prevented += 1),
+      }) as unknown as KeyboardEvent;
+    paletteKeyDown(key('k', { metaKey: true }), palette);
+    paletteKeyDown(key('K', { ctrlKey: true }), palette);
+    paletteKeyDown(key('?'), palette);
+    assert.deepEqual(calls, ['palette', 'palette', 'sheet']);
+    assert.equal(prevented, 3);
+  } finally {
+    g.window = saved.window;
+    g.document = saved.document;
+  }
 });
 
 test('N-5: ni la paleta ni los atajos escriben en storage salvo el interruptor', () => {

@@ -1,6 +1,6 @@
 'use client';
 // G-1 / G-3 (oficio UX, ola 3, equipo N) — ⌘K, the shortcuts and their «?» sheet in Recepción; what each command and
-// key does lives in `lib/commands.ts`. md+ only, checked at press time: on a phone the sidebar menu is the door (N-6).
+// key does lives in `lib/commands.ts`. At every width (defecto 23): at 360 px the trigger is an icon with its name.
 import { useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { ExternalLink, Keyboard, LayoutGrid, Search } from 'lucide-react';
@@ -31,7 +31,6 @@ import {
   type Command as PaletteCommand,
 } from '@/lib/commands';
 
-const MD = '(min-width: 768px)';
 const GROUPS = [
   ['go', 'Ir a'],
   ['hospital', 'Hospital'],
@@ -51,6 +50,45 @@ function writeSingleKeys(on: boolean) {
     else window.localStorage.setItem(SINGLE_KEY_STORAGE_KEY, 'off');
   } catch {
     // Storage refused: the switch holds for this page only.
+  }
+}
+
+/**
+ * The one `keydown` listener: ⌘/Ctrl+K toggles the palette, and the single keys of `lib/commands.ts` act. At every
+ * width (defecto 23): a phone with a keyboard — or a tablet with one — gets the same keys; the visible trigger is the
+ * way in without one.
+ */
+export function paletteKeyDown(
+  event: KeyboardEvent,
+  palette: { isOpen: () => boolean; toggle: () => void; openSheet: () => void },
+) {
+  if (event.key.toLowerCase() === 'k' && (event.metaKey || event.ctrlKey) && !event.altKey) {
+    // Never over another dialog: the palette is not a way out of one.
+    if (!palette.isOpen() && document.querySelector("[role='dialog'], [role='alertdialog']"))
+      return;
+    event.preventDefault();
+    palette.toggle();
+    return;
+  }
+  const id = recepcionShortcut(event, readSingleKeys());
+  if (id === 'help') {
+    event.preventDefault();
+    palette.openSheet();
+  } else if (id === 'composer') {
+    const composer = document.querySelector<HTMLTextAreaElement>(COMPOSER);
+    if (!composer || composer.disabled) return;
+    event.preventDefault();
+    composer.focus();
+  } else if (id === 'nextRow' || id === 'previousRow') {
+    const row = nextRow(
+      Array.from(document.querySelectorAll<HTMLElement>(ROW)),
+      document.activeElement,
+      id === 'nextRow' ? 1 : -1,
+    );
+    if (!row) return;
+    event.preventDefault();
+    row.focus();
+    row.scrollIntoView?.({ block: 'nearest' });
   }
 }
 
@@ -84,38 +122,15 @@ export function CommandPalette({
       setSingleKeys(readSingleKeys());
       setSheet(true);
     };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!window.matchMedia(MD).matches) return;
-      if (event.key.toLowerCase() === 'k' && (event.metaKey || event.ctrlKey) && !event.altKey) {
-        // Never over another dialog: the palette is not a way out of one.
-        if (!openRef.current && document.querySelector("[role='dialog'], [role='alertdialog']"))
-          return;
-        event.preventDefault();
-        setTerm('');
-        setOpen((previous) => !previous);
-        return;
-      }
-      const id = recepcionShortcut(event, readSingleKeys());
-      if (id === 'help') {
-        event.preventDefault();
-        openSheet();
-      } else if (id === 'composer') {
-        const composer = document.querySelector<HTMLTextAreaElement>(COMPOSER);
-        if (!composer || composer.disabled) return;
-        event.preventDefault();
-        composer.focus();
-      } else if (id === 'nextRow' || id === 'previousRow') {
-        const row = nextRow(
-          Array.from(document.querySelectorAll<HTMLElement>(ROW)),
-          document.activeElement,
-          id === 'nextRow' ? 1 : -1,
-        );
-        if (!row) return;
-        event.preventDefault();
-        row.focus();
-        row.scrollIntoView?.({ block: 'nearest' });
-      }
-    };
+    const onKeyDown = (event: KeyboardEvent) =>
+      paletteKeyDown(event, {
+        isOpen: () => openRef.current,
+        toggle: () => {
+          setTerm('');
+          setOpen((previous) => !previous);
+        },
+        openSheet,
+      });
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener(OPEN_SHORTCUTS_EVENT, openSheet);
     return () => {
@@ -141,14 +156,18 @@ export function CommandPalette({
         variant="outline"
         size="sm"
         data-command-trigger
-        className="hidden text-muted-foreground md:inline-flex"
+        aria-label="Buscar"
+        className="size-11 px-0 text-muted-foreground pointer-coarse:h-11 md:h-8 md:w-auto md:px-3"
         onClick={() => {
           setTerm('');
           setOpen(true);
         }}
       >
-        <Search /> Buscar
-        <Kbd aria-hidden="true">⌘K</Kbd>
+        <Search aria-hidden="true" />
+        <span className="hidden md:inline">Buscar</span>
+        <Kbd aria-hidden="true" className="hidden md:inline-flex">
+          ⌘K
+        </Kbd>
       </Button>
       <CommandDialog
         open={open}
