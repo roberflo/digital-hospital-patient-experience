@@ -44,8 +44,8 @@ public static class ReminderEndpoints
     public static async Task Configure(ReminderSettingsInput input,CrmDb db,CurrentUser user,TenantScope scope,ConversationService service,KapsoClient kapso,CancellationToken ct=default)
     {
         user.RequireAdmin();
-        if(input.ChannelId is {} id&&!await db.Channels.AnyAsync(c=>c.Id==id&&c.Enabled&&c.DoctorId==null,ct))throw new ArgumentException("Selecciona un número general activo de este hospital.");
-        if(input.Enabled&&input.ChannelId is null)throw new ArgumentException("Selecciona el número para recordatorios.");
+        if(input.ChannelId is {} id&&!await db.Channels.AnyAsync(c=>c.Id==id&&c.Enabled&&c.DoctorId==null,ct))throw new ArgumentException("Seleccione un número general activo de este hospital.");
+        if(input.Enabled&&input.ChannelId is null)throw new ArgumentException("Seleccione el número para recordatorios.");
         // A Meta template name (criterio 13).
         foreach(var name in new[]{input.DayTemplate,input.HourTemplate})
             if(name is not null&&!System.Text.RegularExpressions.Regex.IsMatch(name,"^[a-z0-9_]{1,512}$"))throw new ArgumentException("Nombre de plantilla inválido.");
@@ -55,7 +55,7 @@ public static class ReminderEndpoints
         foreach(var (name,current,window) in new[]{(input.DayTemplate,before.ReminderDayTemplate,"day_before"),(input.HourTemplate,before.ReminderHourTemplate,"hour_before")})
         {
             if(name is null||name==current)continue;
-            var channel=input.ChannelId is {} c?await db.Channels.AsNoTracking().SingleAsync(x=>x.Id==c,ct):throw new ArgumentException("Selecciona el número para recordatorios.");
+            var channel=input.ChannelId is {} c?await db.Channels.AsNoTracking().SingleAsync(x=>x.Id==c,ct):throw new ArgumentException("Seleccione el número para recordatorios.");
             var template=await kapso.ReminderTemplate(channel.PhoneNumberId,name,before.ReminderLanguage,ct);
             if(template.ValueKind!=JsonValueKind.Object)throw new ArgumentException($"La plantilla {name} no existe en Meta para el idioma {before.ReminderLanguage}.");
             if(!KapsoClient.ValidReminderTemplate(template,window))throw new ArgumentException($"La plantilla {name} aún no está aprobada en Meta.");
@@ -66,7 +66,7 @@ public static class ReminderEndpoints
         // Someone changed the templates while Kapso answered: what was checked no longer says what changes.
         if(tenant.ReminderLanguage!=before.ReminderLanguage
             ||input.DayTemplate is {} d&&d!=tenant.ReminderDayTemplate&&!asked.Contains("day_before")||input.HourTemplate is {} h&&h!=tenant.ReminderHourTemplate&&!asked.Contains("hour_before"))
-            throw new ArgumentException("La configuración de recordatorios cambió. Actualiza e inténtalo de nuevo.");
+            throw new ArgumentException("La configuración de recordatorios cambió. Actualice e inténtelo de nuevo.");
         tenant.RemindersEnabled=input.Enabled;tenant.ReminderChannelId=input.ChannelId;
         if(input.DayTemplate is {} day)tenant.ReminderDayTemplate=day;
         if(input.HourTemplate is {} hour)tenant.ReminderHourTemplate=hour;
@@ -96,7 +96,7 @@ public static class ReminderEndpoints
     public static async Task<IResult> Templates(CrmDb db,CurrentUser user,TenantScope scope,KapsoClient kapso,CancellationToken ct)
     {
         user.RequireAdmin();var t=await db.Tenants.SingleAsync(t=>t.Id==scope.Id,ct);
-        var ch=await db.Channels.SingleOrDefaultAsync(c=>c.Id==t.ReminderChannelId,ct);if(ch is null)return Results.BadRequest(new{title="Guarda primero el número de recordatorios."});
+        var ch=await db.Channels.SingleOrDefaultAsync(c=>c.Id==t.ReminderChannelId,ct);if(ch is null)return Results.BadRequest(new{title="Guarde primero el número de recordatorios."});
         var rows=new List<object>();foreach(var (name,window) in new[]{(t.ReminderDayTemplate,"day_before"),(t.ReminderHourTemplate,"hour_before")}){
             var template=await kapso.ReminderTemplate(ch.PhoneNumberId,name,t.ReminderLanguage,ct);
             rows.Add(new{name,status=template.ValueKind==JsonValueKind.Object?template.GetProperty("status").GetString():"NOT_FOUND",ready=KapsoClient.ValidReminderTemplate(template,window)});
@@ -123,7 +123,7 @@ public static class ReminderEndpoints
         api.MapPut("/contacts/{id:guid}",async(Guid id,ReminderConsentInput input,CrmDb db,TenantScope scope,CurrentUser user,ConversationService service)=>{
             using var lease=await service.Lock(ReminderRules.LockId(scope.Id));
             var contact=await db.Contacts.SingleOrDefaultAsync(c=>c.Id==id);if(contact is null)return Results.NotFound();
-            if(input.Enabled&&contact.PatientId is null)throw new ArgumentException("Vincula el expediente antes de autorizar recordatorios.");
+            if(input.Enabled&&contact.PatientId is null)throw new ArgumentException("Vincule el expediente antes de autorizar recordatorios.");
             contact.ReminderConsentAt=input.Enabled?DateTimeOffset.UtcNow:null;
             if(!input.Enabled)await db.AppointmentReminders.Where(r=>r.ContactId==id&&r.Status=="pending").ExecuteUpdateAsync(s=>s.SetProperty(r=>r.Status,"cancelled").SetProperty(r=>r.Reason,"Autorización retirada."));
             db.Activities.Add(new(){TenantId=scope.Id,ContactId=id,Actor=user.Name,ActorRole=user.Role,ActorSubject=user.Subject,Kind="reminder_consent",Body=input.Enabled?"Registró la autorización del paciente para recordatorios de citas.":"Retiró la autorización de recordatorios del paciente."});

@@ -5,7 +5,7 @@ namespace Recepcion;
 public sealed class AgentWorker(IServiceScopeFactory scopes, ILogger<AgentWorker> log) : BackgroundService
 {
     public const int AbandonedAfterMinutes = 5;
-    public const string AbandonedNote = "Atención automática interrumpida. Revisa el historial antes de responder.";
+    public const string AbandonedNote = "Atención automática interrumpida. Revise el historial antes de responder.";
     // ponytail: TurnsAtOnce is per process and every tenant is listed each tick; list only tenants with work if hundreds of hospitals make that cost.
     public const int TurnsPerTenant = 3, TurnsAtOnce = 8;
     public static readonly TimeSpan TurnDeadline = TimeSpan.FromMinutes(2);
@@ -84,7 +84,7 @@ public sealed class AgentWorker(IServiceScopeFactory scopes, ILogger<AgentWorker
             // As it stands now, not as this turn read it: a person may have taken the conversation meanwhile (INV-5).
             wasAgent = await d.Conversations.AsNoTracking().AnyAsync(x => x.Id == job.ConversationId && x.Status == "agent" && x.AssignedTo == null, CancellationToken.None);
             var c = await d.Conversations.SingleAsync(x => x.Id == job.ConversationId, CancellationToken.None); c.Status = "human"; c.Revision++;
-            d.Activities.Add(new Activity { TenantId = tid, ConversationId = c.Id, ContactId = c.ContactId, Kind = "error", Actor = "Sistema", ActorRole = "system", Body = "El agente no pudo completar la atención. Revisa historial e integraciones." });
+            d.Activities.Add(new Activity { TenantId = tid, ConversationId = c.Id, ContactId = c.ContactId, Kind = "error", Actor = "Sistema", ActorRole = "system", Body = "El agente no pudo completar la atención. Revise el historial y las integraciones." });
             log.LogWarning("Agent job failed {JobId} {ErrorType} {StackTrace}", job.Id, ex.GetType().Name, ex.StackTrace);
         }
         span?.SetTag("job.status", job.Status); if (job.Status == "failed") span?.SetStatus(System.Diagnostics.ActivityStatusCode.Error);
@@ -117,7 +117,7 @@ public sealed class AgentWorker(IServiceScopeFactory scopes, ILogger<AgentWorker
             var message = await d.Messages.SingleAsync(x => x.Id == stuck.Id, ct); await d.Entry(message).ReloadAsync(ct); if (message.Status != "sending") continue;
             message.Status = "uncertain";
             var c = await d.Conversations.SingleAsync(x => x.Id == stuck.ConversationId, ct); await d.Entry(c).ReloadAsync(ct); c.Status = "human"; c.Revision++; c.UpdatedAt = DateTimeOffset.UtcNow;
-            d.Activities.Add(new Activity { TenantId = scope.Id, ConversationId = c.Id, ContactId = c.ContactId, MessageId = stuck.Id, Kind = "delivery", Actor = "Sistema", ActorRole = "system", Body = "Entrega sin confirmar. Comprueba WhatsApp antes de volver a enviar." });
+            d.Activities.Add(new Activity { TenantId = scope.Id, ConversationId = c.Id, ContactId = c.ContactId, MessageId = stuck.Id, Kind = "delivery", Actor = "Sistema", ActorRole = "system", Body = "Entrega sin confirmar. Compruebe WhatsApp antes de volver a enviar." });
             await d.SaveChangesAsync(ct);
         }
         var due = await d.Jobs.Where(x => x.Status == "running" && x.StartedAt < DateTimeOffset.UtcNow.AddMinutes(-AbandonedAfterMinutes)).Select(x => new { x.Id, x.ConversationId }).ToListAsync(ct);

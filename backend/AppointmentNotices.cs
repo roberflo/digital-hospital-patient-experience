@@ -190,7 +190,7 @@ public sealed partial class AppointmentReminderService
         {
             var refused = ex is HttpRequestException { StatusCode: >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError };
             message.Status = refused || ex is ArgumentException ? "failed" : "uncertain"; row.Status = message.Status;
-            row.Reason = refused ? "WhatsApp rechazó el envío; no se entregó. Avisa al paciente por otra vía." : "Entrega sin confirmar. Revisa WhatsApp antes de avisar de nuevo.";
+            row.Reason = refused ? "WhatsApp rechazó el envío; no se entregó. Avise al paciente por otra vía." : "Entrega sin confirmar. Revise WhatsApp antes de avisar de nuevo.";
             db.Activities.Add(new() { TenantId = scope.Id, ContactId = contact.Id, ConversationId = conv.Id, MessageId = message.Id, Actor = "Avisos", ActorRole = "system", Kind = "delivery", Body = row.Reason });
             // The patient may not know their appointment changed: the conversation comes up in the inbox for someone to tell them another way.
             InboxWorkflow.SetState(conv, "open"); if (conv.Priority is "low" or "normal") conv.Priority = "high";

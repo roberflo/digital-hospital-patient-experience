@@ -95,7 +95,7 @@ public sealed class AppointmentReminderTests : IAsyncLifetime
         var row = await check.AppointmentReminders.SingleAsync(r => r.Window == "hour_before" && r.AppointmentId == appointment);
         Assert.Equal(expected, row.Status);
         Assert.Equal(expected, (await check.Messages.SingleAsync(m => m.Id == row.MessageId)).Status);
-        Assert.Equal(expected == "failed" ? "WhatsApp rechazó el envío; no se entregó." : "Entrega sin confirmar. Revisa WhatsApp antes de volver a enviar.", row.Reason);
+        Assert.Equal(expected == "failed" ? "WhatsApp rechazó el envío; no se entregó." : "Entrega sin confirmar. Revise WhatsApp antes de volver a enviar.", row.Reason);
         Assert.Equal(1, sends);
     }
 

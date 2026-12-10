@@ -28,7 +28,7 @@ public static class ClinicalEndpoints
         if (conversation is null) return Results.NotFound();
         RequireDoctor(user, conversation);
         var contact = await db.Contacts.AsNoTracking().SingleAsync(c => c.Id == conversation.ContactId);
-        if (contact.PatientId is null) return Results.Conflict(new { title = "Vincula primero el paciente con Hospital." });
+        if (contact.PatientId is null) return Results.Conflict(new { title = "Vincule primero el paciente con Hospital." });
         var result = await hospital.ReadAsync(tenant.Id, user.Subject, Identity.Bearer(ctx), contact.PatientId.Value,
             contact.Phone, section, documentId, cursor, ctx.RequestAborted);
         // Recheck assignment/link after the external call; a transfer must revoke future reads.

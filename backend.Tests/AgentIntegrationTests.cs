@@ -129,8 +129,8 @@ public sealed partial class AgentIntegrationTests:IAsyncLifetime {
     // N5: Kapso said 2xx but gave no message id. It may have gone out: uncertain, like a 5xx, never retried.
     [Fact]public async Task AcceptedWithoutMessageIdIsUncertainAndNeverRetried(){var k=new Fake(_=>Task.FromResult(Json(new{})));var service=Service(k);var first=await service.Send(conversation.Id,"Texto sintético","human","kapso-no-id");var again=await service.Send(conversation.Id,"Texto sintético","human","kapso-no-id");Assert.Equal(1,k.Calls);Assert.Equal(first.Id,again.Id);Assert.Equal("uncertain",(await db.Messages.AsNoTracking().SingleAsync(x=>x.Id==first.Id)).Status);Assert.Equal("human",conversation.Status);}
     // N3: what the team reads says why WhatsApp refused it.
-    [Theory][InlineData(HttpStatusCode.Unauthorized,"Recepción no está autorizada en WhatsApp; revisa la conexión del canal.")][InlineData(HttpStatusCode.Forbidden,"Recepción no está autorizada en WhatsApp; revisa la conexión del canal.")]
-    [InlineData(HttpStatusCode.TooManyRequests,"WhatsApp limitó los envíos; el mensaje no salió. Inténtalo en unos minutos.")][InlineData(HttpStatusCode.BadRequest,"WhatsApp rechazó el envío; el mensaje no salió.")]
+    [Theory][InlineData(HttpStatusCode.Unauthorized,"Recepción no está autorizada en WhatsApp; revise la conexión del canal.")][InlineData(HttpStatusCode.Forbidden,"Recepción no está autorizada en WhatsApp; revise la conexión del canal.")]
+    [InlineData(HttpStatusCode.TooManyRequests,"WhatsApp limitó los envíos; el mensaje no salió. Inténtelo en unos minutos.")][InlineData(HttpStatusCode.BadRequest,"WhatsApp rechazó el envío; el mensaje no salió.")]
     public async Task KapsoRefusalIsExplainedToTheTeam(HttpStatusCode code,string expected){var k=new Fake(_=>Task.FromResult(new HttpResponseMessage(code)));var message=await Service(k).Send(conversation.Id,"Texto sintético","human","kapso-why-"+(int)code);Assert.Equal("failed",message.Status);Assert.Equal(expected,(await db.Activities.AsNoTracking().SingleAsync(x=>x.ConversationId==conversation.Id&&x.Kind=="delivery")).Body);}
     [Fact]public async Task UncertainDeliveryIsNeverRetried(){var k=new Fake(_=>throw new HttpRequestException("Synthetic timeout"));var service=Service(k);var first=await service.Send(conversation.Id,"Texto sintético","human","test-key");var second=await service.Send(conversation.Id,"Texto sintético","human","test-key");Assert.Equal("uncertain",first.Status);Assert.Equal(first.Id,second.Id);Assert.Equal(1,k.Calls);Assert.Equal("human",conversation.Status);await Assert.ThrowsAsync<ArgumentException>(()=>service.Send(conversation.Id,"Otro texto","human","test-key"));}
     // MR-15: a 4xx is Kapso refusing the message, so nothing went out; a 5xx may have been sent. Neither is retried (INV-6).
@@ -487,7 +487,7 @@ public sealed partial class AgentIntegrationTests:IAsyncLifetime {
         Assert.Equal("La plantilla recepcion_cita_dia_anterior_v5 no existe en Meta para el idioma es.",refused.Message);
         phone=new{data=new{id="synthetic-number"}};
         refused=await Assert.ThrowsAsync<ArgumentException>(()=>ReminderEndpoints.Configure(new(false,conversation.ChannelId,"recepcion_cita_dia_anterior_v5"),db,admin,scope,locks,kapso));
-        Assert.Equal("Kapso no reporta la cuenta de WhatsApp Business de este número; revisa su conexión en Kapso.",refused.Message);
+        Assert.Equal("Kapso no reporta la cuenta de WhatsApp Business de este número; revise su conexión en Kapso.",refused.Message);
         Assert.Equal(0,await db.Audits.CountAsync(a=>a.Action=="appointment_reminders.configured"));
     }
     // Criterio 14: tomorrow's day-before reminders of this tenant, for the administrator and reception, not for doctors.

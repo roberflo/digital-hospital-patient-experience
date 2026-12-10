@@ -18,20 +18,20 @@ public static class HospitalEndpoints
     /// <summary>The visit kind the team's form proposes for a new appointment of this contact (MR-42).</summary>
     public static async Task<IResult> VisitKind(Guid id, DateTimeOffset? before, HttpContext ctx, CrmDb db, HospitalClient h, TenantScope t)
     {
-        var contact = await db.Contacts.SingleOrDefaultAsync(x => x.Id == id); if (contact?.PatientId is null) return Results.NotFound(new { title = "Vincula primero el paciente del hospital" });
+        var contact = await db.Contacts.SingleOrDefaultAsync(x => x.Id == id); if (contact?.PatientId is null) return Results.NotFound(new { title = "Vincule primero el paciente del hospital" });
         return Results.Ok(new VisitKindAnswer(await h.AsUser(Identity.Bearer(ctx)).FirstOrFollowUpAsync(t.Id, contact.PatientId.Value, before ?? DateTimeOffset.UtcNow)));
     }
 
     /// <summary>MR-44: the linked patient's no-shows, as Hospital counts them, read as the person (MR-11).</summary>
     public static async Task<IResult> ContactAttendance(Guid id, HttpContext ctx, CrmDb db, HospitalClient h, TenantScope t)
     {
-        var contact = await db.Contacts.SingleOrDefaultAsync(x => x.Id == id); if (contact?.PatientId is null) return Results.NotFound(new { title = "Vincula primero el paciente del hospital" });
+        var contact = await db.Contacts.SingleOrDefaultAsync(x => x.Id == id); if (contact?.PatientId is null) return Results.NotFound(new { title = "Vincule primero el paciente del hospital" });
         return Results.Ok(await h.AsUser(Identity.Bearer(ctx)).GetPatientAttendanceAsync(t.Id, contact.PatientId.Value, contact.Phone));
     }
 
     public static async Task<IResult> ContactAppointments(Guid id, DateOnly from, DateOnly to, HttpContext ctx, CrmDb db, HospitalClient h, TenantScope t)
     {
-        var contact=await db.Contacts.SingleOrDefaultAsync(x=>x.Id==id);if(contact?.PatientId is null)return Results.NotFound(new{title="Vincula primero el paciente del hospital"});
+        var contact=await db.Contacts.SingleOrDefaultAsync(x=>x.Id==id);if(contact?.PatientId is null)return Results.NotFound(new{title="Vincule primero el paciente del hospital"});
         return Results.Ok(await h.AsUser(Identity.Bearer(ctx)).GetPatientAppointmentRangeAsync(t.Id,contact.PatientId.Value,contact.Phone,from,to));
     }
     public static Task<JsonElement> Agenda(DateOnly date, HttpContext ctx, HospitalClient h, TenantScope t) => h.AsUser(Identity.Bearer(ctx)).GetAgendaDayAsync(t.Id, date);
@@ -47,9 +47,9 @@ public static class HospitalEndpoints
     /// <summary>SRV-6: why Hospital did not book or move with the service, as the desk reads it.</summary>
     public static string ServiceRefusal(string code) => code switch
     {
-        "scheduling.resource_conflict" => "Ese horario se acaba de ocupar: el sillón o recurso del servicio ya está reservado. Elige otro horario.",
-        "scheduling.resource_unavailable" => "El recurso del servicio no está disponible. Elige otro horario o avisa a administración.",
-        "scheduling.configuration_changed" or "scheduling.configuration_required" or "scheduling.service_changed" => "La configuración del servicio cambió en Hospital. Vuelve a cargar los horarios y elige de nuevo.",
+        "scheduling.resource_conflict" => "Ese horario se acaba de ocupar: el sillón o recurso del servicio ya está reservado. Elija otro horario.",
+        "scheduling.resource_unavailable" => "El recurso del servicio no está disponible. Elija otro horario o avise a administración.",
+        "scheduling.configuration_changed" or "scheduling.configuration_required" or "scheduling.service_changed" => "La configuración del servicio cambió en Hospital. Vuelva a cargar los horarios y elija de nuevo.",
         "scheduling.service_inactive" or "scheduling.service_not_found" => "El servicio ya no está activo en Hospital.",
         "scheduling.specialty_unavailable" => "La especialidad del servicio no está activada en Hospital.",
         "scheduling.clinician_service_ineligible" => "El profesional elegido no atiende ese servicio.",
@@ -58,7 +58,7 @@ public static class HospitalEndpoints
     public static async Task<IResult> ChangeAppointment(AppointmentInput input, HttpContext ctx, CrmDb db, HospitalClient h, TenantScope t, CurrentUser u)
     {
         h = h.AsUser(Identity.Bearer(ctx));
-        var contact = await db.Contacts.SingleOrDefaultAsync(x => x.Id == input.ContactId); if (contact?.PatientId is null) return Results.BadRequest(new { title = "Vincula el contacto al expediente del hospital" });
+        var contact = await db.Contacts.SingleOrDefaultAsync(x => x.Id == input.ContactId); if (contact?.PatientId is null) return Results.BadRequest(new { title = "Vincule el contacto al expediente del hospital" });
         if(input.Action is not("create" or "reschedule" or "cancel"))throw new ArgumentException("Acción inválida");
         if(input.Action!="create"&&input.AppointmentId is null)throw new ArgumentException("Cita requerida");
         // Refused before the idempotency receipt is written: a cancellation with no stated reason must not spend the key.
@@ -75,7 +75,7 @@ public static class HospitalEndpoints
         var key = Rules.Required(ctx.Request.Headers["Idempotency-Key"].ToString(), 94);
         // MR-41: the browser's key reaches Hospital on a create, checked against Hospital's format before the receipt spends it.
         var hospitalKey = input.Action == "create" ? HospitalClient.IdempotencyKey("staff:" + key) : null;
-        if (await db.Receipts.AnyAsync(x => x.Key == "appointment:" + key)) return Results.Conflict(new { title = "Solicitud ya procesada. Comprueba la agenda antes de repetir." });
+        if (await db.Receipts.AnyAsync(x => x.Key == "appointment:" + key)) return Results.Conflict(new { title = "Solicitud ya procesada. Compruebe la agenda antes de repetir." });
         var receipt = new Receipt { TenantId = t.Id, Key = "appointment:" + key };
         db.Receipts.Add(receipt); CrmEndpoints.Audit(db, t, u, "appointment.requested", contact.Id); await db.SaveChangesAsync();
         try { return await Apply(input, db, h, t, u, contact, contact.PatientId.Value, visit, hospitalKey); }

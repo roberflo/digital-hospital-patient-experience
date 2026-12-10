@@ -72,7 +72,7 @@ public sealed class KapsoClient(HttpClient http, IConfiguration config)
         var data = raw.TryGetProperty("data", out var d) ? d : raw;
         // A number Kapso reports without its WhatsApp Business account is the provider's error, said on the screen (400), never a 500 (review minor 5).
         return data.ValueKind == JsonValueKind.Object && data.TryGetProperty("business_account_id", out var account) && account.ValueKind == JsonValueKind.String && account.GetString() is { Length: > 0 } value
-            ? value : throw new ArgumentException("Kapso no reporta la cuenta de WhatsApp Business de este número; revisa su conexión en Kapso.");
+            ? value : throw new ArgumentException("Kapso no reporta la cuenta de WhatsApp Business de este número; revise su conexión en Kapso.");
     }
     /// <summary>D5 (RCT-2): every template of the number's WhatsApp Business account, in one listing (Kapso pages it by <c>paging.cursors.after</c>,
     /// like <see cref="Inbound"/>). The caller picks the catalogue's by name and language.</summary>

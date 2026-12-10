@@ -444,7 +444,7 @@ test('RCT_14_meta_failing_is_said_not_hidden', () => {
     ...catalogue,
     templates: [],
     templatesError:
-      'No se pudieron consultar las plantillas en Meta. Inténtalo de nuevo en unos minutos.',
+      'No se pudieron consultar las plantillas en Meta. Inténtelo de nuevo en unos minutos.',
   });
   assert.ok(html.includes('No se pudieron consultar las plantillas en Meta.'), html);
 });

@@ -74,7 +74,7 @@ public sealed class CommercialService(CrmDb db,TenantScope scope,HospitalClient 
     }
     public async Task<HospitalPurchase> Purchase(Opportunity opportunity,Contact contact,PurchaseConfirmation input,CurrentUser user,CancellationToken ct=default)
     {
-        RequireOperator(user);if(!input.PaymentReceived)throw new ArgumentException("Confirma que el pago ya fue recibido. Esta acción sólo registra la compra.");
+        RequireOperator(user);if(!input.PaymentReceived)throw new ArgumentException("Confirme que el pago ya fue recibido. Esta acción sólo registra la compra.");
         using var lease=await locks.Lock(contact.Id,ct);await db.Entry(opportunity).ReloadAsync(ct);await db.Entry(contact).ReloadAsync(ct);
         var quote=JsonSerializer.Deserialize<HospitalQuote>(opportunity.HospitalQuote??"null",Json)??throw new ArgumentException("Cotiza los servicios antes de registrar la compra.");
         if(input.QuoteVersion!=quote.QuoteVersion)throw new ArgumentException("La cotización cambió. Revise los importes antes de registrar la compra.");
@@ -92,9 +92,9 @@ public sealed class CommercialService(CrmDb db,TenantScope scope,HospitalClient 
             await db.SaveChangesAsync(ct); // Preserve the exact request across an unknown network result.
         }
         var payload=JsonSerializer.Deserialize<JsonElement>(opportunity.HospitalPurchaseRequest,Json);
-        if(payload.GetProperty("paymentReference").GetString()!=reference)throw new ArgumentException("Hay una compra en comprobación. Reintenta con la misma referencia de pago.");
+        if(payload.GetProperty("paymentReference").GetString()!=reference)throw new ArgumentException("Hay una compra en comprobación. Reintente con la misma referencia de pago.");
         // CCJ-14: the retry sends the stored body as it is; a body stored before D2-5 has no method and is resent without one.
-        if((payload.TryGetProperty("paymentMethod",out var stored)?stored.GetString():null)!=method)throw new ArgumentException("Hay una compra en comprobación. Reintenta con el mismo método de pago.");
+        if((payload.TryGetProperty("paymentMethod",out var stored)?stored.GetString():null)!=method)throw new ArgumentException("Hay una compra en comprobación. Reintente con el mismo método de pago.");
         HospitalPurchase purchase;
         try {purchase=await hospital.Purchase(scope.Id,payload,ct);}
         catch(HospitalIntegrationException ex) when(ex.Code is "commercial.quote_changed" or "commercial.invalid_purchase" or "commercial.invalid_input" or "commercial.invalid_lines" or "commercial.invalid_phone" or "commercial.not_found" or "commercial.company_unavailable" or "commercial.service_unavailable" or "commercial.customer_company_conflict" or "commercial.customer_link_conflict"

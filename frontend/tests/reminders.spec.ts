@@ -44,7 +44,7 @@ test('admin configures reminder channel, pauses dispatch and sees template and q
             dueAt: '2026-10-05T15:00:00Z',
             window: 'hour_before',
             status: 'uncertain',
-            reason: 'Entrega sin confirmar. Revisa WhatsApp antes de volver a enviar.',
+            reason: 'Entrega sin confirmar. Revise WhatsApp antes de volver a enviar.',
           },
         ],
       },

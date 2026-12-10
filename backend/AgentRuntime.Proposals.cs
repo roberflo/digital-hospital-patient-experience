@@ -291,8 +291,8 @@ public sealed partial class AgentRuntime
             // Before any write nothing can have happened in Hospital, so there is nothing to reconcile.
             if (!written) { await Handoff(conv, "No se pudo preparar la operación de agenda; no se envió nada a Hospital.", CancellationToken.None); return; }
             var appointment = reference is { } one && one != Guid.Empty ? $" Referencia Hospital: {one}." : "";
-            await Handoff(conv, (registered && wanted is not null ? $"Registro y cita confirmados juntos por WhatsApp: {(contact.PatientId is null ? "el paciente no quedó vinculado" : "el paciente quedó registrado y vinculado")}, y la cita del {wanted} no quedó confirmada. Comprueba el hospital antes de repetir nada."
-                : "La operación de agenda necesita conciliación. Comprueba el hospital antes de repetirla.") + appointment + orphan, CancellationToken.None);
+            await Handoff(conv, (registered && wanted is not null ? $"Registro y cita confirmados juntos por WhatsApp: {(contact.PatientId is null ? "el paciente no quedó vinculado" : "el paciente quedó registrado y vinculado")}, y la cita del {wanted} no quedó confirmada. Compruebe el hospital antes de repetir nada."
+                : "La operación de agenda necesita conciliación. Compruebe el hospital antes de repetirla.") + appointment + orphan, CancellationToken.None);
         }
     }
     /// <summary>Creates the record in Hospital, verifies it answers with this phone and links it. False when nothing was linked: a possible

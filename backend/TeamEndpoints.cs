@@ -34,7 +34,7 @@ public static class TeamEndpoints
     {
         if (input.Conversations is null || input.Conversations.Length is < 1 or > 100 || input.Conversations.Any(x => x is null) ||
             input.Conversations.Select(x => x.Id).Distinct().Count() != input.Conversations.Length)
-            throw new ArgumentException("Selecciona de 1 a 100 conversaciones distintas");
+            throw new ArgumentException("Seleccione de 1 a 100 conversaciones distintas");
         if (input.Conversations.Length > 1) user.RequireAdmin();
         using var teamLease = await locks.Lock(scope.Id);
         var target = input.AssignedTo is null ? null : await db.Members.SingleOrDefaultAsync(m => m.Subject == input.AssignedTo && !m.Disabled);
@@ -52,7 +52,7 @@ public static class TeamEndpoints
                 await db.Entry(row).ReloadAsync();
                 RequireEditable(row, user);
                 if (row.Revision != input.Conversations.Single(x => x.Id == row.Id).ExpectedRevision)
-                    return Results.Conflict(new { title = "La conversación cambió. Actualiza la selección antes de asignar." });
+                    return Results.Conflict(new { title = "La conversación cambió. Actualice la selección antes de asignar." });
             }
             var names = await db.Members.ToDictionaryAsync(x => x.Subject, x => x.Name);
             foreach (var row in conversations)

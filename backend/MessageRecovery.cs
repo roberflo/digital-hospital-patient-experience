@@ -13,7 +13,7 @@ public static class MessageRecovery
     public static readonly TimeSpan Grace = TimeSpan.FromMinutes(3), Cap = TimeSpan.FromHours(24), Every = TimeSpan.FromMinutes(5);
     /// <summary>Pages of 100 one pass reads; a longer window resumes from Kapso's cursor on the next pass.</summary>
     public const int PagesPerPass = 10;
-    public const string Note = "Mensaje del paciente recuperado tras una interrupción de la conexión con WhatsApp. El agente no respondió: revisa y contesta.";
+    public const string Note = "Mensaje del paciente recuperado tras una interrupción de la conexión con WhatsApp. El agente no respondió: revise y conteste.";
     /// <summary>Whole-pass time budget: a hung Kapso holds the tenant's worker slot, and so its next agent turn, this long at most (M-4).</summary>
     public static readonly TimeSpan Budget = TimeSpan.FromSeconds(10);
     /// <summary>Per channel: where the next window starts, and, when a pass stopped at its page limit, the window being read and Kapso's cursor in it.</summary>

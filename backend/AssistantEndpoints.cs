@@ -22,12 +22,12 @@ public static class AssistantEndpoints
             {
                 using var request = new HttpRequestMessage(HttpMethod.Post, (config["AI_BASE_URL"] ?? "https://integrate.api.nvidia.com/v1").TrimEnd('/') + "/chat/completions"); request.Headers.Authorization = new("Bearer", config["NVIDIA_API_KEY"]); request.Content = JsonContent.Create(new { model = config["AI_MODEL"] ?? "nvidia/nemotron-3-super-120b-a12b", messages, tools, temperature = 0.2, max_tokens = 1200, stream = false, chat_template_kwargs = new { enable_thinking = false } });
                 using var response = await http.SendAsync(request, ct); response.EnsureSuccessStatusCode(); var json = await response.Content.ReadFromJsonAsync<JsonElement>(ct); var reply = json.GetProperty("choices")[0].GetProperty("message");
-                if (!reply.TryGetProperty("tool_calls", out var calls) || calls.ValueKind != JsonValueKind.Array || calls.GetArrayLength() == 0) return Results.Ok(new { answer = reply.GetProperty("content").GetString() ?? "No se obtuvo una respuesta. Inténtalo con una pregunta más concreta." });
+                if (!reply.TryGetProperty("tool_calls", out var calls) || calls.ValueKind != JsonValueKind.Array || calls.GetArrayLength() == 0) return Results.Ok(new { answer = reply.GetProperty("content").GetString() ?? "No se obtuvo una respuesta. Inténtelo con una pregunta más concreta." });
                 messages.Add(JsonNode.Parse(reply.GetRawText()));
                 foreach (var call in calls.EnumerateArray())
                 {
                     var name = call.GetProperty("function").GetProperty("name").GetString()!; using var args = JsonDocument.Parse(call.GetProperty("function").GetProperty("arguments").GetString()!); var a = args.RootElement; string result;
-                    if (input.ContactId is null) result = "Selecciona un contacto antes de guardar cambios.";
+                    if (input.ContactId is null) result = "Seleccione un contacto antes de guardar cambios.";
                     else if (!executed.Add(name)) result = "Esta acción ya se realizó en este turno.";
                     else if (name is "create_note" or "create_followup")
                     {
@@ -39,7 +39,7 @@ public static class AssistantEndpoints
                     messages.Add(new JsonObject { ["role"] = "tool", ["tool_call_id"] = call.GetProperty("id").GetString(), ["content"] = result });
                 }
             }
-            return Results.Ok(new { answer = "Se alcanzó el límite de acciones. Revisa el historial para ver los cambios realizados." });
+            return Results.Ok(new { answer = "Se alcanzó el límite de acciones. Revise el historial para ver los cambios realizados." });
         }).RequireAuthorization().RequireRateLimiting("assistant");
     }
     static object Def(string name, string description, object properties, string[] required) => new { type = "function", function = new { name, description, parameters = new { type = "object", properties, required, additionalProperties = false } } };

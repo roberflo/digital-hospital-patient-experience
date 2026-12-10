@@ -11,7 +11,7 @@ public static class InboxWorkflow
     {
         var labels=value.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries)
             .Select(x=>x.ToLowerInvariant()).Distinct().ToArray();
-        if(labels.Length>10||labels.Any(x=>x.Length>40||x.Any(char.IsControl)))throw new ArgumentException("Usa hasta 10 etiquetas de 40 caracteres");
+        if(labels.Length>10||labels.Any(x=>x.Length>40||x.Any(char.IsControl)))throw new ArgumentException("Use hasta 10 etiquetas de 40 caracteres");
         return string.Join(", ",labels);
     }
     public static void SetState(Conversation c,string state,DateTimeOffset? until=null)

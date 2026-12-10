@@ -65,7 +65,7 @@ public static class WhatsAppEndpoints
         // Meta not answering is a line on screen, not an error that hides the section (review of round 1).
         try { listed = await kapso.Templates(channel.PhoneNumberId, ct); }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or ArgumentException or JsonException)
-        { return Results.Ok(new { enabled = true, consent, templates = Array.Empty<object>(), appointments = Array.Empty<object>(), templatesError = "No se pudieron consultar las plantillas en Meta. Inténtalo de nuevo en unos minutos.", waiting = false }); }
+        { return Results.Ok(new { enabled = true, consent, templates = Array.Empty<object>(), appointments = Array.Empty<object>(), templatesError = "No se pudieron consultar las plantillas en Meta. Inténtelo de nuevo en unos minutos.", waiting = false }); }
         var appointments = new List<object>(); string? appointmentsError = null;
         if (contact.PatientId is null) appointmentsError = "El contacto no está vinculado a un paciente de Hospital.";
         else
@@ -75,7 +75,7 @@ public static class WhatsAppEndpoints
                 { var (fecha, hora) = ReminderRules.Local(startsAt, tenant.TimeZone); appointments.Add(new { appointmentId, startsAt, fecha, hora, status, service }); }
             }
             // Only «novedad de cita» needs Hospital: a refusal of the person's token is said there, and the other templates stay offered.
-            catch (HospitalIntegrationException ex) when (ex.Code == "hospital.user_forbidden") { appointmentsError = "Tu usuario no tiene permiso para consultar las citas en Hospital."; }
+            catch (HospitalIntegrationException ex) when (ex.Code == "hospital.user_forbidden") { appointmentsError = "Su usuario no tiene permiso para consultar las citas en Hospital."; }
             catch (HospitalIntegrationException ex) when (ex.Code != "hospital.user_token_rejected") { appointmentsError = "No se pudieron leer las citas del paciente en Hospital."; }
         var templates = TemplateCatalog.Outreach.Select(entry =>
         {
@@ -118,13 +118,13 @@ public static class WhatsAppEndpoints
         if (await Refusal() is { } refused) return refused;
         var entry = TemplateCatalog.Outreach.FirstOrDefault(x => x.Name == b.Name) ?? throw new ArgumentException("Plantilla no disponible.");
         var needsAppointment = entry.Parameters.Contains("fecha");
-        if (needsAppointment != (b.AppointmentId is not null)) throw new ArgumentException(needsAppointment ? "Elige la cita del paciente." : "Esta plantilla no lleva cita.");
+        if (needsAppointment != (b.AppointmentId is not null)) throw new ArgumentException(needsAppointment ? "Elija la cita del paciente." : "Esta plantilla no lleva cita.");
         var tenant = await db.Tenants.AsNoTracking().SingleAsync(x => x.Id == t.Id, ct);
         var values = new Dictionary<string, string> { ["hospital"] = tenant.Name };
         if (b.AppointmentId is { } appointmentId)
         {
             var contact = await db.Contacts.AsNoTracking().SingleAsync(x => x.Id == conv.ContactId, ct);
-            if (contact.PatientId is null) throw new ArgumentException("Vincula el contacto a un paciente de Hospital antes de nombrar una cita.");
+            if (contact.PatientId is null) throw new ArgumentException("Vincule el contacto a un paciente de Hospital antes de nombrar una cita.");
             List<(Guid Id, DateTimeOffset StartsAt, string Status, string? Service)> future;
             try { future = await FutureAppointments(hospital.AsUser(Identity.Bearer(ctx)), t.Id, contact, tenant.TimeZone, now, ct); }
             catch (HospitalIntegrationException ex) when (ex.Code == "hospital.patient_phone_mismatch") { throw new ArgumentException("La cita no corresponde a este paciente."); }
@@ -167,7 +167,7 @@ public static class WhatsAppEndpoints
         // M-6: writing to the record is never more open than reading its clinical summary from this conversation.
         ClinicalEndpoints.RequireDoctor(u, await db.Conversations.AsNoTracking().SingleAsync(x => x.Id == m.ConversationId));
         var contact = await db.Conversations.Where(x => x.Id == m.ConversationId).Join(db.Contacts, c => c.ContactId, x => x.Id, (_, x) => x).SingleAsync();
-        if (contact.PatientId is not { } patientId) throw new ArgumentException("Vincula el contacto a un paciente de Hospital antes de guardar.");
+        if (contact.PatientId is not { } patientId) throw new ArgumentException("Vincule el contacto a un paciente de Hospital antes de guardar.");
         using var lease = await svc.Lock(m.Id); await db.Entry(m).ReloadAsync();
         if (m.HospitalAttachmentId is { } saved) return Results.Ok(new RecordAttachment(saved));
         var resource = $"contact:{contact.Id:D} message:{m.Id:D}";
@@ -281,7 +281,7 @@ public static class WhatsAppEndpoints
     {
             using var teamLease = await svc.Lock(t.Id); using var lease = await svc.Lock(id); var conv = await db.Conversations.SingleOrDefaultAsync(x => x.Id == id); if (conv is null) return Results.NotFound();
             TeamEndpoints.RequireEditable(conv,u);
-            if(b.ExpectedRevision is {} revision && revision != conv.Revision)return Results.Conflict(new{title="La conversación cambió. Actualiza antes de guardar."});
+            if(b.ExpectedRevision is {} revision && revision != conv.Revision)return Results.Conflict(new{title="La conversación cambió. Actualice antes de guardar."});
             if (b.Status is not ("human" or "agent" or "closed")) throw new ArgumentException("Estado inválido");
             if (b.AssignedTo != null && !await db.Members.AnyAsync(x => x.Subject == b.AssignedTo && !x.Disabled)) throw new ArgumentException("Usuario no disponible");
             if (!u.Admin && b.AssignedTo != null && b.AssignedTo != u.Subject) throw new AccessDeniedException();
@@ -318,7 +318,7 @@ public static class WhatsAppEndpoints
             var expected = tenant.KapsoCustomerId ?? c[$"Kapso:Tenants:{t.Id}:CustomerId"];
             var initial = (c["BOOTSTRAP_TENANT_ID"] ?? DemoSeed.TenantId.ToString()) == t.Id.ToString() && b.PhoneNumberId == c["KAPSO_PHONE_NUMBER_ID"];
             if (!initial && (string.IsNullOrEmpty(expected) || customer != expected)) throw new AccessDeniedException();
-            if (b.DoctorId is not null && !await db.Members.AnyAsync(x => x.Subject == b.DoctorId && x.Role == "doctor" && !x.Disabled)) throw new ArgumentException("Selecciona un doctor activo de este hospital");
+            if (b.DoctorId is not null && !await db.Members.AnyAsync(x => x.Subject == b.DoctorId && x.Role == "doctor" && !x.Disabled)) throw new ArgumentException("Seleccione un doctor activo de este hospital");
             var coexistence = number.TryGetProperty("is_coexistence", out var coexist) && coexist.ValueKind == JsonValueKind.True;
             if (b.Coexistence && !coexistence) throw new ArgumentException("Kapso todavía no reporta coexistencia activa para este número");
             var row = new Channel { TenantId = t.Id, Name = Rules.Required(b.Name), PhoneNumberId = b.PhoneNumberId, DoctorId = b.DoctorId, Coexistence = coexistence, Enabled = false, KapsoCustomerId = customer }; db.Add(row); CrmEndpoints.Audit(db, t, u, "channel.created", row.Id); await db.SaveChangesAsync(); return Results.Ok(row);

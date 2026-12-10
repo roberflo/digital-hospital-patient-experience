@@ -45,7 +45,7 @@ public sealed class WhatsAppOnboarding(CrmDb db, TenantScope scope, CurrentUser 
         var customer = tenant.KapsoCustomerId ?? config[$"Kapso:Tenants:{scope.Id}:CustomerId"];
         // On behalf, every sync leaves a row, also when it adds no number (docs/platform-owner.md AC 13).
         if (user.Platform) CrmEndpoints.Audit(db, scope, user, "channel.synced", scope.Id);
-        if (string.IsNullOrEmpty(customer)) { await db.SaveChangesAsync(ct); await tx.CommitAsync(ct); return new SyncResult(0, 0, 0, ["Pulsa Agregar mi número para iniciar la conexión."]); }
+        if (string.IsNullOrEmpty(customer)) { await db.SaveChangesAsync(ct); await tx.CommitAsync(ct); return new SyncResult(0, 0, 0, ["Pulse Agregar mi número para iniciar la conexión."]); }
         await CheckCustomer(customer, ct);
         var connected = new List<JsonElement>();
         for (var page = 1; ; page++)
@@ -83,8 +83,8 @@ public sealed class WhatsAppOnboarding(CrmDb db, TenantScope scope, CurrentUser 
         {
             var id = Text(number, "phone_number_id")!;
             try { if (await EnsureWebhook(id, ct)) hooks++; else warnings.Add("Número guardado. La plataforma debe configurar la URL HTTPS de recepción y su firma."); }
-            catch (HttpRequestException) { warnings.Add("Número guardado. Kapso no pudo configurar la recepción; vuelve a pulsar Verificar conexión."); }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { warnings.Add("Número guardado. La configuración de recepción tardó demasiado; vuelve a verificar."); }
+            catch (HttpRequestException) { warnings.Add("Número guardado. Kapso no pudo configurar la recepción; vuelva a pulsar Verificar conexión."); }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { warnings.Add("Número guardado. La configuración de recepción tardó demasiado; vuelva a verificar."); }
         }
         await webhookTx.CommitAsync(ct);
         return new SyncResult(connected.Count, added, hooks, warnings.Distinct().ToArray());
@@ -106,7 +106,7 @@ public sealed class WhatsAppOnboarding(CrmDb db, TenantScope scope, CurrentUser 
             var rows = Data(response).EnumerateArray().ToArray();
             found = rows.Where(x => Text(x, "url") == url.AbsoluteUri && Text(x, "kind") == "kapso").Select(x => (JsonElement?)x).FirstOrDefault();
             if (found.HasValue || rows.Length < 100) break;
-            if (page >= 50) throw new ArgumentException("Revisa los webhooks existentes de este número");
+            if (page >= 50) throw new ArgumentException("Revise los webhooks existentes de este número");
         }
         if (found is { } existing && Bool(existing, "active") && Text(existing, "secret_key") == secret && Text(existing, "payload_version") == "v2" && existing.TryGetProperty("events", out var events) && Events.All(e => events.EnumerateArray().Any(x => x.GetString() == e))) return true;
         var webhook = new { url = url.AbsoluteUri, secret_key = secret, kind = "kapso", active = true, payload_version = "v2", events = Events };
