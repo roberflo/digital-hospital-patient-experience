@@ -495,6 +495,18 @@ export const agendaStatusLabels: Record<string, string> = {
   'not-recorded': 'Sin registrar',
   'entered-in-error': 'Registrada por error',
 };
+type TomorrowRow = { appointmentId?: string; startsAt: string; status: string };
+/** E-10: «Confirmó por WhatsApp» only for the same appointment at the same instant and still booked. A rescheduled
+ *  appointment keeps its id and its old confirmed reminder (only pending ones are cancelled), so the id alone would
+ *  claim a confirmation of an hour the patient never saw. */
+export const confirmedByWhatsApp = (r: AgendaRow, tomorrow?: TomorrowRow[]) =>
+  r.status === 'booked' &&
+  (tomorrow ?? []).some(
+    (t) =>
+      t.status === 'confirmed' &&
+      t.appointmentId === r.appointmentId &&
+      Date.parse(t.startsAt) === Date.parse(r.scheduledStart),
+  );
 /** One appointment of the day: who, when, its state, and where to work on it (here or in Hospital). */
 export function AgendaRowItem({
   row: r,
@@ -604,12 +616,9 @@ export function CalendarView({ search, me }: { search: string; me: Me }) {
   const hospital = hospitalOrigin(connection?.hospitalUrl);
   // E-10: who confirmed by WhatsApp is said on the appointment's own row (the desk's roles only, A11).
   const desk = me.role === 'admin' || me.role === 'agent';
-  const { data: tomorrow } = useSWR<{ appointmentId?: string; status: string }[]>(
+  const { data: tomorrow } = useSWR<TomorrowRow[]>(
     desk ? '/appointment-reminders/tomorrow' : null,
     fetcher,
-  );
-  const confirmed = new Set(
-    (tomorrow ?? []).filter((t) => t.status === 'confirmed').map((t) => t.appointmentId),
   );
   const rows = data?.rows.filter(
     (r) =>
@@ -702,7 +711,7 @@ export function CalendarView({ search, me }: { search: string; me: Me }) {
                   me={me}
                   day={day}
                   hospital={hospital}
-                  confirmed={confirmed.has(r.appointmentId)}
+                  confirmed={confirmedByWhatsApp(r, tomorrow)}
                   onModify={() => setModify(r)}
                   onCancel={() => {
                     setCancelReason('');
